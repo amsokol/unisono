@@ -25,7 +25,7 @@ Every change of one part of `unisono`, newest first: of the framework in `librar
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
-## Unreleased
+## 0.2.1 - 2026-12-28
 
 ### Internal
 

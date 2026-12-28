@@ -129,7 +129,7 @@ This part is an extra. You do not need it when you write OpenAPI yourself.
 
    [tools.smithy-openapi-marks]
    version_prefix = "smithy-openapi-marks-v"
-   version = "0.2.0"
+   version = "0.2.1"
    ```
 
 2. In `smithy-build.json` name the plugin `openapi` with the [settings that it needs](ARCHITECTURE.md#the-settings-of-smithy).
