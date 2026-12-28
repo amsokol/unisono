@@ -1,0 +1,3 @@
+kind: Internal
+body: Go does not look into `target`, where Cargo works at the same time.
+time: 2026-12-28T21:19:24.534801285+01:00

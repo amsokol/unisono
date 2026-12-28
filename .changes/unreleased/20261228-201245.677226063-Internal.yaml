@@ -1,0 +1,3 @@
+kind: Internal
+body: The gate, the rules, the tools and the documents of the repository. Every file that names dependencies lies at the root, and buf takes nothing from the Buf Schema Registry.
+time: 2026-12-28T20:12:45.677226063+01:00
