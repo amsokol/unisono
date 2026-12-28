@@ -27,7 +27,7 @@ done
 for settings in generator/examples/*/rust/openapi-mcp-rust.toml; do
   cargo run --quiet --locked --package openapi-mcp-rust -- check --settings "$settings" || stale=1
 done
-cargo run --quiet --locked --package unisono-generator -- check example || stale=1
+cargo run --quiet --locked --package unisono-cli -- check example || stale=1
 
 # A program that takes the code in has settings of its own for rustfmt, and they change nothing.
 own=$fresh/own

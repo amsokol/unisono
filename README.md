@@ -71,6 +71,7 @@ The tests start the programs in both forms and call them from outside, over HTTP
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how to write a component and an extension, every setting, and why it is made so.
 - [call.md](call.md): how a call travels, the same for every language.
+- [cli/](cli): the command `unisono`, all that whoever uses the framework runs.
 - [generator/](generator/README.md): the programs that write the code. They can be used without the framework.
 - [CLAUDE.md](CLAUDE.md): how to work on it, for people and for agents.
 

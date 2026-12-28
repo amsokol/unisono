@@ -1,6 +1,6 @@
 # The generator
 
-The programs that write the code of [unisono](../README.md). Whoever uses the framework needs only `unisono`, which [does all of it](../ARCHITECTURE.md#a-component). The two others work without the framework too, for a service that is described in OpenAPI, and this page is about them.
+The programs that write the code of [unisono](../README.md). Whoever uses the framework needs only [the command `unisono`](../cli), which holds them and [does all of it](../ARCHITECTURE.md#a-component). They work without the framework too, for a service that is described in OpenAPI, and this page is about them.
 
 `openapi-mcp-rust` writes the tools of [MCP](https://modelcontextprotocol.io/) for a service that is described in [OpenAPI](https://www.openapis.org/).
 

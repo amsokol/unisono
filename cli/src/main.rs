@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
 use openapi_mcp_contract::tell;
-use unisono_generator::{Failure, Made, make};
+use unisono_cli::{Failure, Made, make};
 
 /// Writes the code of components from their contracts in Smithy: the types, the interface for
 /// the logic, the ways in over HTTP and MCP, and the clients of the components that it calls.
