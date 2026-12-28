@@ -136,6 +136,7 @@ Common to all are the contracts, the files in Smithy, [call.md](call.md), and [t
 .changes/    a record of each change; the changelogs are built from them
 .claude/     rules for whoever writes the code, person or agent
 .github/     the workflows: the gate, and the releases of the generator
+cli/         the command unisono, which has everything written from the contracts
 example/     a library that lends books: two components, an extension of its own, and the programs
 extensions/  those that come with the framework, each with its file in Smithy and its code
 generator/   the programs that write code, with their own documents and examples

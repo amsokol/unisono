@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "cli",
     "example/books/rust",
     "example/journal/rust",
     "example/library/rust",
@@ -7,7 +8,6 @@ members = [
     "extensions/sign-in/rust",
     "generator/examples/by-hand/rust",
     "generator/examples/library/rust",
-    "generator/command",
     "generator/contract",
     "generator/marks",
     "generator/rust",

@@ -44,5 +44,5 @@ if [[ $# == 0 ]]; then
   for settings in generator/examples/*/rust/openapi-mcp-rust.toml; do
     cargo run --quiet --locked --package openapi-mcp-rust -- generate --settings "$settings"
   done
-  cargo run --quiet --locked --package unisono-generator -- generate example
+  cargo run --quiet --locked --package unisono-cli -- generate example
 fi

@@ -15,11 +15,11 @@ use smithy_openapi_marks::{Constant, complete};
 const OF_THE_FRAMEWORK: [(&str, &str); 2] = [
     (
         "calls.v1.smithy",
-        include_str!("../../../library/calls.v1.smithy"),
+        include_str!("../../library/calls.v1.smithy"),
     ),
     (
         "sign-in.v1.smithy",
-        include_str!("../../../extensions/sign-in/sign-in.v1.smithy"),
+        include_str!("../../extensions/sign-in/sign-in.v1.smithy"),
     ),
 ];
 

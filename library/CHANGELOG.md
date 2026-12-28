@@ -33,3 +33,7 @@ Every change of one part of `unisono`, newest first: of the framework in `librar
 - The operations are open over HTTP and as tools of MCP, as the application says. `@only` narrows it for one operation, and one for neighbours is found by nobody outside.
 - Extensions stand around every call, received or sent. Sign-in by OAuth 2 and OpenID Connect comes with the framework, and an application adds its own without a change in it.
 - `unisono generate` writes the document, the code and the clients of every component from its contract, and `unisono check` fails when they are out of date.
+
+### Internal
+
+- The command `unisono` has a folder of its own, `cli/`, since it is to do more than to write code.

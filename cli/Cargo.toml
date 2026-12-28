@@ -1,5 +1,5 @@
 [package]
-name = "unisono-generator"
+name = "unisono-cli"
 description = "The command unisono: writes the code of components from their contracts in Smithy"
 version = "0.0.0"
 edition.workspace = true

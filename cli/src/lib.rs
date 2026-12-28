@@ -1,4 +1,4 @@
-//! Writes the code of components from their contracts. It joins what the other programs of the
+//! Writes the code of components from their contracts. It joins what the programs of the
 //! generator do into one step: Smithy, the marks, the code of the component and the clients of
 //! those that it calls.
 

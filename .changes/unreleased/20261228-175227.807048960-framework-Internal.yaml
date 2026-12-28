@@ -1,0 +1,4 @@
+project: framework
+kind: Internal
+body: The command `unisono` has a folder of its own, `cli/`, since it is to do more than to write code.
+time: 2026-12-28T17:52:27.80704896+01:00

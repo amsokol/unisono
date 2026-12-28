@@ -134,7 +134,7 @@ A secret keeps its type, so logic that prints the one field itself still shows i
 
 ### The client for a neighbour
 
-Another module, which calls a component by its document. Only [`unisono`](command) writes it, by the settings of the framework, since it stands on its library: a request goes in memory or over HTTP, and the client does not know which.
+Another module, which calls a component by its document. Only [`unisono`](../cli) writes it, by the settings of the framework, since it stands on its library: a request goes in memory or over HTTP, and the client does not know which.
 
 - **Only the operations that are named,** with the types that they need.
 - **The errors are an enum for each operation:** a variant for each error of the contract that the caller can act on, named by its `code`, `BookNotFound`, or by its status when it has none. Every error of the server and every answer that the contract does not have is `Unavailable`.
@@ -256,7 +256,6 @@ After the walk through both files a second one goes through the contract alone a
 ## The folders
 
 ```text
-command/    the crate unisono-generator, with the program unisono
 contract/   the crate openapi-mcp-contract: reading a file and refusing one
 examples/   contracts made up to show and to test the programs, each with its OpenAPI document and
             a program made from it
