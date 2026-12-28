@@ -21,12 +21,13 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 **Done when** an application runs on the framework and works around nothing in it.
 
 - [x] _Decide:_ the name.
-- [ ] _Decide:_ whether the repository is open.
+- [x] _Decide:_ whether the repository is open. It is.
 - [ ] _Decide:_ one version for all of it, as the framework is one thing, in place of one for each program of the generator. Until then the framework has no release.
 - [ ] The times and sizes of [call.md](call.md#times-and-sizes) can be set.
 - [ ] An address by which a system that runs programs sees that one is alive and ready.
 - [ ] A call that waits for a neighbour of a neighbour has one time for all of it. Now each waits up to 30 seconds by itself.
 - [ ] In an application of its own, editors know the files in Smithy of the framework. Now they show its names as unknown there, since only the command brings them along. In this repository `smithy-build.json` names them.
+- [ ] A change of a contract that breaks its callers is found before it is committed, by `smithy diff`.
 - [ ] Sign-in takes other algorithms than RS256, when an issuer needs one.
 
 ## 3. More languages
