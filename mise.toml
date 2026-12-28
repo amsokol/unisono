@@ -1,5 +1,5 @@
 # Every tool of this repository and its tasks. `mise run gate` is the gate before
-# a commit, and CI runs the same.
+# a commit, and GitHub runs the same for a release.
 
 # mise.lock has the format 5, which an older mise may not read.
 min_version = "2026.12.17"
@@ -106,7 +106,7 @@ description = "Run the Rust tests"
 run = "cargo test --workspace --locked"
 
 [tasks.test]
-description = "Run all tests, which CI does on every system"
+description = "Run all tests, which GitHub does on every system for a release"
 depends = ["test:go", "test:rust"]
 
 [tasks."deny:rust"]

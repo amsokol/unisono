@@ -130,7 +130,7 @@ Common to all are the contracts, what the rules of buf say, the two descriptions
 .cargo/      settings of Cargo: the quarantine of crates
 .changes/    a record of each change; CHANGELOG.md is built from them
 .claude/     rules for whoever writes the code, person or agent
-.github/     the workflows: the checks, and a release
+.github/     a release: the checks on every system, and the archives
 buf/         our plugin of buf, in Go: the rules that `buf lint` holds contracts to
 example/     a library that lends books: its contracts, two components, an extension of its own, and the programs
 extensions/  the code of the extensions that come with the framework

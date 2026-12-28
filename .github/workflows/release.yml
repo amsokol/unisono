@@ -1,72 +1,81 @@
-# A tag such as v0.1.0 gives a release: the checks of CI, then an archive for each system with our
-# plugins and protos, tried on that system, with checksums and attestations. Rust and Go take their
-# code by the same tag and need no file.
-# Started by hand it is a rehearsal, which publishes nothing.
+# The only workflow, started by hand on main when a version is ready: `mise run release`. It checks
+# the commit on every system. Only when all of it is green, it sets the tag, such as v0.1.0, and
+# publishes an archive for each system with our plugins and protos, with checksums and attestations.
+# Rust and Go take their code by the same tag and need no file.
+#
+# Nothing runs for a commit: the gate has run before it on the machine where it was made. And each
+# system is asked for once, because a runner with macOS can take hours to come.
 name: Release
 
 on:
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  checks:
-    name: Checks
-    uses: ./.github/workflows/ci.yml
-
-  build:
-    name: Build
+  version:
+    name: Look which version it is
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Go writes the tag into the programs, and whether the commit is on main is asked below.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check that the commit is on main
-        if: github.ref_type == 'tag'
-        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Look whether it is ready and not out yet
+        id: version
+        run: |
+          stop() { echo "$1" >&2; exit 1; }
+          [[ "$GITHUB_REF" == refs/heads/main ]] || stop 'a release is made of main'
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          [[ -f ".changes/$version.md" ]] || stop "there is no version $version: mise run release"
+          ! compgen -G '.changes/unreleased/*.yaml' || stop 'these changes are in no version: mise run release'
+          ! git rev-parse --quiet --verify "refs/tags/v$version" || stop "$version is out already"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
 
-      - name: Install mise and Go
-        uses: ./.github/actions/mise
-        env:
-          MISE_ENABLE_TOOLS: go
-
-      - name: Build the archives
-        env:
-          MISE_ENABLE_TOOLS: go
-        run: mise run release:build
-
-      - name: Keep the files
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  gate:
+    name: Gate on linux-x64
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: release
-          path: target/release-files/*
-          if-no-files-found: error
+          # The search for secrets reads every commit.
+          fetch-depth: 0
+          persist-credentials: false
 
-  try:
-    name: Try on ${{ matrix.name }}
-    needs: build
+      - name: Install mise and the tools
+        uses: ./.github/actions/mise
+
+      - name: Gate
+        # Every check tells what is wrong, and not only the one that fails first.
+        run: mise run --continue-on-error gate
+
+  systems:
+    name: Tests on ${{ matrix.name }}
+    needs: version
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 10
+    timeout-minutes: 45
     strategy:
+      # Each system tells what is wrong with it.
       fail-fast: false
       matrix:
+        # The gate runs on the fifth, Linux on x64.
         include:
-          - { name: linux-x64, system: ubuntu-24.04 }
           - { name: linux-arm64, system: ubuntu-24.04-arm }
           - { name: macos-arm64, system: macos-15 }
           - { name: windows-x64, system: windows-2025 }
@@ -75,25 +84,63 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # With the tag, which the programs have to say.
+          persist-credentials: false
+
+      - name: Install mise and the tools
+        uses: ./.github/actions/mise
+
+      - name: Test
+        # Rust and Go both tell what is wrong, and not only the one that fails first.
+        run: mise run --continue-on-error test
+
+      - name: Look whether the generated files come out the same
+        # Two of the plugins for Rust are not made for Windows on ARM: mise.toml.
+        if: ${{ !cancelled() && matrix.name != 'windows-arm64' }}
+        run: mise run gen:check
+
+      - name: Run our plugins as a release gives them out
+        # Go builds the same bytes on every system, so but for the version these are those of the
+        # archive.
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/mise/release-programs.sh target/release-programs
+          for program in target/release-programs/*; do "$program" --version; done
+
+  build:
+    name: Build
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MISE_ENABLE_TOOLS: go
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Get the files
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Install mise and Go
+        uses: ./.github/actions/mise
+
+      - name: Build the archives
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        # Go writes the tag into the programs. Here it stands only on this machine.
+        run: |
+          git tag "v$VERSION"
+          mise run release:build
+
+      - name: Keep the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
-          path: target/release-files
-
-      - name: Run every program of the archive
-        env:
-          NAME: ${{ matrix.name }}
-        run: bash scripts/mise/release-try.sh target/release-files/*-"$NAME".tar.gz
+          path: target/release-files/*
+          if-no-files-found: error
 
   publish:
     name: Publish
-    needs: [checks, try]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, gate, systems, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -117,18 +164,18 @@ jobs:
         with:
           subject-checksums: target/release-files/SHA256SUMS
 
-      - name: Publish the release
+      - name: Set the tag and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         # The title says what the first line of the notes does.
         run: |
-          sed '1,2d' ".changes/${TAG#v}.md" | gh release create "$TAG" target/release-files/* \
-            --verify-tag --title "unisono ${TAG#v}" --notes-file -
+          sed '1,2d' ".changes/$VERSION.md" | gh release create "v$VERSION" target/release-files/* \
+            --target "$GITHUB_SHA" --title "unisono $VERSION" --notes-file -
 
   install:
     name: Install
-    needs: publish
+    needs: [version, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -145,17 +192,17 @@ jobs:
       - name: Install the release as an application does
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         # mise chooses the archive by its name, for the other systems too.
         run: |
           mkdir "$RUNNER_TEMP/application"
           cd "$RUNNER_TEMP/application"
-          printf '[settings]\nlockfile = true\n[tools]\n"github:%s" = "%s"\n' "$GITHUB_REPOSITORY" "${TAG#v}" >mise.toml
+          printf '[settings]\nlockfile = true\n[tools]\n"github:%s" = "%s"\n' "$GITHUB_REPOSITORY" "$VERSION" >mise.toml
           mise trust
           mise install
-          [[ "$(mise exec -- protoc-gen-unisono --version)" == "protoc-gen-unisono $TAG" ]]
+          [[ "$(mise exec -- protoc-gen-unisono --version)" == "protoc-gen-unisono v$VERSION" ]]
           [[ -d "$(mise where "github:$GITHUB_REPOSITORY")/proto/unisono" ]]
           for system in linux-x64 linux-arm64 macos-arm64 windows-x64 windows-arm64; do
             mise lock --platform "$system"
-            grep -qF "/$TAG/unisono-$TAG-$system.tar.gz" mise.lock
+            grep -qF "/v$VERSION/unisono-v$VERSION-$system.tar.gz" mise.lock
           done

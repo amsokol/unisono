@@ -42,8 +42,8 @@ licenses() {
 
 pack() {
   local system=$1 folder=$work/$1
-  mkdir -p "$folder/bin"
-  CGO_ENABLED=0 GOOS=$2 GOARCH=$3 go build -trimpath -ldflags='-s -w' -o "$folder/bin/" ./buf/... ./protoc/...
+  mkdir -p "$folder"
+  GOOS=$2 GOARCH=$3 bash scripts/mise/release-programs.sh "$folder/bin"
   cp -R proto LICENSE "$folder"
   licenses "$folder"
   tar --create --directory="$folder" --sort=name --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \

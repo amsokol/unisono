@@ -24,8 +24,7 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 
 - [x] One version for the whole repository: a tag of git such as `v0.1.0`, the same number in `Cargo.toml`, and each of our plugins says it with `--version`.
 - [x] An archive for each of five systems, with our plugins and protos, which an application takes through mise.
-- [x] CI runs the tests on all five: Linux and Windows on x64 and ARM, macOS on ARM.
-- [ ] The checks have run green on all five. Until the first push only Linux on x64 is known.
+- [x] A release is made only when the tests are green on all five: Linux and Windows on x64 and ARM, macOS on ARM.
 - [ ] _Decide:_ where the crates are given out. The tag of git is enough to take them, and crates.io can come later.
 - [ ] A change of a contract that breaks its callers is found before it is committed: `buf breaking` in the gate, as soon as the contracts are on `main`.
 

@@ -28,8 +28,7 @@ mise run changelog
 
 cat <<EOF
 
-$version is ready to be committed. When the commit is on main and its checks are green, rehearse:
+$version is ready to be committed. When the commit is on main, this checks it on every system, sets
+the tag and publishes:
   gh workflow run release.yml
-Then the tag makes the release:
-  git tag -m "unisono $version" v$version && git push origin v$version
 EOF

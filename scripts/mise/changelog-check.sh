@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Fails when CHANGELOG.md is not what the records give, when Cargo.toml has another version than
 # the last one there, when a record is not whole, and when a change has no record: that of the
-# working tree, or a commit since origin/main. CI names in CHANGES_SINCE the commit before those
-# that were pushed.
+# working tree, or a commit since origin/main.
 # Run it as `mise run changelog:check`.
 set -euo pipefail
 
@@ -45,13 +44,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
   has_record "$files" || fail "the change in the working tree has no record: $remedy"
 fi
 
-since=${CHANGES_SINCE:-origin/main}
-if git rev-parse --quiet --verify "$since^{commit}" >/dev/null; then
-  commits=$(git rev-list --no-merges "$since..HEAD")
-else
-  # A branch that is new or was written over: nothing says where its commits begin.
-  commits=$(git rev-list --no-merges --max-count=1 HEAD)
-fi
+commits=$(git rev-list --no-merges origin/main..HEAD)
 for commit in $commits; do
   files=$(git diff-tree --no-commit-id --name-only -r --root --diff-filter=d "$commit")
   has_record "$files" || fail "commit $(git log -1 --format='%h "%s"' "$commit") has no record: $remedy"

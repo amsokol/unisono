@@ -42,4 +42,5 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Internal
 
 - The gate, the rules, the tools and the documents of the repository. Every file that names dependencies lies at the root, and buf takes nothing from the Buf Schema Registry.
-- Go does not look into `target`, where Cargo works at the same time, and the checks on GitHub say on which system they run.
+- Go does not look into `target`, where Cargo works at the same time.
+- GitHub checks nothing for a commit. It does so for a release, once on each system, and sets the tag only when all of it is green.

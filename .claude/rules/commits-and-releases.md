@@ -29,5 +29,7 @@ It writes a file into `.changes/unreleased/` and rebuilds `CHANGELOG.md` with [c
 A release and its tag are the owner's decision: never make one unasked. The whole repository has one version, and the tag is all that gives it: Go writes it into the plugins, and Rust and Go take the code by it.
 
 1. `mise run release -- <version>` makes the changelog and the number in `Cargo.toml`. Without a number the kinds of the records raise the last one. Commit it, and bring it to `main`.
-2. `gh workflow run release.yml` rehearses: every check, and an archive for each system, which is tried there.
-3. The tag, `v<version>`, does the same and publishes. A release that is out cannot be changed: what is wrong with it is mended by the next one.
+2. `gh workflow run release.yml` checks it on every system. When all of it is green, and only then, it sets the tag, `v<version>`, and publishes. Never set the tag by hand: Go keeps a version for ever, also one that was not good.
+3. If something is red, there is no tag, and the number is still free: `git revert` the commit of the release, mend, and begin again.
+
+A release that is out cannot be changed: what is wrong with it is mended by the next one.
