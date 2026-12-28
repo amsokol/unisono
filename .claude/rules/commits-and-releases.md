@@ -30,6 +30,7 @@ A release and its tag are the owner's decision: never make one unasked. The whol
 
 1. `mise run release -- <version>` makes the changelog and the number in `Cargo.toml`. Without a number the kinds of the records raise the last one. Commit it, and bring it to `main`.
 2. `gh workflow run release.yml` checks it on every system. When all of it is green, and only then, it sets the tag, `v<version>`, and publishes. Never set the tag by hand: Go keeps a version for ever, also one that was not good.
-3. If something is red, there is no tag, and the number is still free: `git revert` the commit of the release, mend, and begin again.
+3. GitHub gives up on a system when it has no runner for 15 minutes, which happens with macOS. `gh run rerun <run> --failed` asks again for that one only.
+4. If something is red, there is no tag, and the number is still free: `git revert` the commit of the release, mend, and begin again.
 
 A release that is out cannot be changed: what is wrong with it is mended by the next one.

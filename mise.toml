@@ -153,6 +153,10 @@ run = "bash scripts/mise/changelog-check.sh"
 description = "Make a version ready to be committed and tagged: mise run release -- <version>"
 run = "bash scripts/mise/release.sh"
 
+[tasks."release:programs"]
+description = "Build our plugins for this system as a release gives them out: mise run release:programs -- <folder>"
+run = "bash scripts/mise/release-programs.sh"
+
 [tasks."release:build"]
 description = "Build what a release gives out for every system, and try it on this one: Linux only"
 run = "bash scripts/mise/release-build.sh"

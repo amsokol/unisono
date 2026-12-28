@@ -103,7 +103,7 @@ jobs:
         # archive.
         if: ${{ !cancelled() }}
         run: |
-          bash scripts/mise/release-programs.sh target/release-programs
+          mise run release:programs -- target/release-programs
           for program in target/release-programs/*; do "$program" --version; done
 
   build:
