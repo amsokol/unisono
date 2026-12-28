@@ -1,0 +1,4 @@
+project: repo
+kind: Fixed
+body: The tests pass on macOS and Windows too
+time: 2026-12-28T18:01:55.617659586+01:00

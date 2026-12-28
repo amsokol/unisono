@@ -78,7 +78,8 @@ jobs:
         uses: ./.github/actions/mise
 
       - name: Test
-        run: mise exec -- cargo test --workspace --locked
+        # All that is wrong on a system is told at once.
+        run: mise exec -- cargo test --workspace --locked --no-fail-fast
 
       - name: Build, try and pack
         env:

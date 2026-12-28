@@ -39,6 +39,10 @@ Every change of one part of `unisono`, newest first: of the framework in `librar
 - The `CHANGELOG.md` at the root leads to the changelog of each program. That of the repository itself lies in `.changes/repo/`.
 - The programs of the generator are released from this repository. What to change: the address in `mise.toml`, `github:amsokol/unisono`.
 
+### Fixed
+
+- The tests pass on macOS and Windows too
+
 ### Internal
 
 - The gate, the rules, the tools and the documents of the repository.

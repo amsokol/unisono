@@ -166,7 +166,9 @@ async fn the_log_says_where_the_code_broke_and_not_what_a_caller_sent() {
     let said = [program.stdout, program.stderr].concat();
     let said = String::from_utf8(said).unwrap();
     assert!(program.status.success(), "{said}");
-    assert!(said.contains(file!()), "the place is missing: {said}");
+    // Windows writes a path with `\\`, and JSON writes that twice.
+    let place = file!().replace('\\', r"\\");
+    assert!(said.contains(&place), "the place is missing: {said}");
     assert!(said.contains("call-7"), "the number is missing: {said}");
     assert!(!said.contains(PRIVATE), "{said}");
 }

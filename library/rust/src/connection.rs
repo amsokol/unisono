@@ -516,7 +516,10 @@ mod tests {
     #[tokio::test]
     async fn a_head_that_does_not_end_is_refused() {
         let program = Program::start(LIMITS).await;
-        let long = format!("{HALF_A_HEAD}x: {}", "x".repeat(100_000));
+        // Not a byte more: when a program closes a connection with something in it that it has
+        // not read, some systems throw the answer away.
+        let long = format!("{HALF_A_HEAD}x: ");
+        let long = format!("{long:x<0$}", usize::from(LARGEST_HEAD));
         let answer = program.say(&long).await;
         assert!(answer.starts_with("HTTP/1.1 431 "), "{answer}");
     }
