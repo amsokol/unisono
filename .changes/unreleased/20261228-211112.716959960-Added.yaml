@@ -1,3 +1,0 @@
-kind: Added
-body: A contract marks with `(unisono.mcp.v1.tool)` the methods that are tools for an agent, and no other method is one. A program calls them all, over MCP too.
-time: 2026-12-28T21:11:12.71695996+01:00

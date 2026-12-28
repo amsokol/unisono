@@ -1,3 +1,0 @@
-kind: Added
-body: 'An example: a library that lends books, with two components and an extension of its own. Its tests call it from outside over every protocol, as one program and as two.'
-time: 2026-12-28T20:12:45.640647115+01:00

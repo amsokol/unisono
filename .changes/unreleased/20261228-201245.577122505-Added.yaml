@@ -1,3 +1,0 @@
-kind: Added
-body: A contract names the errors of a method. They come as `google.rpc.ErrorInfo`, stand in both descriptions, and an agent reads the name in the text of the error.
-time: 2026-12-28T20:12:45.577122505+01:00

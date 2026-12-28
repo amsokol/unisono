@@ -1,3 +1,0 @@
-kind: Added
-body: Extensions are interceptors of Connect that carry out options of a contract. Sign-in by OAuth 2 and OpenID Connect comes with the framework, and an application adds its own without a change in it.
-time: 2026-12-28T20:12:45.546886794+01:00

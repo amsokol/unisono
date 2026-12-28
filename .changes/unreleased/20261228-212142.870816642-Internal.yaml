@@ -1,3 +1,0 @@
-kind: Internal
-body: GitHub checks nothing for a commit. It does so for a release, once on each system, and sets the tag only when all of it is green.
-time: 2026-12-28T21:21:42.870816642+01:00

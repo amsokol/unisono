@@ -1,3 +1,0 @@
-kind: Added
-body: Programs are made of components on Connect RPC. A contract in proto describes each, and a component calls another by the generated client of Connect, with the same logic whether they live in one program or in several.
-time: 2026-12-28T20:12:45.481901477+01:00

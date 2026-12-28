@@ -1,3 +1,0 @@
-kind: Added
-body: '`protoc-gen-unisono` describes a contract in OpenAPI and as tools of MCP, `protoc-gen-unisono-rust` gives it to a program in Rust, and `buf-plugin-unisono` holds contracts to the rules of the framework.'
-time: 2026-12-28T20:12:45.605417367+01:00
