@@ -62,7 +62,7 @@ You need Rust and an [OpenAPI 3.1 document in JSON](ARCHITECTURE.md#what-is-not-
 
    [tools.openapi-mcp-rust]
    version_prefix = "openapi-mcp-rust-v"
-   version = "0.3.0"
+   version = "0.3.1"
    ```
 
    Without mise take the file for your system from the [releases](https://github.com/amsokol/unisono/releases), and run `cargo install --locked openapi-to-rust@0.26.0`. On macOS fetch the file with `curl`: one that a browser has fetched is held back, since it is not signed.

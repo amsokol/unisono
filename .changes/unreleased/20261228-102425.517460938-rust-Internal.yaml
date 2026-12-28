@@ -1,4 +1,0 @@
-project: rust
-kind: Internal
-body: A test compares the versions that `REQUIRED_DEPS.toml` asks for with those that the examples are built with.
-time: 2026-12-28T10:24:25.517460938+01:00
