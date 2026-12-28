@@ -1,5 +1,0 @@
-model.json: example.library#Library
-  The service has resources, which are not known here yet.
-  What to do: name their operations in "operations" of the service.
-
-refused: 1 problem

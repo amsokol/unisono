@@ -13,19 +13,7 @@ url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924897"
 provenance = "github-attestations"
 
-[tools.actionlint."platforms.linux-arm64-musl"]
-checksum = "sha256:325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
-url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924897"
-provenance = "github-attestations"
-
 [tools.actionlint."platforms.linux-x64"]
-checksum = "sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
-url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924896"
-provenance = "github-attestations"
-
-[tools.actionlint."platforms.linux-x64-musl"]
 checksum = "sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924896"
@@ -37,10 +25,10 @@ url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924893"
 provenance = "github-attestations"
 
-[tools.actionlint."platforms.macos-x64"]
-checksum = "sha256:5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644"
-url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924880"
+[tools.actionlint."platforms.windows-arm64"]
+checksum = "sha256:cadcf7ea4efe3a68728893813643cebe1185e5b1d4be5b96245f65c9a4d5ea41"
+url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_arm64.zip"
+url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924915"
 provenance = "github-attestations"
 
 [tools.actionlint."platforms.windows-x64"]
@@ -49,19 +37,47 @@ url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924919"
 provenance = "github-attestations"
 
+[[tools.buf]]
+version = "1.76.0"
+backend = "aqua:bufbuild/buf"
+specifiers = ["latest"]
+
+[tools.buf."platforms.linux-arm64"]
+checksum = "sha256:bf15ce48679360f6294238e62d2414ae6144d95f73ccc76e2b48c2edc3c10595"
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/828462631"
+provenance = "minisign"
+
+[tools.buf."platforms.linux-x64"]
+checksum = "sha256:438d5cb18211b3109897eeb2b5665c4e34a649613cbec305f3088417a4e07f1d"
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/828462891"
+provenance = "minisign"
+
+[tools.buf."platforms.macos-arm64"]
+checksum = "sha256:07731b0eb0043094255d25ebc984993ad893ce7fd3f6fad6d3a30a3bab9f2c13"
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/828462367"
+provenance = "minisign"
+
+[tools.buf."platforms.windows-arm64"]
+checksum = "sha256:e27bd5602891b5e7a63e336ff6a196458765b88d930387309813694be2785489"
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-arm64.zip"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/828463037"
+provenance = "minisign"
+
+[tools.buf."platforms.windows-x64"]
+checksum = "sha256:383ed15e8687fc8fded6632923c29472380f075c1812691e86c30743a74cc2f7"
+url = "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.zip"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/828463100"
+provenance = "minisign"
+
 [[tools.cargo-deny]]
 version = "0.22.3"
 backend = "aqua:EmbarkStudios/cargo-deny"
 specifiers = ["latest"]
-unsupported_platforms = ["macos-x64"]
 
 [tools.cargo-deny."platforms.linux-arm64"]
-checksum = "sha256:7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d"
-checksum_source = "mise-versions"
-url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826467524"
-
-[tools.cargo-deny."platforms.linux-arm64-musl"]
 checksum = "sha256:7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d"
 checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-unknown-linux-musl.tar.gz"
@@ -73,28 +89,23 @@ checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826466119"
 
-[tools.cargo-deny."platforms.linux-x64-musl"]
-checksum = "sha256:f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
-checksum_source = "mise-versions"
-url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826466119"
-
 [tools.cargo-deny."platforms.macos-arm64"]
 checksum = "sha256:be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9"
 checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826475150"
 
-[tools.cargo-deny."platforms.windows-x64"]
+[tools.cargo-deny."platforms.windows-arm64"]
 checksum = "sha256:244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c"
 checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
 
-[[tools."cargo:openapi-to-rust"]]
-version = "0.26.0"
-backend = "cargo:openapi-to-rust"
-specifiers = ["latest"]
+[tools.cargo-deny."platforms.windows-x64"]
+checksum = "sha256:244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c"
+checksum_source = "mise-versions"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
 
 [[tools.changie]]
 version = "1.27.0"
@@ -107,19 +118,7 @@ url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1
 url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823835"
 provenance = "cosign"
 
-[tools.changie."platforms.linux-arm64-musl"]
-checksum = "sha256:e736a97c92c387d84761c7595e19589c487dd655a15f68d4ff88b803c13ef33e"
-url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1.27.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823835"
-provenance = "cosign"
-
 [tools.changie."platforms.linux-x64"]
-checksum = "sha256:c913a4147606a1a4e692ae232b99af5b8c539416f5110d7e94cff431d0b3d685"
-url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1.27.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823831"
-provenance = "cosign"
-
-[tools.changie."platforms.linux-x64-musl"]
 checksum = "sha256:c913a4147606a1a4e692ae232b99af5b8c539416f5110d7e94cff431d0b3d685"
 url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1.27.0_linux_amd64.tar.gz"
 url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823831"
@@ -131,10 +130,10 @@ url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1
 url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823874"
 provenance = "cosign"
 
-[tools.changie."platforms.macos-x64"]
-checksum = "sha256:b2ccd31fa71c61e85b84ef2a27b67f4faf206fbc5c6df137512835459498f795"
-url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1.27.0_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823883"
+[tools.changie."platforms.windows-arm64"]
+checksum = "sha256:5a39e412d6ade517b236aaee3d312f59375e148659754ba0eae2e8c4c1b7ddc0"
+url = "https://github.com/miniscruff/changie/releases/download/v1.27.0/changie_1.27.0_windows_arm64.zip"
+url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/839823872"
 provenance = "cosign"
 
 [tools.changie."platforms.windows-x64"]
@@ -154,19 +153,7 @@ checksum_source = "mise-versions"
 url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz"
 url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332057"
 
-[tools.gitleaks."platforms.linux-arm64-musl"]
-checksum = "sha256:e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080"
-checksum_source = "mise-versions"
-url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332057"
-
 [tools.gitleaks."platforms.linux-x64"]
-checksum = "sha256:551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-checksum_source = "mise-versions"
-url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
-url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332058"
-
-[tools.gitleaks."platforms.linux-x64-musl"]
 checksum = "sha256:551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 checksum_source = "mise-versions"
 url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
@@ -178,17 +165,233 @@ checksum_source = "mise-versions"
 url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz"
 url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332059"
 
-[tools.gitleaks."platforms.macos-x64"]
-checksum = "sha256:dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+[tools.gitleaks."platforms.windows-arm64"]
+checksum = "sha256:d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"
 checksum_source = "mise-versions"
-url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_x64.tar.gz"
-url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332053"
+url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip"
+url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378333178"
 
 [tools.gitleaks."platforms.windows-x64"]
 checksum = "sha256:d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"
 checksum_source = "mise-versions"
 url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip"
 url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378333178"
+
+[[tools.go]]
+version = "1.27.5"
+backend = "core:go"
+specifiers = ["latest"]
+
+[tools.go."platforms.linux-arm64"]
+checksum = "sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+url = "https://dl.google.com/go/go1.27.5.linux-arm64.tar.gz"
+
+[tools.go."platforms.linux-x64"]
+checksum = "sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+url = "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz"
+
+[tools.go."platforms.macos-arm64"]
+checksum = "sha256:fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
+url = "https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz"
+
+[tools.go."platforms.windows-arm64"]
+checksum = "sha256:b7e41817ec8dac63a69df507c489b0ea4d958e7fd14fd16e2cf3656b14abf2ef"
+url = "https://dl.google.com/go/go1.27.5.windows-arm64.zip"
+
+[tools.go."platforms.windows-x64"]
+checksum = "sha256:d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847"
+url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
+
+[[tools.golangci-lint]]
+version = "2.16.0"
+backend = "aqua:golangci/golangci-lint"
+specifiers = ["latest"]
+
+[tools.golangci-lint."platforms.linux-arm64"]
+checksum = "sha256:528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358713"
+provenance = "github-attestations"
+
+[tools.golangci-lint."platforms.linux-x64"]
+checksum = "sha256:9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358433"
+provenance = "github-attestations"
+
+[tools.golangci-lint."platforms.macos-arm64"]
+checksum = "sha256:8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358600"
+provenance = "github-attestations"
+
+[tools.golangci-lint."platforms.windows-arm64"]
+checksum = "sha256:f0441ab6d2510278e337ef9e5d62ad4e5bcc3ffc52828016054a19750448e420"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-windows-arm64.zip"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358704"
+provenance = "github-attestations"
+
+[tools.golangci-lint."platforms.windows-x64"]
+checksum = "sha256:56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-windows-amd64.zip"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358401"
+provenance = "github-attestations"
+
+[[tools."http:protovalidate"]]
+version = "1.3.0"
+backend = "http:protovalidate"
+specifiers = ["1.3.0"]
+
+[tools."http:protovalidate"."platforms.linux-arm64"]
+checksum = "sha256:057b8fec798997be5d8f3cb90d758ea69861590c1ffffa671d23710b1972989f"
+url = "https://github.com/bufbuild/protovalidate/releases/download/v1.3.0/protovalidate-1.3.0.tar.gz"
+
+[tools."http:protovalidate"."platforms.linux-x64"]
+checksum = "sha256:057b8fec798997be5d8f3cb90d758ea69861590c1ffffa671d23710b1972989f"
+url = "https://github.com/bufbuild/protovalidate/releases/download/v1.3.0/protovalidate-1.3.0.tar.gz"
+
+[tools."http:protovalidate"."platforms.macos-arm64"]
+checksum = "sha256:057b8fec798997be5d8f3cb90d758ea69861590c1ffffa671d23710b1972989f"
+url = "https://github.com/bufbuild/protovalidate/releases/download/v1.3.0/protovalidate-1.3.0.tar.gz"
+
+[tools."http:protovalidate"."platforms.windows-arm64"]
+checksum = "sha256:057b8fec798997be5d8f3cb90d758ea69861590c1ffffa671d23710b1972989f"
+url = "https://github.com/bufbuild/protovalidate/releases/download/v1.3.0/protovalidate-1.3.0.tar.gz"
+
+[tools."http:protovalidate"."platforms.windows-x64"]
+checksum = "sha256:057b8fec798997be5d8f3cb90d758ea69861590c1ffffa671d23710b1972989f"
+url = "https://github.com/bufbuild/protovalidate/releases/download/v1.3.0/protovalidate-1.3.0.tar.gz"
+
+[[tools.protoc-gen-buffa]]
+version = "0.9.2"
+backend = "github:anthropics/buffa"
+specifiers = ["0.9.2"]
+
+[tools.protoc-gen-buffa.options]
+matching = "protoc-gen-buffa-v"
+
+[tools.protoc-gen-buffa."platforms.linux-arm64"]
+checksum = "sha256:14f8285cc558f136aaa8a401e802f0e9e7a655e86dbf85ded7841f35fdf62b42"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-v0.9.2-linux-aarch64"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354083"
+provenance = "github-attestations"
+
+[tools.protoc-gen-buffa."platforms.linux-x64"]
+checksum = "sha256:e8d87b0cc34beb5524835888da694901deeeccaefd834fd5c03300375b629688"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-v0.9.2-linux-x86_64"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354102"
+provenance = "github-attestations"
+
+[tools.protoc-gen-buffa."platforms.macos-arm64"]
+checksum = "sha256:654f4a5d58212afbdb3dec7475d99d6bc6cba2c10807c3751652cd3806cf5a5d"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-v0.9.2-darwin-aarch64"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354101"
+provenance = "github-attestations"
+
+[tools.protoc-gen-buffa."platforms.windows-x64"]
+checksum = "sha256:d6346bda11fa0845f46e43935a2c17beb5dcfe56b96db9109a4db88ea0f47814"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-v0.9.2-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354090"
+provenance = "github-attestations"
+
+[[tools.protoc-gen-buffa-packaging]]
+version = "0.9.2"
+backend = "github:anthropics/buffa"
+specifiers = ["0.9.2"]
+
+[tools.protoc-gen-buffa-packaging.options]
+matching = "protoc-gen-buffa-packaging-v"
+
+[tools.protoc-gen-buffa-packaging."platforms.linux-arm64"]
+checksum = "sha256:37a51a9dc9d62db6070f202f12e9a0bd9a8bf37cfa4adbfeb603cfabe0f9ff58"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-packaging-v0.9.2-linux-aarch64"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354091"
+provenance = "github-attestations"
+
+[tools.protoc-gen-buffa-packaging."platforms.linux-x64"]
+checksum = "sha256:965e5b7b2ef6847f6597d32565468a093d70ab82ee74c326ff5397b04d419161"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-packaging-v0.9.2-linux-x86_64"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354104"
+provenance = "github-attestations"
+
+[tools.protoc-gen-buffa-packaging."platforms.macos-arm64"]
+checksum = "sha256:7f2213ebb3de60361b5ef9c91aa76e092f61c70bd9b0cb631302fecf677f78ec"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-packaging-v0.9.2-darwin-aarch64"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354095"
+provenance = "github-attestations"
+
+[tools.protoc-gen-buffa-packaging."platforms.windows-x64"]
+checksum = "sha256:0db4cdfc67fe8a3b45f3690cc766abdaf2a10f67122c6ce94b46d6c62abd6015"
+url = "https://github.com/anthropics/buffa/releases/download/v0.9.2/protoc-gen-buffa-packaging-v0.9.2-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/anthropics/buffa/releases/assets/543354096"
+provenance = "github-attestations"
+
+[[tools.protoc-gen-connect-rust]]
+version = "0.10.0"
+backend = "github:anthropics/connect-rust"
+specifiers = ["0.10.0"]
+
+[tools.protoc-gen-connect-rust."platforms.linux-arm64"]
+checksum = "sha256:ac2a4e58b98bfaaa273365ec8a901218a489a286b3a8c3296d237e6ce6e55342"
+url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-linux-aarch64"
+url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256492"
+provenance = "github-attestations"
+
+[tools.protoc-gen-connect-rust."platforms.linux-x64"]
+checksum = "sha256:7172fa9b0056309a3b45f78bdae65be3285f168895c18cc7b1c29197acf0bed3"
+url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-linux-x86_64"
+url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256467"
+provenance = "github-attestations"
+
+[tools.protoc-gen-connect-rust."platforms.macos-arm64"]
+checksum = "sha256:96df0318f8fe1fd45264968f1449ff847f404c8c65dfcc55964ad5418d6b7be7"
+url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-darwin-aarch64"
+url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256490"
+provenance = "github-attestations"
+
+[tools.protoc-gen-connect-rust."platforms.windows-x64"]
+checksum = "sha256:bcc194a0f0412f9866fd7026dd774a09b3ec0b6b3a621e8494cbaacc4ee1067a"
+url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256486"
+provenance = "github-attestations"
+
+[[tools.protoc-gen-protovalidate-buffa]]
+version = "0.13.2"
+backend = "github:mathematic-inc/protovalidate-buffa"
+specifiers = ["0.13.2"]
+
+[tools.protoc-gen-protovalidate-buffa.options]
+version_prefix = "protoc-gen-protovalidate-buffa-v"
+
+[tools.protoc-gen-protovalidate-buffa."platforms.linux-arm64"]
+checksum = "sha256:02caa6b5ee1ff5cc035ec06a4087e80c1f0d80a370d2884e2cbc8b29c6199a09"
+url = "https://github.com/mathematic-inc/protovalidate-buffa/releases/download/protoc-gen-protovalidate-buffa-v0.13.2/protoc-gen-protovalidate-buffa-0.13.2-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/mathematic-inc/protovalidate-buffa/releases/assets/927798137"
+provenance = "github-attestations"
+
+[tools.protoc-gen-protovalidate-buffa."platforms.linux-x64"]
+checksum = "sha256:7f3dd2494317c0104ef66035e884e94527bb973a66fd1bc8a3cb459267b9d099"
+url = "https://github.com/mathematic-inc/protovalidate-buffa/releases/download/protoc-gen-protovalidate-buffa-v0.13.2/protoc-gen-protovalidate-buffa-0.13.2-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/mathematic-inc/protovalidate-buffa/releases/assets/927798295"
+provenance = "github-attestations"
+
+[tools.protoc-gen-protovalidate-buffa."platforms.macos-arm64"]
+checksum = "sha256:0b677ba86731a40c3ab3d1683ae32d5b1e66d791900234304fda0b78f4343fd5"
+url = "https://github.com/mathematic-inc/protovalidate-buffa/releases/download/protoc-gen-protovalidate-buffa-v0.13.2/protoc-gen-protovalidate-buffa-0.13.2-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/mathematic-inc/protovalidate-buffa/releases/assets/927798135"
+provenance = "github-attestations"
+
+[tools.protoc-gen-protovalidate-buffa."platforms.windows-arm64"]
+checksum = "sha256:0d33972a51de029411a75a06a257b8ceb9b493706367e70642c39001b64b2aac"
+url = "https://github.com/mathematic-inc/protovalidate-buffa/releases/download/protoc-gen-protovalidate-buffa-v0.13.2/protoc-gen-protovalidate-buffa-0.13.2-aarch64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/mathematic-inc/protovalidate-buffa/releases/assets/927798139"
+provenance = "github-attestations"
+
+[tools.protoc-gen-protovalidate-buffa."platforms.windows-x64"]
+checksum = "sha256:3e2fcd3046dbdd906f3e7dc52ab6b46c6cd295dcf09b1ba69e08c85c9fb37c16"
+url = "https://github.com/mathematic-inc/protovalidate-buffa/releases/download/protoc-gen-protovalidate-buffa-v0.13.2/protoc-gen-protovalidate-buffa-0.13.2-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/mathematic-inc/protovalidate-buffa/releases/assets/927798274"
+provenance = "github-attestations"
 
 [[tools.rumdl]]
 version = "0.4.4"
@@ -201,22 +404,10 @@ url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-aarc
 url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763903"
 provenance = "github-attestations"
 
-[tools.rumdl."platforms.linux-arm64-musl"]
-checksum = "sha256:d7ac186cd48b5f7740c985f1106a4f1be761e852d273aa1d1bd2d6b29547b45a"
-url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763899"
-provenance = "github-attestations"
-
 [tools.rumdl."platforms.linux-x64"]
 checksum = "sha256:ca0b6e1508e57ff0dfb370ac6567e08a969a8e89354b31ab41bbf3554e68388e"
 url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-x86_64-unknown-linux-gnu.tar.gz"
 url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763908"
-provenance = "github-attestations"
-
-[tools.rumdl."platforms.linux-x64-musl"]
-checksum = "sha256:790ee6380c6dc5488f66eb8bfdcf0148132641cd797db89f2b7ad75a950f88c0"
-url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763906"
 provenance = "github-attestations"
 
 [tools.rumdl."platforms.macos-arm64"]
@@ -225,10 +416,10 @@ url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-aarc
 url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763905"
 provenance = "github-attestations"
 
-[tools.rumdl."platforms.macos-x64"]
-checksum = "sha256:56e8dadf905bc879b30fc38e6efe728409d7bb26b6170622dd9ffb75d0b5e202"
-url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763896"
+[tools.rumdl."platforms.windows-arm64"]
+checksum = "sha256:30eff563102c7d9012294ca371e7230ffba347dc3f61a389a6ddcee57b31e519"
+url = "https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/930763902"
 provenance = "github-attestations"
 
 [tools.rumdl."platforms.windows-x64"]
@@ -257,19 +448,7 @@ checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.xz"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569078"
 
-[tools.shellcheck."platforms.linux-arm64-musl"]
-checksum = "sha256:ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491"
-checksum_source = "mise-versions"
-url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.xz"
-url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569078"
-
 [tools.shellcheck."platforms.linux-x64"]
-checksum = "sha256:28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
-checksum_source = "mise-versions"
-url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
-url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569156"
-
-[tools.shellcheck."platforms.linux-x64-musl"]
 checksum = "sha256:28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
 checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
@@ -281,60 +460,14 @@ checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.xz"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569010"
 
-[tools.shellcheck."platforms.macos-x64"]
-checksum = "sha256:31b90f7479ff233e612e5a30b8120bd16194bc7453e9dfdbec40328ad791850a"
+[tools.shellcheck."platforms.windows-arm64"]
+checksum = "sha256:42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507"
 checksum_source = "mise-versions"
-url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.x86_64.tar.xz"
-url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569011"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569174"
 
 [tools.shellcheck."platforms.windows-x64"]
 checksum = "sha256:42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507"
 checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569174"
-
-[[tools.smithy]]
-version = "1.75.1"
-backend = "aqua:smithy-lang/smithy"
-specifiers = ["latest"]
-
-[tools.smithy."platforms.linux-arm64"]
-checksum = "sha256:6eba164319b5995429bcd29d8a3bc3c26772834f02547710e598c12dddf72608"
-checksum_source = "mise-versions"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-linux-aarch64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792479047"
-
-[tools.smithy."platforms.linux-arm64-musl"]
-checksum = "sha256:6eba164319b5995429bcd29d8a3bc3c26772834f02547710e598c12dddf72608"
-checksum_source = "mise-versions"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-linux-aarch64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792479047"
-
-[tools.smithy."platforms.linux-x64"]
-checksum = "sha256:7437633f425fd9801fdfc84e5fe59df2f151a5b2d562de2dc29aae73949f81d0"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-linux-x86_64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792479189"
-
-[tools.smithy."platforms.linux-x64-musl"]
-checksum = "sha256:7437633f425fd9801fdfc84e5fe59df2f151a5b2d562de2dc29aae73949f81d0"
-checksum_source = "mise-versions"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-linux-x86_64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792479189"
-
-[tools.smithy."platforms.macos-arm64"]
-checksum = "sha256:ac60af10ad78e080caef3b7dda578d3abcc338533ca16f7e6c850a12cba6706c"
-checksum_source = "mise-versions"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-darwin-aarch64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792478406"
-
-[tools.smithy."platforms.macos-x64"]
-checksum = "sha256:7bd91cbde8b5c04ea2726ad4bc3822783c242af9d8683dd6df4ff9570d6b763b"
-checksum_source = "mise-versions"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-darwin-x86_64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792478475"
-
-[tools.smithy."platforms.windows-x64"]
-checksum = "sha256:e45a63641075acd471ab24392e64b8e4c4aaf469c68a997f95cedd980392b5e9"
-checksum_source = "mise-versions"
-url = "https://github.com/smithy-lang/smithy/releases/download/1.75.1/smithy-cli-windows-x64.zip"
-url_api = "https://api.github.com/repos/smithy-lang/smithy/releases/assets/792479514"

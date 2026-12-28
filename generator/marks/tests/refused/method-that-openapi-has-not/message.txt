@@ -1,5 +1,0 @@
-model.json: example.library#AddBook
-  OpenAPI has no method REPORT.
-  What to do: use one of GET, PUT, POST, DELETE, OPTIONS, HEAD, PATCH, TRACE.
-
-refused: 1 problem

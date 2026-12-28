@@ -1,0 +1,10 @@
+# What is made of the options that the library itself carries out: `mise run gen`.
+version: v2
+inputs:
+  - directory: .
+    paths: [proto/unisono/problem]
+plugins:
+  - local: protoc-gen-buffa
+    out: library/rust/src/generated
+    strategy: all
+    opt: [file_per_package=true, json=true, views=true]

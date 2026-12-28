@@ -4,8 +4,7 @@
 
 [graph]
 all-features = true
-# The systems that the programs are given out for, and those that a program of the framework is
-# developed on.
+# The systems that a program of the framework runs on, and those that it is developed on.
 targets = [
     "aarch64-apple-darwin",
     "aarch64-pc-windows-msvc",
@@ -26,8 +25,7 @@ ignore = []
 [licenses]
 # Permissive licences only. A crate under several passes when one of them is here.
 allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
-# Crates that a server needs: the framework, and the examples. None of them may get into the
-# programs of the generator, which we give out: see `deny` below.
+# Permissive too, but each looked at by itself.
 exceptions = [
     { crate = "aws-lc-rs", allow = ["ISC"] },
     { crate = "aws-lc-sys", allow = ["BSD-3-Clause", "ISC"] },
@@ -37,6 +35,7 @@ exceptions = [
     { crate = "rustls-webpki", allow = ["ISC"] },
     { crate = "subtle", allow = ["BSD-3-Clause"] },
     { crate = "untrusted", allow = ["ISC"] },
+    { crate = "zlib-rs", allow = ["Zlib"] },
 ]
 
 [bans]
@@ -51,31 +50,15 @@ deny = [
     # A component knows the contract of a neighbour and never its code: only a program takes both.
     { crate = "books", wrappers = ["library"] },
     { crate = "loans", wrappers = ["library"] },
-    # The only crates that may bring those with an exception above. The programs of the generator
-    # are not here.
-    { crate = "aws-lc-rs", wrappers = ["jsonwebtoken", "rustls", "rustls-webpki", "unisono-sign-in"] },
-    { crate = "axum", wrappers = ["books", "example-by-hand", "example-library", "journal", "loans", "unisono", "unisono-sign-in"] },
-    { crate = "borrow-or-share", wrappers = ["fluent-uri"] },
-    { crate = "fluent-uri", wrappers = ["referencing"] },
-    { crate = "foldhash", wrappers = ["hashbrown"] },
-    { crate = "hashbrown", wrappers = ["indexmap", "referencing"] },
-    { crate = "indexmap", wrappers = ["h2", "rmcp"] },
-    { crate = "jsonschema", wrappers = ["books", "example-by-hand", "example-library", "loans"] },
-    { crate = "jsonschema-graph", wrappers = ["jsonschema"] },
-    { crate = "jsonwebtoken", wrappers = ["library", "unisono-sign-in"] },
-    { crate = "matchit", wrappers = ["axum"] },
-    { crate = "referencing", wrappers = ["jsonschema", "jsonschema-graph"] },
-    { crate = "reqwest", wrappers = ["example-by-hand", "example-library", "library", "rmcp", "unisono", "unisono-sign-in"] },
-    { crate = "rmcp", wrappers = ["books", "example-by-hand", "example-library", "library", "loans", "unisono"] },
-    { crate = "rustls", wrappers = ["hyper-rustls", "reqwest", "rustls-platform-verifier", "tokio-rustls"] },
 ]
-# Old versions that crates of others still ask for, none of them in a program that we give out
-# but for syn.
+# Old versions that crates of others still ask for.
 skip = [
+    { crate = "base64@0.22", reason = "buffa asks for it" },
+    { crate = "foldhash@0.1", reason = "hashbrown 0.15 asks for it" },
+    { crate = "hashbrown@0.15", reason = "buffa asks for it" },
     { crate = "syn@2", reason = "macros of others ask for it" },
     { crate = "untrusted@0.7", reason = "aws-lc-rs asks for it" },
     { crate = "windows-link@0.2", reason = "windows-sys 0.61 asks for it" },
-    { crate = "windows-sys@0.61", reason = "mio and socket2 ask for it" },
 ]
 
 [sources]

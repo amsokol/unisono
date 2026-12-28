@@ -1,5 +1,0 @@
-model.json: example.library#AddBookInput$book
-  The member is required in the contract and not in OpenAPI.
-  What to do: give the model.json and the OpenAPI document of one `smithy build`.
-
-refused: 1 problem

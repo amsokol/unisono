@@ -1,36 +1,46 @@
 [package]
 name = "library"
 description = "The library that lends books: the components in one program, or each in its own"
-version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+version.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
 books.workspace = true
+books-api.workspace = true
 journal.workspace = true
 loans.workspace = true
+loans-api.workspace = true
 unisono.workspace = true
 unisono-sign-in.workspace = true
 
+axum.workspace = true
 clap.workspace = true
+connectrpc.workspace = true
+http.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-url.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 
 [dev-dependencies]
 unisono-sign-in = { workspace = true, features = ["testing"] }
 
+base64.workspace = true
+buffa.workspace = true
+buffa-descriptor.workspace = true
+connectrpc-types.workspace = true
+jiff.workspace = true
+jsonschema.workspace = true
 jsonwebtoken.workspace = true
 reqwest.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 serde_json.workspace = true
-tokio = { workspace = true, features = ["net", "time"] }
+tokio = { workspace = true, features = ["io-util", "test-util", "time"] }
 
 # The tests that see only the address of a program are the same for every language.
 [[test]]

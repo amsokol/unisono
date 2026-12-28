@@ -1,9 +1,0 @@
-model.json: example.library#AddBookInput$since
-  OpenAPI does not say that the value is a time: it does so only for the format date-time.
-  What to do: put @timestampFormat("date-time") on the member itself.
-
-model.json: example.library#AddBookOutput$added
-  OpenAPI does not say that the value is a time: it does so only for the format date-time.
-  What to do: put @timestampFormat("date-time") on the member itself.
-
-refused: 2 problems

@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1covers/post/requestBody
-  A tool takes only JSON, and the body is `multipart/form-data`.
-  What to do: let the operation be called only over HTTP, by a mark with the action "http" in the settings.
-
-refused: 1 problem

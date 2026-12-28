@@ -1,0 +1,3 @@
+kind: Added
+body: 'MCP is one more protocol: what a program opens answers over Connect, gRPC, gRPC-Web and MCP at one address. `connectrpc-mcp` for Rust and `connectmcp` for Go do it for Connect alone, without the rest of the framework, on the side that answers and on the side that calls.'
+time: 2026-12-28T20:12:45.507555931+01:00

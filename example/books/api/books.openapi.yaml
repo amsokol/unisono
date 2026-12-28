@@ -1,0 +1,338 @@
+openapi: "3.1.0"
+info:
+  title: "books"
+  description: "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: its reason is the name."
+  version: "v1"
+components:
+  securitySchemes:
+    "bearer":
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    connect-protocol-version:
+      type: number
+      examples:
+        - 1
+      title: Connect-Protocol-Version
+      description: Define the version of the Connect protocol
+      const: 1
+    connect-timeout-header:
+      type: number
+      examples:
+        - 1000
+      title: Connect-Timeout-Ms
+      description: Define the timeout, in ms
+    connect.error:
+      type: object
+      properties:
+        code:
+          type: string
+          examples:
+            - not_found
+          enum:
+            - canceled
+            - unknown
+            - invalid_argument
+            - deadline_exceeded
+            - not_found
+            - already_exists
+            - permission_denied
+            - resource_exhausted
+            - failed_precondition
+            - aborted
+            - out_of_range
+            - unimplemented
+            - internal
+            - unavailable
+            - data_loss
+            - unauthenticated
+          description: The status code, which should be an enum value of [google.rpc.Code][google.rpc.Code].
+        message:
+          type: string
+          description: A developer-facing error message, which should be in English. Any user-facing error message should be localized and sent in the [google.rpc.Status.details][google.rpc.Status.details] field, or localized by the client.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/connect.error_details.Any'
+          description: A list of messages that carry the error details. There is no limit on the number of messages.
+      title: Connect Error
+      additionalProperties: true
+      description: 'Error type returned by Connect: https://connectrpc.com/docs/go/errors/#http-representation'
+    connect.error_details.Any:
+      type: object
+      properties:
+        type:
+          type: string
+          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`.'
+        value:
+          type: string
+          format: byte
+          description: The Protobuf message, serialized as bytes and base64-encoded. The specific message type is identified by the `type` field.
+        debug:
+          type: object
+          title: Debug
+          additionalProperties: true
+          description: Deserialized error detail payload. The 'type' field indicates the schema. This field is for easier debugging and should not be relied upon for application logic.
+      additionalProperties: true
+      description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message, with an additional debug field for ConnectRPC error details.
+    library.books.v1.Book:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          description: Its number.
+        title:
+          type: string
+          title: title
+          description: Its title.
+        author:
+          type: string
+          title: author
+          description: Who wrote it.
+        copies:
+          type: integer
+          title: copies
+          format: int32
+          description: How many copies stand on the shelf.
+        genre:
+          not:
+            enum:
+              - GENRE_UNSPECIFIED
+          title: genre
+          description: Its genre.
+          $ref: '#/components/schemas/library.books.v1.Genre'
+      title: Book
+      required:
+        - id
+        - title
+        - author
+        - copies
+        - genre
+      additionalProperties: false
+      description: A book of the library.
+    library.books.v1.FindBooksRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          title: title
+          maxLength: 100
+          minLength: 1
+          description: A part of the title, in small or capital letters.
+        genre:
+          not:
+            enum:
+              - GENRE_UNSPECIFIED
+          title: genre
+          description: The genre.
+          $ref: '#/components/schemas/library.books.v1.Genre'
+      title: FindBooksRequest
+      additionalProperties: false
+    library.books.v1.FindBooksResponse:
+      type: object
+      properties:
+        books:
+          type: array
+          items:
+            $ref: '#/components/schemas/library.books.v1.Book'
+          title: books
+          description: The books that were found, by their titles.
+      title: FindBooksResponse
+      additionalProperties: false
+    library.books.v1.Genre:
+      type: string
+      title: Genre
+      enum:
+        - GENRE_UNSPECIFIED
+        - GENRE_NOVEL
+        - GENRE_POETRY
+      description: What kind of book it is.
+    library.books.v1.GetBookRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the book, as FindBooks gives it.
+      title: GetBookRequest
+      required:
+        - id
+      additionalProperties: false
+    library.books.v1.GetBookResponse:
+      type: object
+      properties:
+        book:
+          title: book
+          $ref: '#/components/schemas/library.books.v1.Book'
+      title: GetBookResponse
+      required:
+        - book
+      additionalProperties: false
+    library.books.v1.TakeCopyRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the book.
+      title: TakeCopyRequest
+      required:
+        - id
+      additionalProperties: false
+    library.books.v1.TakeCopyResponse:
+      type: object
+      properties:
+        book:
+          title: book
+          $ref: '#/components/schemas/library.books.v1.Book'
+      title: TakeCopyResponse
+      required:
+        - book
+      additionalProperties: false
+paths:
+  /library.books.v1.BooksService/FindBooks:
+    post:
+      tags:
+        - library.books.v1.BooksService
+      summary: FindBooks
+      description: |-
+        Finds books by a part of their title, by their genre, or by both. Without them it gives all
+        books. Nobody has to sign in for it.
+      operationId: library.books.v1.BooksService.FindBooks
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.FindBooksRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.FindBooksResponse'
+  /library.books.v1.BooksService/GetBook:
+    post:
+      tags:
+        - library.books.v1.BooksService
+      summary: GetBook
+      description: |-
+        Gives one book by its number.
+
+        Errors: BOOK_NOT_FOUND
+      operationId: library.books.v1.BooksService.GetBook
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.GetBookRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.GetBookResponse'
+      security:
+        - bearer: []
+  /library.books.v1.CopiesService/TakeCopy:
+    post:
+      tags:
+        - library.books.v1.CopiesService
+      summary: TakeCopy
+      description: |-
+        Takes a copy of the book off the shelf.
+
+        Errors: BOOK_NOT_FOUND, NO_COPY_LEFT
+      operationId: library.books.v1.CopiesService.TakeCopy
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.TakeCopyRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.TakeCopyResponse'
+      security:
+        - bearer: []
+security: []
+tags:
+  - name: library.books.v1.BooksService
+    description: The books of the library, and how many copies of each stand on the shelf.
+  - name: library.books.v1.CopiesService
+    description: |-
+      The copies on the shelf, for those who lend them. It is a service of its own, so that a program
+       can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,
+       so it is no tool.

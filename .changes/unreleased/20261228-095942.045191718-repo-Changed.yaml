@@ -1,4 +1,0 @@
-project: repo
-kind: Changed
-body: The `CHANGELOG.md` at the root leads to the changelog of each program. That of the repository itself lies in `.changes/repo/`.
-time: 2026-12-28T09:59:42.045191718+01:00

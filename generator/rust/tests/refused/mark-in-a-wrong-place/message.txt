@@ -1,9 +1,0 @@
-openapi.json: #/components/schemas/Book
-  The mark `x-only` can stand only on an operation.
-  What to do: take it out of here, or give it another action in [marks] of openapi-mcp-rust.toml.
-
-openapi.json: #/paths/~1books/get
-  The mark `x-secret` can stand only on a schema, a parameter or a header.
-  What to do: take it out of here, or give it another action in [marks] of openapi-mcp-rust.toml.
-
-refused: 2 problems

@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull
-  The trait example.library#errorCode gives the value of the member "code", which the structure does not have.
-  What to do: add the member, or name with --constant the member that has the value.
-
-refused: 1 problem

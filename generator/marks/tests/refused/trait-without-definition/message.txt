@@ -1,9 +1,0 @@
-model.json: example.library#Card$number
-  The model has no shape example.library#secret, which "traits" names.
-  What to do: run `smithy build` again and give the model.json that it writes.
-
-model.json: example.library#Library
-  The model has no shape example.library#allowedTo, which "traits" names.
-  What to do: run `smithy build` again and give the model.json that it writes.
-
-refused: 2 problems

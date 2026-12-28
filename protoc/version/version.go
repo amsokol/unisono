@@ -1,0 +1,26 @@
+// Package version says to which version of the framework a plugin belongs.
+package version
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"runtime/debug"
+)
+
+// Answer says the version and ends the program, when `--version` is all that it is asked.
+//
+// No number stands in the code: Go writes into every program the tag of git that it is built from,
+// and between two tags the commit.
+func Answer() {
+	if len(os.Args) != 2 || os.Args[1] != "--version" {
+		return
+	}
+	info, known := debug.ReadBuildInfo()
+	if !known {
+		fmt.Fprintln(os.Stderr, "this program was built without its version")
+		os.Exit(1)
+	}
+	fmt.Println(path.Base(info.Path), info.Main.Version)
+	os.Exit(0)
+}

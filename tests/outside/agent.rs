@@ -1,9 +1,11 @@
 //! The same over MCP, as an agent calls it.
 
-use reqwest::Method;
+use std::collections::BTreeMap;
+
+use reqwest::header::ACCEPT;
 use rmcp::{
     RoleClient, ServiceExt as _,
-    model::{CallToolRequestParams, ContentBlock},
+    model::{CallToolRequestParams, ContentBlock, Tool},
     service::RunningService,
     transport::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
@@ -12,117 +14,163 @@ use rmcp::{
 use serde_json::{Value, json};
 
 use crate::{
-    NOVEL, RARE,
-    programs::{FORMS, Form, Library},
+    GET_BOOK, LEND_BOOK, LIST_LOANS, NOVEL, RARE,
+    programs::{FORMS, Form, Library, Reply},
 };
 
-pub struct Agent(RunningService<RoleClient, ()>);
+struct Agent {
+    session: RunningService<RoleClient, ()>,
+    tools: BTreeMap<String, Tool>,
+}
 
 impl Agent {
-    pub async fn connect(program: &str, token: &str) -> Self {
-        let config = StreamableHttpClientTransportConfig::with_uri(format!("{program}/mcp"));
-        let config = config.auth_header(token);
+    async fn connect(program: &str, token: Option<&str>) -> Self {
+        let mut config = StreamableHttpClientTransportConfig::with_uri(format!("{program}/mcp"));
+        if let Some(token) = token {
+            config = config.auth_header(token);
+        }
         let transport = StreamableHttpClientTransport::from_config(config);
-        Self(().serve(transport).await.unwrap())
+        let session = ().serve(transport).await.unwrap();
+        let tools = session.list_all_tools().await.unwrap().into_iter();
+        let tools = tools.map(|tool| (tool.name.to_string(), tool)).collect();
+        Self { session, tools }
     }
 
-    async fn tools(&self) -> Vec<String> {
-        let tools = self.0.list_all_tools().await.unwrap();
-        tools
-            .into_iter()
-            .map(|tool| tool.name.into_owned())
-            .collect()
-    }
-
-    /// The result of the tool, or its error.
-    pub async fn call(&self, tool: &'static str, arguments: Value) -> Result<Value, String> {
-        let Value::Object(arguments) = arguments else {
-            panic!("no arguments");
-        };
-        let call = CallToolRequestParams::new(tool).with_arguments(arguments);
-        let result = self.0.call_tool(call).await;
+    /// The output of the tool, which has to be what its schema says, or the text of its error.
+    async fn call(&self, tool: &'static str, input: &Value) -> Result<Value, String> {
+        let input = input.as_object().unwrap().clone();
+        let call = CallToolRequestParams::new(tool).with_arguments(input);
+        let result = self.session.call_tool(call).await;
         let result = result.map_err(|error| error.to_string())?;
         let texts = result.content.iter().filter_map(ContentBlock::as_text);
         let text: String = texts.map(|text| text.text.as_str()).collect();
         if result.is_error == Some(true) {
             return Err(text);
         }
-        Ok(result.structured_content.unwrap())
+        let output = result.structured_content.unwrap();
+        let schema = self.tools[tool].output_schema.as_ref().unwrap();
+        let schema = Value::Object((**schema).clone());
+        jsonschema::validate(&schema, &output).unwrap();
+        Ok(output)
     }
 }
 
 #[tokio::test]
-async fn an_agent_finds_every_tool_but_those_for_neighbours() {
+async fn an_agent_finds_the_methods_that_are_open() {
     for form in FORMS {
         let library = Library::open(form).await;
-        let token = library.token("anna");
-        let mut tools = Agent::connect(&library.books, &token).await.tools().await;
-        if form == Form::Apart {
-            tools.extend(Agent::connect(&library.loans, &token).await.tools().await);
+        let anna = library.token("anna");
+        let books = Agent::connect(&library.books, Some(&anna)).await;
+        let loans = Agent::connect(&library.loans, Some(&anna)).await;
+        let names = |agent: &Agent| agent.tools.keys().cloned().collect::<Vec<_>>();
+        if form == Form::Together {
+            let all = ["FindBooks", "GetBook", "LendBook", "ListLoans"];
+            assert_eq!(names(&books), all);
+        } else {
+            // The loans call it here over MCP too, but it is no task of an agent.
+            assert_eq!(names(&books), ["FindBooks", "GetBook"]);
+            assert_eq!(names(&loans), ["LendBook", "ListLoans"]);
         }
-        tools.sort();
-        let expected = ["find_books", "get_book", "lend_book", "list_loans"];
-        assert_eq!(tools, expected, "{form:?}");
-        let agent = Agent::connect(&library.books, &token).await;
-        let hidden = agent.call("take_copy", json!({ "id": NOVEL })).await;
-        assert!(hidden.unwrap_err().contains("no such tool"), "{form:?}");
+        let hidden = books.call("TakeCopy", &json!({ "id": NOVEL })).await;
+        assert!(hidden.unwrap_err().contains("There is no such tool."));
+        let read_only = |agent: &Agent, tool: &str| {
+            let annotations = agent.tools[tool].annotations.clone().unwrap();
+            annotations.read_only_hint.unwrap_or_default()
+        };
+        // An agent learns before the call how it can end.
+        let told = books.tools["GetBook"].description.clone().unwrap();
+        assert!(told.ends_with("\n\nErrors: BOOK_NOT_FOUND"), "{told}");
+        let told = books.tools["FindBooks"].description.clone().unwrap();
+        assert!(!told.contains("Errors:"), "{told}");
+        assert!(read_only(&books, "GetBook"), "{form:?}");
+        assert!(!read_only(&loans, "LendBook"), "{form:?}");
     }
 }
 
 #[tokio::test]
-async fn a_tool_gives_the_answer_of_the_address() {
+async fn a_tool_gives_the_answer_of_its_method() {
     for form in FORMS {
         let library = Library::open(form).await;
-        let token = library.token("anna");
-        let (books, loans) = (
-            Agent::connect(&library.books, &token).await,
-            Agent::connect(&library.loans, &token).await,
-        );
-        let address = format!("{}/books/{NOVEL}", library.books);
-        let over_http = library.call(Method::GET, address, Some(&token), None).await;
-        let over_mcp = books.call("get_book", json!({ "id": NOVEL })).await;
-        assert_eq!(over_mcp.unwrap(), over_http.body, "{form:?}");
+        let anna = library.token("anna");
+        let books = Agent::connect(&library.books, Some(&anna)).await;
+        let loans = Agent::connect(&library.loans, Some(&anna)).await;
 
-        let lent = loans.call("lend_book", json!({ "bookId": RARE })).await;
+        let lent = loans.call("LendBook", &json!({ "bookId": RARE })).await;
         let lent = lent.unwrap();
-        assert_eq!(lent["title"], "Songs of Innocence", "{form:?}");
-        let address = format!("{}/loans", library.loans);
-        let mine = library.call(Method::GET, address.clone(), Some(&token), None);
-        assert_eq!(mine.await.body["loans"], json!([lent]), "{form:?}");
+        assert_eq!(lent["loan"]["title"], "Songs of Innocence", "{form:?}");
+        let mine = library.call(LIST_LOANS, Some(&anna), &json!({})).await;
+        assert_eq!(mine.good(), json!({ "loans": [lent["loan"]] }), "{form:?}");
 
-        for (wrong, code) in [
-            (json!({ "bookId": RARE }), "BOOK_NOT_THERE"),
-            (json!({ "bookId": NOVEL, "days": 0 }), "INVALID_INPUT"),
-        ] {
-            let over_mcp = loans.call("lend_book", wrong.clone()).await;
-            let over_mcp = over_mcp.unwrap_err();
-            assert!(over_mcp.contains(code), "{form:?}: {over_mcp}");
-            let over_http = library.call(Method::POST, address.clone(), Some(&token), Some(&wrong));
-            assert_eq!(over_http.await.refusal().1, code, "{form:?}");
+        // The second one has no copy left: the zero arrives over MCP too.
+        for id in [NOVEL, RARE] {
+            let input = json!({ "id": id });
+            let over_connect = library.call(GET_BOOK, Some(&anna), &input).await.good();
+            let over_mcp = books.call("GetBook", &input).await.unwrap();
+            assert_eq!(over_mcp, over_connect, "{form:?}");
         }
-        let journal = library.journal();
-        let events = |event| journal.iter().filter(|line| line["event"] == event).count();
-        assert_eq!(
-            (events("BOOK_LENT"), events("COPY_TAKEN")),
-            (5, 3),
-            "{form:?}"
-        );
+        for (wrong, name) in [
+            (json!({ "bookId": RARE }), " (BOOK_NOT_THERE)"),
+            (json!({ "bookId": NOVEL, "days": 0 }), ""),
+        ] {
+            let over_mcp = loans.call("LendBook", &wrong).await.unwrap_err();
+            let over_connect = library.call(LEND_BOOK, Some(&anna), &wrong).await.body;
+            let said = |name: &str| over_connect[name].as_str().unwrap();
+            let expected = format!("{}{name}: {}", said("code"), said("message"));
+            assert_eq!(over_mcp, expected, "{form:?}");
+        }
+        // Each call stands in the journal once, over whatever protocol it came.
+        assert_eq!(library.times("BOOK_LENT"), 5, "{form:?}");
+        assert_eq!(library.times("COPY_TAKEN"), 3, "{form:?}");
     }
 }
 
-/// A client looks for it in the answer to the request, whatever it has asked for.
+/// Without a token an agent may use what is open to everybody, and as soon as it wants more it is
+/// told where to sign in, in the answer of HTTP: there a client of MCP looks for it.
 #[tokio::test]
 async fn a_strange_agent_is_told_where_to_sign_in() {
-    let library = Library::open(Form::Together).await;
-    let address = format!("{}/mcp", library.books);
+    let library = Library::open(Form::Apart).await;
+    let stranger = Agent::connect(&library.books, None).await;
+    let pride = json!({ "title": "pride" });
+    let found = stranger.call("FindBooks", &pride).await.unwrap();
+    assert_eq!(found["books"][0]["id"], NOVEL);
+
+    let ask = async |program: &str, message: &Value| {
+        let request = library.http.post(format!("{program}/mcp")).json(message);
+        let request = request.header(ACCEPT, "application/json, text/event-stream");
+        Reply::read(request.send().await.unwrap()).await
+    };
+    let call = |tool: &str| {
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": { "id": NOVEL } },
+        })
+    };
     let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
-    let mut call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call" });
-    call["params"] = json!({ "name": "list_loans", "arguments": {} });
-    for message in [list, call] {
-        let refused = library.call(Method::POST, address.clone(), None, Some(&message));
-        let refused = refused.await;
-        assert_eq!(refused.refusal(), (401, "SIGN_IN_NEEDED"), "{message}");
+    // The program with the loans has nothing for strangers, so it does not even name its tools.
+    for (program, message) in [
+        (&library.books, call("GetBook")),
+        (&library.loans, call("ListLoans")),
+        (&library.loans, list),
+    ] {
+        let refused = ask(program, &message).await;
+        assert_eq!(refused.refusal(), (401, "unauthenticated"), "{message}");
         let challenge = refused.header("www-authenticate");
-        assert!(challenge.contains("resource_metadata"), "{challenge}");
+        assert!(
+            challenge.contains("resource_metadata"),
+            "{message}: {:?}",
+            refused.headers
+        );
     }
+}
+
+/// A page in a browser must not reach a program on the same machine.
+#[tokio::test]
+async fn a_page_of_another_site_gets_nothing() {
+    let library = Library::open(Form::Together).await;
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let request = library.http.post(format!("{}/mcp", library.books));
+    let request = request.header(ACCEPT, "application/json, text/event-stream");
+    let request = request.header("origin", "https://a.test").json(&list);
+    let refused = Reply::read(request.send().await.unwrap()).await;
+    assert_eq!(refused.status, 403, "{refused:?}");
 }

@@ -1,114 +1,107 @@
-//! The programs of the library. Each takes the components that it is given; the rest is the same
-//! for all of them, and nothing here knows what a component does.
+//! What the programs of the library have in common: the command line and the extensions.
 
-use std::{io, net::SocketAddr, path::PathBuf, process::ExitCode};
+use std::{io, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
-use clap::{Parser, ValueEnum};
+use clap::Parser;
+use http::Uri;
 use journal::Journal;
-use unisono::{App, Component, Open, Settings, StartError, Unfinished, log, told_to_stop};
-use unisono_sign_in::{SettingsError, SignIn};
-use url::Url;
+use tokio::net::TcpListener;
+use unisono::{Extension, Program, StartError, log, serve, told_to_stop};
+use unisono_sign_in::{Settings, SettingsError, SignIn};
 
-#[derive(Parser)]
-enum Command {
-    /// Answers calls until it is told to stop.
-    Serve(Serve),
-}
-
-#[derive(clap::Args)]
-struct Serve {
-    /// The address for everybody.
+/// What every program has to know.
+#[derive(Debug, Parser)]
+pub struct Arguments {
+    /// The address at which the program answers.
     #[arg(long)]
-    listen: Option<SocketAddr>,
-    /// The address for components in other programs. No stranger may reach it.
-    #[arg(long)]
-    listen_to_neighbours: Option<SocketAddr>,
-    /// A component in another program and its address for neighbours, such as
-    /// `books=http://127.0.0.1:9001`.
-    #[arg(long, value_parser = place)]
-    at: Vec<(String, Url)>,
-    /// What is open at the address for everybody.
-    #[arg(long, value_delimiter = ',', default_value = "mcp,http")]
-    open: Vec<Way>,
+    pub listen: SocketAddr,
     /// The address under which callers reach the program.
     #[arg(long)]
-    public_address: String,
+    pub public_address: String,
     /// Who issues the tokens, as the tokens name it.
     #[arg(long)]
-    issuer: String,
+    pub issuer: String,
     /// For whom a token has to be meant.
     #[arg(long)]
-    audience: String,
+    pub audience: String,
     /// The file of the journal.
     #[arg(long)]
-    journal: PathBuf,
+    pub journal: PathBuf,
 }
 
-#[derive(Clone, Copy, Eq, PartialEq, ValueEnum)]
-enum Way {
-    Mcp,
-    Http,
-}
-
-fn place(text: &str) -> Result<(String, Url), String> {
-    let (name, address) = text.split_once('=').ok_or("it has no `=`")?;
-    let address = Url::parse(address).map_err(|error| error.to_string())?;
-    Ok((name.to_owned(), address))
-}
-
+/// Why a program ends before it is told to.
 #[derive(Debug, thiserror::Error)]
-enum Failed {
-    #[error("the journal: {0}")]
+pub enum Failed {
+    /// The file of the journal cannot be opened.
+    #[error("The journal: {0}")]
     Journal(io::Error),
+    /// The address is taken, or the system gives no connections.
+    #[error("The address: {0}")]
+    Address(io::Error),
+    /// The settings for the sign-in cannot be used.
     #[error(transparent)]
     SignIn(#[from] SettingsError),
+    /// The parts of the program do not fit.
     #[error(transparent)]
     Start(#[from] StartError),
-    #[error(transparent)]
-    Stop(#[from] Unfinished),
 }
 
-/// Runs a program of these components, as its command line says.
-pub async fn run(name: &'static str, components: Vec<Component>) -> ExitCode {
-    let Command::Serve(serve) = Command::parse();
-    log::start(log::Format::Text, log::Level::INFO);
-    match serve.run(name, components).await {
+/// The program with its extensions, and what else they answer: where to sign in.
+///
+/// # Errors
+///
+/// When the parts do not fit.
+pub async fn program(
+    name: &'static str,
+    arguments: &Arguments,
+) -> Result<(Program, axum::Router), Failed> {
+    let journal = Journal::open(&arguments.journal).await;
+    let sign_in = SignIn::new(&Settings::new(
+        &arguments.issuer,
+        &arguments.audience,
+        &arguments.public_address,
+    ))?;
+    let where_to_sign_in = sign_in.metadata();
+    let extensions: Vec<Arc<dyn Extension>> = vec![
+        Arc::new(log::Calls),
+        Arc::new(sign_in),
+        Arc::new(journal.map_err(Failed::Journal)?),
+    ];
+    let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
+    let program = Program::new(name, env!("CARGO_PKG_VERSION"), &contracts, extensions)?;
+    Ok((program, where_to_sign_in))
+}
+
+/// Answers until the program is told to stop.
+///
+/// # Errors
+///
+/// When the address cannot be used.
+pub async fn run(arguments: &Arguments, routes: axum::Router) -> Result<(), Failed> {
+    let listener = TcpListener::bind(arguments.listen).await;
+    let listener = listener.map_err(Failed::Address)?;
+    let served = serve(listener, routes, told_to_stop()).await;
+    served.map_err(Failed::Address)
+}
+
+/// What a program says to the system when it ends.
+pub fn ended(name: &str, how: Result<(), Failed>) -> ExitCode {
+    match how {
         Ok(()) => ExitCode::SUCCESS,
-        Err(failed) => {
-            eprintln!("{name}: {failed}");
+        Err(why) => {
+            eprintln!("{name}: {why}");
             ExitCode::FAILURE
         }
     }
 }
 
-impl Serve {
-    async fn run(self, name: &'static str, components: Vec<Component>) -> Result<(), Failed> {
-        let journal = Journal::open(&self.journal)
-            .await
-            .map_err(Failed::Journal)?;
-        let sign_in = SignIn::new(&unisono_sign_in::Settings {
-            issuer: self.issuer,
-            audience: self.audience,
-            public_address: self.public_address,
-            keys: None,
-        })?;
-        let app = App::new(name)
-            .version(env!("CARGO_PKG_VERSION"))
-            .open(Open {
-                mcp: self.open.contains(&Way::Mcp),
-                http: self.open.contains(&Way::Http),
-            })
-            // The first one stands outside: the journal sees also who was refused.
-            .extension(journal)
-            .extension(sign_in);
-        let app = components.into_iter().fold(app, App::component);
-        let settings = Settings {
-            listen: self.listen,
-            listen_to_neighbours: self.listen_to_neighbours,
-            at: self.at,
-            pages: Vec::new(),
-        };
-        let running = app.start(&settings).await?;
-        Ok(running.until(told_to_stop()).await?)
-    }
+/// The address of a neighbour and the protocol for it.
+#[derive(Debug, clap::Args)]
+pub struct Books {
+    /// The program with the books, such as `http://127.0.0.1:9001`.
+    #[arg(long)]
+    pub books: Uri,
+    /// Calls the books over MCP instead of Connect.
+    #[arg(long)]
+    pub over_mcp: bool,
 }

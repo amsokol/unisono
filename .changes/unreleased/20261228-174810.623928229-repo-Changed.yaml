@@ -1,4 +1,0 @@
-project: repo
-kind: Changed
-body: 'The programs of the generator are released from this repository. What to change: the address in `mise.toml`, `github:amsokol/unisono`.'
-time: 2026-12-28T17:48:10.623928229+01:00

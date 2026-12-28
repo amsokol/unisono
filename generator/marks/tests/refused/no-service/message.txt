@@ -1,5 +1,0 @@
-model.json: example.library#Library
-  The model has no such service.
-  What to do: add a service to the contract, it has none.
-
-refused: 1 problem

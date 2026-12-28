@@ -1,30 +1,15 @@
-# changie keeps a record of each change and builds the changelogs from the records:
+# changie keeps a record of each change and builds CHANGELOG.md from the records:
 # .claude/rules/commits-and-releases.md.
 changesDir: .changes
 unreleasedDir: unreleased
 headerPath: header.tpl.md
+changelogPath: CHANGELOG.md
 versionExt: md
 versionFormat: '## {{.Version}} - {{.Time.Format "2006-01-02"}}'
 kindFormat: '### {{.Kind}}'
 changeFormat: '- {{.Body}}'
-# With the fraction of the second and the project, or records of one moment overwrite
-# each other.
-fragmentFileFormat: '{{.Time.Format "20060102-150405.000000000"}}-{{.Project}}-{{.Kind}}'
-# A changelog for the framework, one for each program of the generator that is released by itself,
-# since each has versions of its own, and one for the repository itself. The CHANGELOG.md at the root leads to them and is written by hand.
-projects:
-  - label: unisono
-    key: framework
-    changelog: library/CHANGELOG.md
-  - label: openapi-mcp-rust
-    key: rust
-    changelog: generator/rust/CHANGELOG.md
-  - label: smithy-openapi-marks
-    key: marks
-    changelog: generator/marks/CHANGELOG.md
-  - label: The repository
-    key: repo
-    changelog: .changes/repo/CHANGELOG.md
+# With the fraction of the second, or records of one moment overwrite each other.
+fragmentFileFormat: '{{.Time.Format "20060102-150405.000000000"}}-{{.Kind}}'
 # auto: what a change of the kind raises before 1.0.0.
 kinds:
   - label: Breaking

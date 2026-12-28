@@ -1,5 +1,0 @@
-model.json
-  The model does not say which version of Smithy it is written in: it has no key "smithy".
-  What to do: run `smithy build` again and give the model.json that it writes.
-
-refused: 1 problem

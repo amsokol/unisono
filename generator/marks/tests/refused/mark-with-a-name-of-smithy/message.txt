@@ -1,5 +1,0 @@
-model.json: example.library#AddBook
-  The trait example.library#readonly would become x-readonly, which stands for smithy.api#readonly.
-  What to do: give the trait another name.
-
-refused: 1 problem

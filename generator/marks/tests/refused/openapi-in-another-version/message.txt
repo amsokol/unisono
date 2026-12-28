@@ -1,5 +1,0 @@
-openapi.json
-  The document is not in version 3.1 of OpenAPI.
-  What to do: set "version" to "3.1.0" for the plugin openapi in smithy-build.json.
-
-refused: 1 problem

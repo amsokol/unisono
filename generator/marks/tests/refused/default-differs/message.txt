@@ -1,5 +1,0 @@
-model.json: example.library#AddBookInput$copies
-  OpenAPI has another default than the contract.
-  What to do: leave the default to the logic of the server.
-
-refused: 1 problem

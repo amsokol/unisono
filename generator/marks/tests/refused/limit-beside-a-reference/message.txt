@@ -1,5 +1,0 @@
-model.json: example.library#AddBookInput$words
-  OpenAPI does not have the limit smithy.api#length as the contract has it.
-  What to do: put the limit on the shape that the member targets, or on another type of shape.
-
-refused: 1 problem

@@ -3,18 +3,22 @@
 //! are taken that Cargo has just built.
 
 use std::{
-    collections::BTreeSet,
     env, fs,
-    net::{SocketAddr, TcpListener},
+    net::{Ipv4Addr, SocketAddr, TcpListener},
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
-    sync::Mutex,
+    sync::{
+        LazyLock,
+        atomic::{AtomicU16, Ordering},
+    },
     time::Duration,
 };
 
-use reqwest::{Method, Response, StatusCode, header::ACCEPT};
+use connectrpc::ConnectError;
+use reqwest::{Response, StatusCode, header::HeaderMap};
 use serde_json::Value;
 use tokio::{net::TcpStream, time::sleep};
+use unisono::problem;
 use unisono_sign_in::testing::{Issuer, Key};
 
 /// For whom the tokens of the tests are meant.
@@ -25,14 +29,16 @@ const AUDIENCE: &str = "library";
 pub enum Form {
     /// One program with both.
     Together,
-    /// A program for each.
+    /// A program for each. The loans call the books over Connect.
     Apart,
+    /// The same, but they call them over MCP.
+    ApartOverMcp,
 }
 
-pub const FORMS: [Form; 2] = [Form::Together, Form::Apart];
+pub const FORMS: [Form; 3] = [Form::Together, Form::Apart, Form::ApartOverMcp];
 
 /// A program of the example with these arguments.
-pub fn program(name: &str, arguments: &[String]) -> Command {
+fn program(name: &str, arguments: &[String]) -> Command {
     let built = match name {
         "books" => env!("CARGO_BIN_EXE_books"),
         "loans" => env!("CARGO_BIN_EXE_loans"),
@@ -43,7 +49,12 @@ pub fn program(name: &str, arguments: &[String]) -> Command {
         |folder| PathBuf::from(folder).join(name),
     );
     let mut command = Command::new(path);
-    command.arg("serve").args(arguments);
+    command.args(arguments);
+    // Nothing that a program calls goes through a proxy that only the environment names.
+    for of_a_proxy in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        command.env(of_a_proxy, "http://127.0.0.1:9");
+    }
+    command.env_remove("NO_PROXY").env_remove("no_proxy");
     command
 }
 
@@ -58,13 +69,24 @@ impl Drop for Running {
     }
 }
 
-/// An address that is free now and that no other test has been given.
+/// An address that is free now and that no other test has been given. Its port is below those that
+/// a system hands out by itself: with one of them somebody else may answer for a moment, and the
+/// program seems to run before it does.
 pub fn free() -> SocketAddr {
-    static GIVEN: Mutex<BTreeSet<SocketAddr>> = Mutex::new(BTreeSet::new());
+    const PORTS: u16 = 200;
+    /// Each run of the tests has ports of its own, and holds the first of them until it ends.
+    static FIRST: LazyLock<TcpListener> = LazyLock::new(|| {
+        let mut firsts = (20_000..30_000).step_by(PORTS.into());
+        let held = firsts.find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok());
+        held.expect("a run of the tests finds ports")
+    });
+    static GIVEN: AtomicU16 = AtomicU16::new(0);
+    let mut address = FIRST.local_addr().unwrap();
+    let first = address.port();
     loop {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        if GIVEN.lock().unwrap().insert(address) {
+        let given = GIVEN.fetch_add(1, Ordering::Relaxed);
+        address.set_port(first + 1 + given % (PORTS - 1));
+        if TcpListener::bind(address).is_ok() {
             return address;
         }
     }
@@ -72,71 +94,56 @@ pub fn free() -> SocketAddr {
 
 /// The library, in one of its forms.
 pub struct Library {
-    /// Where everybody reaches the books, and where the loans.
+    /// Where the books are reached, and where the loans.
     pub books: String,
     pub loans: String,
-    /// Where neighbours reach the books, when they live in another program.
-    pub books_for_neighbours: Option<String>,
     /// Who issues the tokens, and the key that signs them.
     pub issuer: Issuer,
     pub key: Key,
+    pub http: reqwest::Client,
     journals: Vec<PathBuf>,
-    http: reqwest::Client,
     running: Vec<(&'static str, Vec<String>, SocketAddr, Option<Running>)>,
 }
 
 impl Library {
     pub async fn open(form: Form) -> Self {
-        Self::open_with(form, &[]).await
-    }
-
-    /// Starts the programs, each with these arguments too.
-    pub async fn open_with(form: Form, more: &[&str]) -> Self {
         let issuer = Issuer::start(AUDIENCE, "a-program").await;
         let key = Key::new("current");
         issuer.publish(Some(vec![key.published()]));
         let mut library = Self {
             books: String::new(),
             loans: String::new(),
-            books_for_neighbours: None,
             issuer,
             key,
-            journals: Vec::new(),
             http: reqwest::Client::new(),
+            journals: Vec::new(),
             running: Vec::new(),
         };
-        match form {
-            Form::Together => {
-                library.books = library.start("library", more).await;
-                library.loans.clone_from(&library.books);
-            }
-            Form::Apart => {
-                let neighbours = free();
-                let at = format!("http://{neighbours}");
-                let to_neighbours = ["--listen-to-neighbours", &neighbours.to_string()];
-                library.books = library
-                    .start("books", &[&to_neighbours, more].concat())
-                    .await;
-                let books = format!("books={at}");
-                library.loans = library
-                    .start("loans", &[&["--at", &books], more].concat())
-                    .await;
-                library.books_for_neighbours = Some(at);
-            }
+        if form == Form::Together {
+            library.books = library.start("library", &[]).await;
+            library.loans.clone_from(&library.books);
+            return library;
         }
+        library.books = library.start("books", &[]).await;
+        let mut way = vec!["--books".to_owned(), library.books.clone()];
+        if form == Form::ApartOverMcp {
+            way.push("--over-mcp".to_owned());
+        }
+        library.loans = library.start("loans", &way).await;
         library
     }
 
-    async fn start(&mut self, name: &'static str, more: &[&str]) -> String {
+    async fn start(&mut self, name: &'static str, more: &[String]) -> String {
         let address = free();
-        let arguments = self.arguments(name, address, more);
+        let mut arguments = self.arguments(name, address);
+        arguments.extend_from_slice(more);
         self.running.push((name, arguments, address, None));
         self.start_again(name).await;
         format!("http://{address}")
     }
 
     /// What every program needs to know.
-    fn arguments(&mut self, name: &str, address: SocketAddr, more: &[&str]) -> Vec<String> {
+    fn arguments(&mut self, name: &str, address: SocketAddr) -> Vec<String> {
         let folder = env::temp_dir().join("unisono-tests");
         fs::create_dir_all(&folder).unwrap();
         let journal = folder.join(format!("{name}-{}.jsonl", address.port()));
@@ -150,11 +157,9 @@ impl Library {
             ("--journal", journal.display().to_string()),
         ];
         self.journals.push(journal);
-        let arguments = arguments
-            .into_iter()
-            .flat_map(|(name, value)| [name.to_owned(), value]);
+        let arguments = arguments.into_iter();
         arguments
-            .chain(more.iter().map(|&one| one.to_owned()))
+            .flat_map(|(name, value)| [name.to_owned(), value])
             .collect()
     }
 
@@ -196,30 +201,22 @@ impl Library {
         self.issuer.publish(None);
     }
 
-    /// Calls an address, in the name of somebody or as a stranger.
-    pub async fn call(
-        &self,
-        method: Method,
-        address: String,
-        token: Option<&str>,
-        body: Option<&Value>,
-    ) -> Reply {
-        let mut request = self.http.request(method, address);
+    /// The address of a method, such as `library.books.v1.BooksService/GetBook`.
+    pub fn address(&self, method: &str) -> String {
+        let program = if method.starts_with("library.loans.") {
+            &self.loans
+        } else {
+            &self.books
+        };
+        format!("{program}/{method}")
+    }
+
+    /// Calls a method over Connect, in the name of somebody or as a stranger.
+    pub async fn call(&self, method: &str, token: Option<&str>, input: &Value) -> Reply {
+        let mut request = self.http.post(self.address(method)).json(input);
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
-        if let Some(body) = body {
-            request = request.header(ACCEPT, "application/json, text/event-stream");
-            request = request.json(body);
-        }
-        Reply::read(request.send().await.unwrap()).await
-    }
-
-    /// The same with a number for the call.
-    pub async fn lend_as_number(&self, number: &str, token: &str, body: &Value) -> Reply {
-        let request = self.http.post(format!("{}/loans", self.loans));
-        let request = request.bearer_auth(token).json(body);
-        let request = request.header("x-correlation-id", number);
         Reply::read(request.send().await.unwrap()).await
     }
 
@@ -232,18 +229,24 @@ impl Library {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
+
+    /// How often this event stands in the journals.
+    pub fn times(&self, event: &str) -> usize {
+        let journal = self.journal();
+        journal.iter().filter(|line| line["event"] == event).count()
+    }
 }
 
 /// An answer over HTTP.
 #[derive(Debug)]
 pub struct Reply {
     pub status: StatusCode,
-    pub headers: reqwest::header::HeaderMap,
+    pub headers: HeaderMap,
     pub body: Value,
 }
 
 impl Reply {
-    async fn read(response: Response) -> Self {
+    pub async fn read(response: Response) -> Self {
         let (status, headers) = (response.status(), response.headers().clone());
         let body = response.bytes().await.unwrap();
         let body = serde_json::from_slice(&body).unwrap_or(Value::Null);
@@ -254,12 +257,23 @@ impl Reply {
         }
     }
 
-    /// The status and the code of an error.
+    /// What a good answer brings.
+    pub fn good(self) -> Value {
+        assert_eq!(self.status, 200, "{self:?}");
+        self.body
+    }
+
+    /// The status and the code of an error of Connect.
     pub fn refusal(&self) -> (u16, &str) {
-        // Whoever made it, it has the type that every contract promises.
         assert_eq!(self.header("content-type"), "application/json");
         let code = self.body["code"].as_str().unwrap_or_default();
         (self.status.as_u16(), code)
+    }
+
+    /// The name that the contract gives the error.
+    pub fn problem(&self) -> Option<String> {
+        let error: ConnectError = serde_json::from_value(self.body.clone()).unwrap();
+        problem::name(&error)
     }
 
     pub fn header(&self, name: &str) -> &str {

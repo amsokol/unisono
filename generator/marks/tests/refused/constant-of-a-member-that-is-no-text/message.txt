@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull$code
-  The trait example.library#errorCode gives the member its only value, a text, and the member is of the type integer.
-  What to do: make the member a string or an enum, or leave the trait out of --constant.
-
-refused: 1 problem

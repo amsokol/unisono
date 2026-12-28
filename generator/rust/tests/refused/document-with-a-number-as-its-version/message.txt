@@ -1,5 +1,0 @@
-openapi.json: #/info
-  The version of the document is no text, and a client of MCP gets it as that of the server.
-  What to do: write `version` in quotation marks.
-
-refused: 1 problem

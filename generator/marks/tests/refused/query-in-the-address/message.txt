@@ -1,5 +1,0 @@
-model.json: example.library#AddBook
-  The address has a query, which a path of OpenAPI cannot have.
-  What to do: make it a member with @httpQuery.
-
-refused: 1 problem

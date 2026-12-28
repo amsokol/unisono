@@ -1,0 +1,11 @@
+edition = "2024";
+
+// The journal of the library: an extension of the application's own.
+package library.journal.v1;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.MethodOptions {
+  // What the journal calls this event.
+  string journaled = 50200;
+}

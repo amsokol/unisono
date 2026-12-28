@@ -1,4 +1,0 @@
-project: repo
-kind: Internal
-body: The README says how mise installs `smithy-openapi-marks`, and `mise run release` tells a command for the tag that works for those who sign their tags.
-time: 2026-12-28T00:03:01.91516695+01:00

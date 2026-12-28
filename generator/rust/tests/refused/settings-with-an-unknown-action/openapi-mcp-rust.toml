@@ -1,5 +1,0 @@
-document = "openapi.json"
-output = "src/api"
-
-[marks]
-x-owner = "carry"

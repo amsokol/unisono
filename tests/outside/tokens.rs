@@ -3,17 +3,18 @@
 use std::time::Duration;
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use reqwest::Method;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 use unisono_sign_in::testing::{Key, now};
 
-use crate::programs::{Form, Library};
+use crate::{
+    LIST_LOANS,
+    programs::{Form, Library},
+};
 
 /// How the library answers somebody who comes with this token.
 async fn status(library: &Library, token: &str) -> u16 {
-    let loans = format!("{}/loans", library.loans);
-    let answer = library.call(Method::GET, loans, Some(token), None).await;
+    let answer = library.call(LIST_LOANS, Some(token), &json!({})).await;
     if answer.status == 401 {
         let challenge = answer.header("www-authenticate");
         assert!(challenge.contains(r#"error="invalid_token""#), "{token}");
@@ -81,14 +82,19 @@ async fn a_token_that_is_not_exactly_right_is_refused() {
 async fn a_key_that_does_not_sign_is_not_accepted() {
     let library = Library::open(Form::Together).await;
     let (signing, encrypting) = (Key::new("signing"), Key::new("encrypting"));
+    // An issuer may leave out what a key is for.
+    let silent = Key::new("silent");
+    let mut without_use = silent.published();
+    without_use.as_object_mut().unwrap().remove("use");
     let mut other_use = encrypting.published();
     other_use["use"] = "enc".into();
     // Keys of a kind that the program does not know must not get in the way either.
     let unknown = json!({ "kty": "new", "kid": "x" });
-    let keys = vec![unknown, other_use, signing.published()];
+    let keys = vec![unknown, other_use, without_use, signing.published()];
     library.issuer.publish(Some(keys));
     let claims = library.issuer.claims();
     assert_eq!(status(&library, &signing.sign(&claims)).await, 200);
+    assert_eq!(status(&library, &silent.sign(&claims)).await, 200);
     assert_eq!(status(&library, &encrypting.sign(&claims)).await, 401);
 }
 

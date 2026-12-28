@@ -1,9 +1,0 @@
-openapi.json: #/paths/~1books~1{id}/get/parameters/0
-  The tool would have two arguments with the name `id`.
-  What to do: rename one of them.
-
-openapi.json: #/paths/~1notes/post/requestBody
-  The tool would have two arguments with the name `body`.
-  What to do: rename one of them.
-
-refused: 2 problems

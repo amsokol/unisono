@@ -1,4 +1,0 @@
-project: repo
-kind: Internal
-body: The example that is written by hand has cards, by which a body with defaults, an answer of the host and schemas that are the same are shown. The gate checks that settings of rustfmt change nothing in the written code.
-time: 2026-12-28T08:31:21.328965738+01:00

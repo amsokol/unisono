@@ -1,5 +1,0 @@
-model.json: example.library#ListBooks
-  The operation has no address.
-  What to do: give it @http; where alone it can be called is said by a mark.
-
-refused: 1 problem

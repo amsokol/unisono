@@ -1,5 +1,0 @@
-openapi.json: #/components/schemas/Book
-  The key `$id` is not taken yet.
-  What to do: take it out, and refer to a schema by its place in the document.
-
-refused: 1 problem

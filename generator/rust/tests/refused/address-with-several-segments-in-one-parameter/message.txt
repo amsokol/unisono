@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1shelves~1{shelf+}
-  The parameter `{shelf+}` holds several parts of the address, and OpenAPI knows only one.
-  What to do: give each part a parameter of its own, or move the value into the query.
-
-refused: 1 problem

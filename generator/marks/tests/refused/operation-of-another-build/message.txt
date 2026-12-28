@@ -1,5 +1,0 @@
-openapi.json: ListBooks
-  The service of the contract does not have the operation.
-  What to do: give the model.json and the OpenAPI document of one `smithy build`.
-
-refused: 1 problem

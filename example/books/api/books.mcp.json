@@ -1,0 +1,225 @@
+{
+  "tools": [
+    {
+      "name": "FindBooks",
+      "description": "Finds books by a part of their title, by their genre, or by both. Without them it gives all\nbooks. Nobody has to sign in for it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "title",
+            "maxLength": 100,
+            "minLength": 1,
+            "description": "A part of the title, in small or capital letters."
+          },
+          "genre": {
+            "not": {
+              "enum": [
+                "GENRE_UNSPECIFIED"
+              ]
+            },
+            "title": "genre",
+            "description": "The genre.",
+            "$ref": "#/$defs/library.books.v1.Genre"
+          }
+        },
+        "title": "FindBooksRequest",
+        "additionalProperties": false,
+        "$defs": {
+          "library.books.v1.Genre": {
+            "type": "string",
+            "title": "Genre",
+            "enum": [
+              "GENRE_UNSPECIFIED",
+              "GENRE_NOVEL",
+              "GENRE_POETRY"
+            ],
+            "description": "What kind of book it is."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "books": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/library.books.v1.Book"
+            },
+            "title": "books",
+            "description": "The books that were found, by their titles."
+          }
+        },
+        "title": "FindBooksResponse",
+        "additionalProperties": false,
+        "$defs": {
+          "library.books.v1.Book": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "title": "id",
+                "description": "Its number."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "Its title."
+              },
+              "author": {
+                "type": "string",
+                "title": "author",
+                "description": "Who wrote it."
+              },
+              "copies": {
+                "type": "integer",
+                "title": "copies",
+                "format": "int32",
+                "description": "How many copies stand on the shelf."
+              },
+              "genre": {
+                "not": {
+                  "enum": [
+                    "GENRE_UNSPECIFIED"
+                  ]
+                },
+                "title": "genre",
+                "description": "Its genre.",
+                "$ref": "#/$defs/library.books.v1.Genre"
+              }
+            },
+            "title": "Book",
+            "required": [
+              "id",
+              "title",
+              "author",
+              "copies",
+              "genre"
+            ],
+            "additionalProperties": false,
+            "description": "A book of the library."
+          },
+          "library.books.v1.Genre": {
+            "type": "string",
+            "title": "Genre",
+            "enum": [
+              "GENRE_UNSPECIFIED",
+              "GENRE_NOVEL",
+              "GENRE_POETRY"
+            ],
+            "description": "What kind of book it is."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.books.v1.BooksService/FindBooks"
+      }
+    },
+    {
+      "name": "GetBook",
+      "description": "Gives one book by its number.\n\nErrors: BOOK_NOT_FOUND",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The number of the book, as FindBooks gives it."
+          }
+        },
+        "title": "GetBookRequest",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "title": "book",
+            "$ref": "#/$defs/library.books.v1.Book"
+          }
+        },
+        "title": "GetBookResponse",
+        "required": [
+          "book"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "library.books.v1.Book": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "title": "id",
+                "description": "Its number."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "Its title."
+              },
+              "author": {
+                "type": "string",
+                "title": "author",
+                "description": "Who wrote it."
+              },
+              "copies": {
+                "type": "integer",
+                "title": "copies",
+                "format": "int32",
+                "description": "How many copies stand on the shelf."
+              },
+              "genre": {
+                "not": {
+                  "enum": [
+                    "GENRE_UNSPECIFIED"
+                  ]
+                },
+                "title": "genre",
+                "description": "Its genre.",
+                "$ref": "#/$defs/library.books.v1.Genre"
+              }
+            },
+            "title": "Book",
+            "required": [
+              "id",
+              "title",
+              "author",
+              "copies",
+              "genre"
+            ],
+            "additionalProperties": false,
+            "description": "A book of the library."
+          },
+          "library.books.v1.Genre": {
+            "type": "string",
+            "title": "Genre",
+            "enum": [
+              "GENRE_UNSPECIFIED",
+              "GENRE_NOVEL",
+              "GENRE_POETRY"
+            ],
+            "description": "What kind of book it is."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.books.v1.BooksService/GetBook"
+      }
+    }
+  ]
+}

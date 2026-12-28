@@ -1,5 +1,0 @@
-model.json
-  The model has no shapes.
-  What to do: name the files of the contract in "sources" of smithy-build.json.
-
-refused: 1 problem

@@ -1,2 +1,0 @@
-example.library#errorCode=code
-example.library#otherCode=code

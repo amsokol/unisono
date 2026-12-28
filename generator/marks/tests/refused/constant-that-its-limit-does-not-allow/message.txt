@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull$code
-  The trait example.library#errorCode gives the member the value "SHELF_FULL", which @length does not allow.
-  What to do: change the limit, or give the trait another value.
-
-refused: 1 problem

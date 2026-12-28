@@ -1,4 +1,0 @@
-project: repo
-kind: Internal
-body: A test that sends a body that is too long no longer fails now and then on Windows.
-time: 2026-12-28T10:00:34.162430452+01:00

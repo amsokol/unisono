@@ -1,0 +1,16 @@
+edition = "2024";
+
+package library.members.v1;
+
+import option "unisono/signin/v1/sign_in.proto";
+
+service MembersService {
+  // Gives the rules for members.
+  rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+  }
+}
+
+message GetRulesRequest {}
+
+message GetRulesResponse {}

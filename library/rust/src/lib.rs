@@ -1,55 +1,23 @@
-//! A framework for programs that are made of components.
+//! Programs made of components that contracts in proto describe, on Connect RPC. A component calls
+//! another by its contract and does not know whether it is in the same program or in another one.
 //!
-//! A [`Component`] is described by a contract and calls others by theirs, whether they live in
-//! the same program or in another one. Neither its logic nor whoever calls it knows how a call
-//! travels: HTTP, MCP and the way inside of the program belong to the framework. What stands
-//! around every call, such as the check of who calls, is an [`Extension`].
-//!
-//! ```text
-//! App::new("library")
-//!     .extension(SignIn::new(&settings)?)
-//!     .component(books::component())
-//!     .component(loans::component())
-//!     .start(&settings).await?
-//!     .until(told_to_stop()).await?;
-//! ```
+//! What a contract says beyond proto itself, extensions carry out: each is an interceptor of
+//! Connect with options of its own.
 
-mod app;
-mod call;
-mod component;
-mod connection;
 mod contract;
-#[cfg(test)]
-mod cost;
 mod current;
 mod extension;
-mod failure;
-mod input;
+mod limits;
 pub mod log;
-mod mcp;
 mod neighbour;
 mod panic;
-mod problem;
-mod request;
-#[cfg(test)]
-mod tests;
+pub mod problem;
+mod program;
+mod serve;
 
-/// What stands between the framework and the code that is written from a contract. Only the
-/// macro [`service!`] uses it.
-#[doc(hidden)]
-pub mod generated {
-    pub use crate::{
-        call::Host,
-        contract::{Contract, Listed},
-        input::Fault,
-    };
-}
-
-pub use app::{App, MCP, Open, Running, Settings, StartError, Unfinished, told_to_stop};
-pub use component::{Component, Service};
-pub use contract::{Misfit, Operation};
-pub use current::{correlation_id, known};
-pub use extension::{Extension, Next, NextSent, Received, Sent};
-pub use failure::{Failure, answer};
-pub use neighbour::{Answer, Client, Neighbour, Neighbours, Request, Unavailable, Why};
-pub use problem::Problem;
+pub use contract::{Contract, Method, Open};
+pub use extension::Extension;
+pub use limits::Limits;
+pub use neighbour::Neighbour;
+pub use program::{Component, Program, StartError};
+pub use serve::{serve, told_to_stop};

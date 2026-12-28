@@ -1,6 +1,6 @@
 # unisono
 
-A framework for programs that are made of components: each is described by a contract, calls the others by theirs, and does not know whether they live in the same program. It takes on [four things and no more](ARCHITECTURE.md#what-stays-as-it-is). What it is: [README.md](README.md). How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md). How a call travels, for every language: [call.md](call.md). What comes next: [ROADMAP.md](ROADMAP.md). How to work here: this file and [.claude/rules](.claude/rules).
+A framework for programs that are made of components: each is described by a contract, calls the others by theirs, and does not know whether they live in the same program. It is built on Connect RPC and does [nothing again that is there already](ARCHITECTURE.md#what-stays-as-it-is). What it is: [README.md](README.md). How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md). What comes next: [ROADMAP.md](ROADMAP.md). How to work here: this file and [.claude/rules](.claude/rules).
 
 ## This repository is public
 
@@ -16,7 +16,7 @@ A framework for programs that are made of components: each is described by a con
 
 ## What is outside
 
-Look up the current [specification of MCP](https://modelcontextprotocol.io/specification/latest), of [Smithy](https://smithy.io/2.0/) and the documents of the crates before you write against them. They are newer than what you remember.
+Look up the current [specification of MCP](https://modelcontextprotocol.io/specification/latest), of [Connect](https://connectrpc.com/docs/), of [proto](https://protobuf.dev/editions/overview/) and the documents of the crates before you write against them. They are newer than what you remember.
 
 ## Documents
 
@@ -25,8 +25,8 @@ Look up the current [specification of MCP](https://modelcontextprotocol.io/speci
 
 ## Commands
 
+- `mise run protos`: once after a checkout, so that editors know every name in a contract.
 - `mise run gate`: every check, before each commit.
 - `cargo test`, `cargo clippy --all-targets`: the quick loop. `cargo test --package library` calls the example from outside.
-- `mise run gen`: writes the generated files. `mise run fmt`: formats the code.
-- `mise run cost`: what the call of a neighbour costs.
-- `mise run change -- -j <changelog> -k <kind> -b "<text>"`: records a change.
+- `mise run gen`: writes the generated files. `mise run fmt`: formats the code and the contracts.
+- `mise run change -- -k <kind> -b "<text>"`: records a change.

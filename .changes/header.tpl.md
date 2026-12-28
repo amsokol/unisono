@@ -1,6 +1,6 @@
 # Changelog
 
-Every change of one part of `unisono`, newest first: of the framework in `library/`, of a program of the generator in its own folder, or, in `.changes/repo/`, of the examples, tools, documents and rules of the repository, which have no versions. The file is built from the records in `.changes/`, so it is never edited by hand.
+Every change of unisono, newest first. The whole repository has one version: the library, MCP for Rust and for Go, the extensions, the options and the plugins of protoc and buf. The file is built from the records in `.changes/`, so it is never edited by hand.
 
 ## How to read it
 
@@ -16,8 +16,8 @@ Every change of one part of `unisono`, newest first: of the framework in `librar
 
 ## What counts as breaking
 
-- **The command line and the settings file:** a command, a flag, an exit status or a key works differently or is gone.
-- **What is written:** the same contract gives a key, a name or a value in another form or place, the code of a host no longer compiles against it, or a caller gets another tool, schema, route, status or error.
+- **What is written:** the same contract gives another description or other code, so that a program no longer compiles against it, or a caller gets another tool, schema, address or error.
+- **An option** of the framework has another number, type or meaning.
 - **A contract that was accepted** is now refused.
 - **The library:** a component, an extension or a program no longer compiles against it, or two programs of different versions no longer understand each other's calls.
 

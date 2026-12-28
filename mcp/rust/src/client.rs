@@ -1,0 +1,383 @@
+//! The side that calls.
+
+use std::{io, pin::pin};
+
+use axum::body::Bytes;
+use connectrpc::{
+    CodecFormat, ConnectError,
+    client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, full_body},
+};
+use futures_util::StreamExt as _;
+use http::{
+    HeaderName, HeaderValue, Request, Response, StatusCode, Uri,
+    header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE},
+};
+use http_body_util::{BodyExt as _, Full, Limited};
+use serde::{Deserialize, de::IgnoredAny};
+use serde_json::{Value, json, value::RawValue};
+use sse_stream::SseStream;
+
+use crate::{ERROR, METHOD};
+
+/// The version of MCP that the calls speak. It needs no greeting before the first call.
+const VERSION: &str = "2026-07-28";
+
+/// The most that an answer may bring. It holds the message twice: as a text and as JSON.
+const AT_MOST: usize = 16 * 1024 * 1024;
+
+/// Carries the calls of a client of Connect over MCP, on another transport that brings them to the
+/// address of a server of MCP.
+#[derive(Clone, Debug)]
+pub struct McpTransport<Below> {
+    below: Below,
+    address: Uri,
+}
+
+impl<Below> McpTransport<Below> {
+    /// The address is that of the server itself, such as `http://books.test/mcp`. A tool has the
+    /// name of its method, and a server of this crate calls also those methods that are no tools.
+    pub const fn new(below: Below, address: Uri) -> Self {
+        Self { below, address }
+    }
+
+    /// What the client of Connect has to be made with: MCP carries JSON only.
+    #[must_use]
+    pub fn config(&self) -> ClientConfig {
+        ClientConfig::new(self.address.clone()).with_codec_format(CodecFormat::Json)
+    }
+}
+
+/// An answer of JSON-RPC.
+#[derive(Deserialize)]
+struct Answer<'a> {
+    #[serde(borrow)]
+    result: Option<ToolResult<'a>>,
+    error: Option<Refusal>,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    code: i32,
+    message: String,
+}
+
+impl From<Refusal> for ConnectError {
+    fn from(refusal: Refusal) -> Self {
+        // What JSON-RPC has for a server that broke. All else says that it does not do such a call.
+        if refusal.code == -32603 {
+            Self::internal(refusal.message)
+        } else {
+            Self::unimplemented(refusal.message)
+        }
+    }
+}
+
+/// The error of JSON-RPC, when the message is one.
+fn refusal(message: &[u8]) -> Option<ConnectError> {
+    let answer: Answer<'_> = serde_json::from_slice(message).ok()?;
+    answer.error.map(Into::into)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolResult<'a> {
+    #[serde(borrow)]
+    structured_content: Option<&'a RawValue>,
+    #[serde(default)]
+    is_error: bool,
+    #[serde(default)]
+    content: Vec<Value>,
+    #[serde(default, rename = "_meta")]
+    meta: Value,
+}
+
+impl<Below> ClientTransport for McpTransport<Below>
+where
+    Below: ClientTransport<Error = ConnectError>,
+    <Below::ResponseBody as http_body::Body>::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    type ResponseBody = Full<Bytes>;
+    type Error = ConnectError;
+
+    fn send(
+        &self,
+        request: Request<ClientBody>,
+    ) -> BoxFuture<'static, Result<Response<Self::ResponseBody>, ConnectError>> {
+        let Self { below, address } = self.clone();
+        Box::pin(async move {
+            let request = call(request, address).await?;
+            let (mut parts, body) = below.send(request).await?.into_parts();
+            let body = Limited::new(body, AT_MOST);
+            let form = parts.headers.get(CONTENT_TYPE).map(HeaderValue::as_bytes);
+            let message = if form.is_some_and(|form| form.starts_with(b"text/event-stream")) {
+                from_events(body).await?
+            } else {
+                body.collect().await.map_err(broken_off)?.to_bytes()
+            };
+            let output = if parts.status == StatusCode::OK {
+                read(&message)?
+            } else if let Some(refusal) = refusal(&message) {
+                return Err(refusal);
+            } else {
+                // It is an error of Connect, and the client reads it itself.
+                message
+            };
+            parts.headers.remove(CONTENT_LENGTH);
+            Ok(Response::from_parts(parts, Full::new(output)))
+        })
+    }
+}
+
+fn broken_off(error: impl std::fmt::Display) -> ConnectError {
+    ConnectError::unavailable(format!("The answer of MCP broke off: {error}"))
+}
+
+/// The answer among the events of a stream. Others may come before it, such as one that tells of
+/// progress, and the server may leave the stream open after it.
+async fn from_events<Body>(body: Body) -> Result<Bytes, ConnectError>
+where
+    Body: http_body::Body<Data: Send, Error: Into<Box<dyn std::error::Error + Send + Sync>>>,
+{
+    #[derive(Deserialize)]
+    struct Message {
+        method: Option<IgnoredAny>,
+    }
+    let mut events = pin!(SseStream::new(body.map_err(io::Error::other)));
+    while let Some(event) = events.next().await {
+        let data = event.map_err(broken_off)?.data.unwrap_or_default();
+        let message = serde_json::from_str(&data);
+        if matches!(message, Ok(Message { method: None })) {
+            return Ok(data.into());
+        }
+    }
+    Err(broken_off("it has no answer"))
+}
+
+/// The call of the method as a call of a tool.
+async fn call(
+    request: Request<ClientBody>,
+    address: Uri,
+) -> Result<Request<ClientBody>, ConnectError> {
+    let (mut parts, body) = request.into_parts();
+    let input = body.collect().await?.to_bytes();
+    let input: Value = serde_json::from_slice(&input).map_err(|error| {
+        ConnectError::internal("Over MCP a client has to write JSON.").with_source(error)
+    })?;
+    // The client of Connect puts the method behind the address.
+    let path = parts.uri.path();
+    let path = path
+        .strip_prefix(address.path().trim_end_matches('/'))
+        .unwrap_or(path);
+    let tool = path.rsplit_once('/').map_or(path, |(_, name)| name);
+    let message = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": tool,
+            "arguments": input,
+            "_meta": {
+                METHOD: path,
+                "io.modelcontextprotocol/protocolVersion": VERSION,
+                "io.modelcontextprotocol/clientInfo": {
+                    "name": env!("CARGO_PKG_NAME"),
+                    "version": env!("CARGO_PKG_VERSION"),
+                },
+                "io.modelcontextprotocol/clientCapabilities": {},
+            },
+        },
+    });
+    for of_the_message in [ACCEPT_ENCODING, CONTENT_LENGTH] {
+        parts.headers.remove(of_the_message);
+    }
+    let name = HeaderValue::from_str(tool).map_err(|error| {
+        ConnectError::internal("A tool of this name cannot be.").with_source(error)
+    })?;
+    let said = HeaderValue::from_static;
+    parts.headers.extend([
+        (ACCEPT, said("application/json, text/event-stream")),
+        (CONTENT_TYPE, said("application/json")),
+        (
+            HeaderName::from_static("mcp-protocol-version"),
+            said(VERSION),
+        ),
+        (HeaderName::from_static("mcp-method"), said("tools/call")),
+        (HeaderName::from_static("mcp-name"), name),
+    ]);
+    parts.uri = address;
+    Ok(Request::from_parts(
+        parts,
+        full_body(message.to_string().into()),
+    ))
+}
+
+/// The output of the tool, or the error that the method has made.
+fn read(answer: &[u8]) -> Result<Bytes, ConnectError> {
+    let answer: Answer<'_> = serde_json::from_slice(answer).map_err(|error| {
+        ConnectError::internal("The answer of MCP cannot be read.").with_source(error)
+    })?;
+    if let Some(refusal) = answer.error {
+        return Err(refusal.into());
+    }
+    let result = answer
+        .result
+        .ok_or_else(|| ConnectError::internal("The answer of MCP is empty."))?;
+    if result.is_error {
+        let whole = result.meta.get(ERROR).cloned();
+        let error = whole.and_then(|whole| serde_json::from_value(whole).ok());
+        return Err(error.unwrap_or_else(|| {
+            let texts = result.content.iter().filter_map(|one| one["text"].as_str());
+            ConnectError::unknown(texts.collect::<Vec<_>>().join("\n"))
+        }));
+    }
+    let output = result
+        .structured_content
+        .ok_or_else(|| ConnectError::internal("The tool gave no JSON."))?;
+    Ok(Bytes::copy_from_slice(output.get().as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{convert::Infallible, future::ready};
+
+    use axum::body::Bytes;
+    use connectrpc::{
+        ConnectError, ErrorCode,
+        client::{BoxFuture, ClientBody, ClientTransport, full_body},
+    };
+    use futures_util::{FutureExt as _, StreamExt as _, stream};
+    use http::{Request, Response, StatusCode, Uri, header::CONTENT_TYPE};
+    use http_body::Frame;
+    use http_body_util::{BodyExt as _, StreamBody, combinators::UnsyncBoxBody};
+    use serde_json::{Value, json};
+
+    use super::{McpTransport, read};
+    use crate::ERROR;
+
+    fn refused(answer: &Value) -> (ErrorCode, String) {
+        let error = read(answer.to_string().as_bytes()).unwrap_err();
+        (error.code, error.message.unwrap_or_default())
+    }
+
+    #[test]
+    fn an_answer_is_the_json_of_the_tool() {
+        let answer = json!({ "result": {
+            "content": [{ "type": "text", "text": "ignored" }],
+            "structuredContent": { "copies": 0 },
+        } });
+        let output = read(answer.to_string().as_bytes()).unwrap();
+        assert_eq!(output, br#"{"copies":0}"#.as_slice());
+    }
+
+    /// A server that others have made says an error with a text and nothing else.
+    #[test]
+    fn an_error_arrives_whole_or_as_its_text() {
+        let content = json!([{ "type": "text", "text": "no such book" }]);
+        let whole = json!({ "code": "not_found", "message": "No book." });
+        let ours = json!({ "result": {
+            "isError": true, "content": content, "_meta": { ERROR: whole },
+        } });
+        assert_eq!(refused(&ours), (ErrorCode::NotFound, "No book.".to_owned()));
+        let theirs = json!({ "result": { "isError": true, "content": content } });
+        let expected = (ErrorCode::Unknown, "no such book".to_owned());
+        assert_eq!(refused(&theirs), expected);
+    }
+
+    #[test]
+    fn what_is_no_answer_of_a_tool_is_an_error() {
+        let refusal = |code: i32| json!({ "error": { "code": code, "message": "Why." } });
+        for (code, expected) in [
+            (-32602, ErrorCode::Unimplemented),
+            (-32603, ErrorCode::Internal),
+        ] {
+            let said = refused(&refusal(code));
+            assert_eq!(said, (expected, "Why.".to_owned()), "{code}");
+        }
+        let only_text = json!({ "result": { "content": [{ "type": "text", "text": "{}" }] } });
+        assert_eq!(refused(&only_text).0, ErrorCode::Internal);
+        assert_eq!(refused(&json!({})).0, ErrorCode::Internal);
+        assert_eq!(refused(&json!("nothing")).0, ErrorCode::Internal);
+    }
+
+    /// A server that gives every call this answer, and then keeps the connection open.
+    #[derive(Clone)]
+    struct Gives(u16, &'static str, String);
+
+    impl ClientTransport for Gives {
+        type ResponseBody = UnsyncBoxBody<Bytes, Infallible>;
+        type Error = ConnectError;
+
+        fn send(
+            &self,
+            _: Request<ClientBody>,
+        ) -> BoxFuture<'static, Result<Response<Self::ResponseBody>, ConnectError>> {
+            let Self(status, form, text) = self.clone();
+            // In pieces, as a network brings it.
+            let pieces = text.into_bytes();
+            let pieces: Vec<_> = pieces.chunks(7).map(Bytes::copy_from_slice).collect();
+            let pieces = stream::iter(pieces).map(|piece| Ok(Frame::data(piece)));
+            let body = if form == "text/event-stream" {
+                StreamBody::new(pieces.chain(stream::pending())).boxed_unsync()
+            } else {
+                StreamBody::new(pieces).boxed_unsync()
+            };
+            let answer = Response::builder()
+                .status(status)
+                .header(CONTENT_TYPE, form);
+            Box::pin(ready(Ok(answer.body(body).unwrap())))
+        }
+    }
+
+    fn answer(server: Gives) -> Result<(StatusCode, Value), ConnectError> {
+        let address = Uri::from_static("http://books.test/mcp");
+        let request = Request::post("http://books.test/mcp/library.books.v1.BooksService/GetBook");
+        let request = request.body(full_body("{}".into())).unwrap();
+        let answer = async {
+            let answer = McpTransport::new(server, address).send(request).await?;
+            let status = answer.status();
+            let body = answer.into_body().collect().await.unwrap().to_bytes();
+            Ok((status, serde_json::from_slice(&body).unwrap()))
+        };
+        let answer = answer.now_or_never();
+        answer.expect("all of it is there, and nothing more has to be waited for")
+    }
+
+    /// The server chooses the form, and a client has to read both.
+    #[test]
+    fn an_answer_may_come_as_a_stream_of_events() {
+        let events = [
+            ": this is a comment",
+            "",
+            "id: 0",
+            "data:",
+            "",
+            "event: message",
+            r#"data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}"#,
+            "",
+            "event: message",
+            r#"data: {"jsonrpc":"2.0","id":1,"#,
+            r#"data: "result":{"content":[],"structuredContent":{"copies":0}}}"#,
+            "",
+            "",
+        ];
+        for end in ["\n", "\r\n"] {
+            let server = Gives(200, "text/event-stream", events.join(end));
+            let expected = (StatusCode::OK, json!({ "copies": 0 }));
+            assert_eq!(answer(server).unwrap(), expected);
+        }
+    }
+
+    /// A server of others refuses with a status of its own, and says why in the way of JSON-RPC.
+    #[test]
+    fn an_error_that_is_no_answer_is_read_too() {
+        let refusal = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"Too new."}}"#;
+        let refused = answer(Gives(400, "application/json", refusal.to_owned()));
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Unimplemented);
+        assert_eq!(refused.message.as_deref(), Some("Too new."));
+        // One of Connect goes on to the client of Connect as it is.
+        let ours = json!({ "code": "unauthenticated", "message": "Sign in." });
+        let passed = answer(Gives(401, "application/json", ours.to_string()));
+        assert_eq!(passed.unwrap(), (StatusCode::UNAUTHORIZED, ours));
+    }
+}

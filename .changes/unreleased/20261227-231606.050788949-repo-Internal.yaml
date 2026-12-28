@@ -1,4 +1,0 @@
-project: repo
-kind: Internal
-body: The workflows keep openapi-to-rust, which they build from its source, for the next run. A release builds it anew.
-time: 2026-12-27T23:16:06.050788949+01:00

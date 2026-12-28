@@ -1,5 +1,0 @@
-openapi-mcp-rust.toml:1:12
-  The settings cannot be read: string values must be quoted, expected literal string.
-  What to do: correct them, https://toml.io says how the file is written.
-
-refused: 1 problem

@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get/responses/200/headers/Link
-  A result of a tool can hold only a header with one text, number or boolean.
-  What to do: take the header out, or let the operation be called only over HTTP, by a mark with the action "http" in the settings.
-
-refused: 1 problem

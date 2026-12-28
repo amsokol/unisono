@@ -1,5 +1,0 @@
-model.json: example.library#Library
-  The value of "version" is not a string.
-  What to do: run `smithy build` again and give the model.json that it writes.
-
-refused: 1 problem

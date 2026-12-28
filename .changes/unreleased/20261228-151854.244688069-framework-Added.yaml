@@ -1,4 +1,0 @@
-project: framework
-kind: Added
-body: Programs are made of components. Each is described by a contract in Smithy and calls the others by theirs, with the same code whether they live in one program or in several.
-time: 2026-12-28T15:18:54.244688069+01:00

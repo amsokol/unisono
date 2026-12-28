@@ -1,5 +1,0 @@
-model.json: example.library#Closed
-  The trait smithy.api#title has no place in OpenAPI.
-  What to do: take it out of the contract, or open an issue at https://github.com/amsokol/unisono/issues.
-
-refused: 1 problem

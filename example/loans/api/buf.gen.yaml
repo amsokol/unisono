@@ -1,0 +1,31 @@
+# What is made of the contract of the loans: `mise run gen`.
+version: v2
+inputs:
+  - directory: .
+    paths: [example/proto/library/loans]
+plugins:
+  # The descriptions, for programs in any language: over Connect and over MCP.
+  - local: target/plugins/protoc-gen-unisono
+    out: example/loans/api
+    strategy: all
+    opt: [name=loans]
+  # The messages.
+  - local: protoc-gen-buffa
+    out: example/loans/api/rust/generated
+    strategy: all
+    opt: [file_per_package=true, json=true, reflection=true, views=true]
+  # The interface of each service and its client.
+  - local: protoc-gen-connect-rust
+    out: example/loans/api/rust/generated
+    strategy: all
+    opt: [buffa_module=crate::proto]
+  # The limits of the fields.
+  - local: protoc-gen-protovalidate-buffa
+    out: example/loans/api/rust/generated
+    strategy: all
+    opt: [file_per_package=true, packaging=false]
+  # The crate that all of it makes, and what a program takes the contract by.
+  - local: target/plugins/protoc-gen-unisono-rust
+    out: example/loans/api/rust/generated
+    strategy: all
+    opt: [tools=../../loans.mcp.json]

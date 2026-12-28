@@ -1,12 +1,12 @@
 [package]
 name = "unisono-sign-in"
 description = "The extension of unisono that checks who calls: OAuth 2, OpenID Connect and RFC 9728"
-version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+version.workspace = true
 
 [lints]
 workspace = true
@@ -18,9 +18,11 @@ testing = ["dep:aws-lc-rs", "dep:jiff", "tokio/net"]
 [dependencies]
 unisono.workspace = true
 
-async-trait.workspace = true
 aws-lc-rs = { workspace = true, optional = true }
 axum.workspace = true
+buffa.workspace = true
+connectrpc.workspace = true
+http.workspace = true
 jiff = { workspace = true, optional = true }
 jsonwebtoken.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }

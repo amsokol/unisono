@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull
-  The value of the trait example.library#errorCode is no text, so it cannot be the value of the member "code".
-  What to do: make the trait a string or an enum, or leave it out of --constant.
-
-refused: 1 problem

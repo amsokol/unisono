@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get
-  The marks `x-inner` and `x-over-http` have the same action and say different things.
-  What to do: leave one of them here.
-
-refused: 1 problem

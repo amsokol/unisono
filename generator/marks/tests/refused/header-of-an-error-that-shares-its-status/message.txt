@@ -1,5 +1,0 @@
-model.json: example.library#BookThere$desk
-  The error shares its status with another, so OpenAPI cannot say whose header this is.
-  What to do: give the error a status of its own, or take the member into the body.
-
-refused: 1 problem

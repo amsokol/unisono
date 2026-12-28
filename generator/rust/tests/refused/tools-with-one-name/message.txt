@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1shelves/get
-  The tool would be named `list_books`, as that of #/paths/~1books/get.
-  What to do: change one `operationId`, so that they differ in more than capitals and dashes.
-
-refused: 1 problem

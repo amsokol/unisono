@@ -1,5 +1,0 @@
-model.json: example.library#Genre
-  The trait example.shop#staffOnly would become x-staff-only, which stands for example.library#staffOnly.
-  What to do: give the trait another name.
-
-refused: 1 problem

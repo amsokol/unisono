@@ -1,5 +1,0 @@
-model.json: example.library#Genre
-  The trait example.library#enumValues would become x-enum-values, which stands for this program.
-  What to do: give the trait another name.
-
-refused: 1 problem

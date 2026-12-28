@@ -1,7 +1,0 @@
-{
-  "smithy": "2.0",
-  "shapes": {
-    "example.library#Library": { "type": "service", "version": "1" },
-    "example.library#Tuple": { "type": "tuple" }
-  }
-}

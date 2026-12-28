@@ -1,9 +1,0 @@
-model.json: example.library#Reader
-  The shape takes members or traits from mixins, so the model is not flattened.
-  What to do: name the transform "flattenAndRemoveMixins" in smithy-build.json, for the projection that writes the model.
-
-model.json: example.library#Reader$name
-  The model applies traits apart from their shape, so it is not flattened.
-  What to do: run `smithy build` again and give the model.json that it writes.
-
-refused: 2 problems

@@ -1,0 +1,1 @@
+a contract is one package with a name, and here are: ["library.guests.v1" "library.members.v1"]

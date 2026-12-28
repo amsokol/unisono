@@ -2,56 +2,147 @@
 
 #[cfg(test)]
 mod start {
-    use std::{env::temp_dir, process};
+    use std::{env::temp_dir, process, sync::Arc};
 
+    use books::Shelf;
+    use buffa::{Message as _, MessageField, UnknownField, UnknownFieldData, UnknownFields};
+    use buffa_descriptor::generated::descriptor::{FileDescriptorProto, FileDescriptorSet};
     use journal::Journal;
-    use unisono::{App, Settings, StartError};
-    use unisono_sign_in::SignIn;
+    use unisono::{Contract, Extension, Program, StartError};
+    use unisono_sign_in::{Settings, SignIn};
 
-    fn sign_in() -> SignIn {
-        SignIn::new(&unisono_sign_in::Settings {
-            issuer: "http://issuer.test".to_owned(),
-            audience: "library".to_owned(),
-            public_address: "http://library.test".to_owned(),
-            keys: None,
-        })
-        .unwrap()
+    const CONTRACTS: [Contract; 2] = [books_api::CONTRACT, loans_api::CONTRACT];
+
+    fn sign_in() -> Arc<dyn Extension> {
+        let settings = Settings::new("http://issuer.test", "library", "http://library.test");
+        Arc::new(SignIn::new(&settings).unwrap())
     }
 
-    async fn journal() -> Journal {
+    async fn journal() -> Arc<dyn Extension> {
         let name = format!("unisono-start-{}.jsonl", process::id());
-        Journal::open(&temp_dir().join(name)).await.unwrap()
+        Arc::new(Journal::open(&temp_dir().join(name)).await.unwrap())
     }
 
-    fn library() -> App {
-        App::new("library")
-            .component(books::component())
-            .component(loans::component())
+    fn program(
+        contracts: &[Contract],
+        extensions: Vec<Arc<dyn Extension>>,
+    ) -> Result<Program, StartError> {
+        Program::new("library", "0.0.0", contracts, extensions)
     }
 
-    async fn start(app: App) -> Result<(), StartError> {
-        let settings = Settings {
-            listen: Some("127.0.0.1:0".parse().unwrap()),
-            ..Settings::default()
-        };
-        app.start(&settings).await.map(|_| ())
+    fn why<Whatever>(started: Result<Whatever, StartError>) -> String {
+        started.err().unwrap().to_string()
     }
 
     #[tokio::test]
-    async fn a_mark_that_no_extension_answers_for_keeps_a_program_from_starting() {
-        let whole = library().extension(journal().await).extension(sign_in());
-        start(whole).await.expect("the control: nothing is missing");
-        let without_journal = library().extension(sign_in());
-        let without_sign_in = library().extension(journal().await);
-        for (app, mark) in [
-            (without_journal, "x-journaled"),
-            (without_sign_in, "smithy.api.httpBearerAuth"),
-        ] {
-            let error = start(app).await.unwrap_err().to_string();
+    async fn an_option_that_no_extension_carries_out() {
+        program(&CONTRACTS, vec![journal().await, sign_in()])
+            .expect("the control: nothing is missing");
+        let without_journal = program(&CONTRACTS, vec![sign_in()]);
+        assert_eq!(
+            why(without_journal),
+            "/library.books.v1.CopiesService/TakeCopy has the option library.journal.v1.journaled, \
+             and no extension of the program carries it out"
+        );
+        let without_sign_in = why(program(&CONTRACTS, vec![journal().await]));
+        let option = "has the option unisono.signin.v1.callers";
+        assert!(without_sign_in.contains(option), "{without_sign_in}");
+    }
+
+    /// Whoever writes a contract may put an option anywhere, and nowhere does it say in silence what
+    /// nobody does.
+    #[tokio::test]
+    async fn an_option_that_does_not_stand_on_a_method() {
+        type Place = fn(&mut FileDescriptorProto) -> &mut UnknownFields;
+        let places: [(&str, Place); 6] = [
+            ("library/books/v1/books.proto", |file| {
+                &mut file.options.get_or_insert_default().__buffa_unknown_fields
+            }),
+            ("library.books.v1.BooksService", |file| {
+                let service = &mut file.service[0];
+                &mut service
+                    .options
+                    .get_or_insert_default()
+                    .__buffa_unknown_fields
+            }),
+            ("library.books.v1.Book", |file| {
+                let message = &mut file.message_type[0];
+                &mut message
+                    .options
+                    .get_or_insert_default()
+                    .__buffa_unknown_fields
+            }),
+            ("library.books.v1.Book.author", |file| {
+                let field = &mut file.message_type[0].field[2];
+                &mut field.options.get_or_insert_default().__buffa_unknown_fields
+            }),
+            ("library.books.v1.Genre", |file| {
+                let one_of_a_few = &mut file.enum_type[0];
+                &mut one_of_a_few
+                    .options
+                    .get_or_insert_default()
+                    .__buffa_unknown_fields
+            }),
+            ("library.books.v1.Genre.GENRE_NOVEL", |file| {
+                let value = &mut file.enum_type[0].value[1];
+                &mut value.options.get_or_insert_default().__buffa_unknown_fields
+            }),
+        ];
+        for (name, place) in places {
+            let mut files = FileDescriptorSet::decode_from_slice(CONTRACTS[0].descriptors).unwrap();
+            let mut files_of_it = files.file.iter_mut();
+            let own = files_of_it.find(|one| one.package.as_deref() == Some("library.books.v1"));
+            place(own.unwrap()).push(UnknownField {
+                number: 50999,
+                data: UnknownFieldData::Varint(1),
+            });
+            let more = Contract {
+                descriptors: files.encode_to_vec().leak(),
+                ..CONTRACTS[0]
+            };
+            let started = program(&[more], vec![journal().await, sign_in()]);
             let expected = format!(
-                "the component books: nobody answers for `{mark}`: the program needs an extension for it"
+                "{name} has the option 50999, and no extension of the program carries it out"
             );
-            assert_eq!(error, expected);
+            assert_eq!(why(started), expected);
         }
+    }
+
+    /// `buf lint` finds it too, but whoever writes a contract may not run it.
+    #[tokio::test]
+    async fn a_method_that_does_not_say_who_may_call_it() {
+        let mut files = FileDescriptorSet::decode_from_slice(CONTRACTS[0].descriptors).unwrap();
+        let mut services = files.file.iter_mut().flat_map(|file| &mut file.service);
+        let books = services.find(|one| one.name.as_deref() == Some("BooksService"));
+        let mut methods = books.unwrap().method.iter_mut();
+        let find = methods.find(|one| one.name.as_deref() == Some("FindBooks"));
+        find.unwrap().options = MessageField::none();
+        let silent = Contract {
+            descriptors: files.encode_to_vec().leak(),
+            ..CONTRACTS[0]
+        };
+        assert_eq!(
+            why(program(&[silent], vec![journal().await, sign_in()])),
+            "/library.books.v1.BooksService/FindBooks: it does not say who may call it: \
+             (unisono.signin.v1.callers)"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_component_whose_contract_the_program_was_not_given() {
+        let extensions = vec![journal().await, sign_in()];
+        let program = program(&[loans_api::CONTRACT], extensions).unwrap();
+        let unknown = why(program.component(Shelf::new().books()));
+        let expected = "The program does not know the contract of library.books.v1.BooksService/";
+        assert!(unknown.starts_with(expected), "{unknown}");
+    }
+
+    #[tokio::test]
+    async fn two_methods_that_would_be_one_tool() {
+        let program = program(&CONTRACTS, vec![journal().await, sign_in()]).unwrap();
+        let books = program.component(Shelf::new().books()).unwrap();
+        let twice = why(program.open(&[books.clone(), books]));
+        let expected = "Two methods would be one tool of MCP: FindBooks";
+        assert_eq!(twice, expected);
     }
 }

@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull$code
-  The trait example.library#errorCode gives the member the value "SHELF_FULL", which its enum does not have.
-  What to do: add the value to the enum, or give the trait one of its values.
-
-refused: 1 problem

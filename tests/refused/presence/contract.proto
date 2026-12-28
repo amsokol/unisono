@@ -1,0 +1,10 @@
+edition = "2024";
+
+package library.members.v1;
+
+message Member {
+  string name = 1;
+  repeated string books = 2;
+  map<string, string> notes = 3;
+  int32 fines = 4 [features.field_presence = IMPLICIT];
+}

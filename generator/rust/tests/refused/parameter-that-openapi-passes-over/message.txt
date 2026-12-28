@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get/parameters/0
-  OpenAPI passes over a header parameter with the name `Authorization`.
-  What to do: take it out. Who may call stands in `security`, the type of a body in `content`.
-
-refused: 1 problem

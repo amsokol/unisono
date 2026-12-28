@@ -1,5 +1,0 @@
-model.json: example.library#Library
-  OpenAPI describes smithy.api#httpApiKeyAuth in another way than the contract.
-  What to do: give the model.json and the OpenAPI document of one `smithy build`.
-
-refused: 1 problem

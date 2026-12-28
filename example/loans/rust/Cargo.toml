@@ -1,30 +1,22 @@
 [package]
 name = "loans"
-description = "Who has which book: a component that calls the books"
-version = "0.0.0"
+description = "The logic of the loans, which knows of the books only their contract"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+version.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
+books-api.workspace = true
+loans-api.workspace = true
 unisono.workspace = true
 unisono-sign-in.workspace = true
 
-async-trait.workspace = true
-axum.workspace = true
-futures-util.workspace = true
-http-body-util.workspace = true
+buffa-types.workspace = true
+connectrpc.workspace = true
 jiff.workspace = true
-jsonschema.workspace = true
-mime.workspace = true
-rmcp.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-serde_path_to_error.workspace = true
-tokio.workspace = true
-url.workspace = true

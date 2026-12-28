@@ -9,7 +9,7 @@ use jsonwebtoken::{
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::{
-    sync::{Mutex, MutexGuard, RwLock},
+    sync::{Mutex, OwnedMutexGuard, RwLock},
     time::Instant,
 };
 use tracing::warn;
@@ -38,21 +38,31 @@ pub(crate) struct Unavailable;
 
 /// The keys of the issuer. They are kept in memory and read again when a token names one that is
 /// not known, which is how a new key of the issuer gets here.
+#[derive(Clone)]
 pub(crate) struct KeySet {
     http: reqwest::Client,
-    published: Published,
+    published: Arc<Published>,
     limits: Limits,
-    known: RwLock<Known>,
+    known: Arc<RwLock<Known>>,
     /// When the keys may be read next. Who holds the lock reads; the others wait for the result.
-    next_reading: Mutex<Instant>,
+    next_reading: Arc<Mutex<Instant>>,
 }
 
 /// Where the issuer publishes its keys.
 #[derive(Debug)]
 enum Published {
     At(String),
-    /// In the document at this address, in which an issuer describes itself.
-    SaidAt(String),
+    /// In the document in which this issuer describes itself.
+    SaidBy(String),
+}
+
+/// Why the keys were not read.
+#[derive(Debug, thiserror::Error)]
+enum Unread {
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+    #[error("the document of the issuer is that of another one, {0}")]
+    AnotherIssuer(String),
 }
 
 #[derive(Default)]
@@ -65,8 +75,7 @@ struct Known {
 impl KeySet {
     /// The keys of this issuer. Without an address for them the issuer is asked for it.
     pub(crate) fn new(issuer: &str, address: Option<String>) -> Result<Self, reqwest::Error> {
-        let issuer = issuer.trim_end_matches('/');
-        let said = || Published::SaidAt(format!("{issuer}/.well-known/openid-configuration"));
+        let said = || Published::SaidBy(issuer.to_owned());
         Self::with_limits(address.map_or_else(said, Published::At), LIMITS)
     }
 
@@ -74,14 +83,15 @@ impl KeySet {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
             .redirect(reqwest::redirect::Policy::none())
+            // Else the environment could name one, and it would choose who signs in.
+            .no_proxy()
             .build()?;
-        let next_reading = Mutex::new(Instant::now());
         Ok(Self {
             http,
-            published,
+            published: Arc::new(published),
             limits,
-            known: RwLock::default(),
-            next_reading,
+            known: Arc::default(),
+            next_reading: Arc::new(Mutex::new(Instant::now())),
         })
     }
 
@@ -90,12 +100,12 @@ impl KeySet {
         match self.look_up(id).await {
             Ok(Some((key, age))) if age < self.limits.read_again => return Ok(Some(key)),
             // The key is still good, so only one caller waits for the reading, and nobody else.
-            Ok(Some((key, _))) => match self.next_reading.try_lock() {
+            Ok(Some((key, _))) => match Arc::clone(&self.next_reading).try_lock_owned() {
                 Ok(turn) => self.read(turn).await,
                 Err(_) => return Ok(Some(key)),
             },
             Ok(None) | Err(Unavailable) => {
-                let turn = self.next_reading.lock().await;
+                let turn = Arc::clone(&self.next_reading).lock_owned().await;
                 // Someone else may have read them while this caller waited.
                 if let Ok(Some((key, _))) = self.look_up(id).await {
                     return Ok(Some(key));
@@ -121,10 +131,16 @@ impl KeySet {
         }
     }
 
-    async fn read(&self, mut turn: MutexGuard<'_, Instant>) {
-        if Instant::now() < *turn {
-            return;
+    /// Reads the keys, when the time for it has come. It is a task of its own: whoever waits for it
+    /// may hang up, and it goes on for all others.
+    async fn read(&self, turn: OwnedMutexGuard<Instant>) {
+        if Instant::now() >= *turn {
+            // If it broke, the keys are not there, which is what the caller finds.
+            let _ = tokio::spawn(self.clone().read_now(turn)).await;
         }
+    }
+
+    async fn read_now(self, mut turn: OwnedMutexGuard<Instant>) {
         let answer = self.fetch().await;
         *turn = Instant::now() + self.limits.pause;
         let mut known = self.known.write().await;
@@ -134,24 +150,36 @@ impl KeySet {
                 known.keys = keys;
                 known.read_at = Some(Instant::now());
             }
-            Err(error) => warn!(%error, "the keys of the issuer cannot be read"),
+            Err(error) => {
+                let why = error.to_string();
+                warn!(why, "the keys of the issuer cannot be read");
+            }
         }
     }
 
-    async fn fetch(&self) -> Result<HashMap<String, Arc<DecodingKey>>, reqwest::Error> {
+    async fn fetch(&self) -> Result<HashMap<String, Arc<DecodingKey>>, Unread> {
         #[derive(Deserialize)]
         struct Answer {
             keys: Vec<Value>,
         }
         #[derive(Deserialize)]
         struct Described {
+            issuer: String,
             jwks_uri: String,
         }
-        let address = match &self.published {
-            Published::At(address) => address,
-            Published::SaidAt(address) => &self.read_from::<Described>(address).await?.jwks_uri,
+        let address = match &*self.published {
+            Published::At(address) => address.clone(),
+            Published::SaidBy(issuer) => {
+                let base = issuer.trim_end_matches('/');
+                let document = format!("{base}/.well-known/openid-configuration");
+                let described: Described = self.read_from(&document).await?;
+                if described.issuer != *issuer {
+                    return Err(Unread::AnotherIssuer(described.issuer));
+                }
+                described.jwks_uri
+            }
         };
-        let answer: Answer = self.read_from(address).await?;
+        let answer: Answer = self.read_from(&address).await?;
         // One by one: an issuer also publishes keys of kinds that this program does not know.
         Ok(answer.keys.into_iter().filter_map(signing_key).collect())
     }
@@ -177,7 +205,9 @@ impl fmt::Debug for KeySet {
 
 fn signing_key(key: Value) -> Option<(String, Arc<DecodingKey>)> {
     let key: Jwk = serde_json::from_value(key).ok()?;
-    let signs = key.common.public_key_use == Some(PublicKeyUse::Signature);
+    // The issuer may leave out what a key is for.
+    let used = key.common.public_key_use.as_ref();
+    let signs = used.is_none_or(|used| *used == PublicKeyUse::Signature);
     if !signs || !matches!(key.algorithm, AlgorithmParameters::RSA(_)) {
         return None;
     }
@@ -187,7 +217,10 @@ fn signing_key(key: Value) -> Option<(String, Arc<DecodingKey>)> {
 
 #[cfg(test)]
 mod tests {
-    use tokio::{task::JoinSet, time::sleep};
+    use tokio::{
+        task::JoinSet,
+        time::{sleep, timeout},
+    };
 
     use super::*;
     use crate::testing::{Issuer, Key};
@@ -248,6 +281,34 @@ mod tests {
         // Later ones wait for the end of the pause.
         assert!(keys.find("made-up-later").await.unwrap().is_none());
         assert_eq!(issuer.asked(), 1);
+    }
+
+    /// Whoever calls may hang up as soon as they have asked.
+    #[tokio::test]
+    async fn callers_who_do_not_wait_are_no_load_on_the_issuer_either() {
+        let key = Key::new("current");
+        let issuer = issuer(&[&key]).await;
+        issuer.answer_after(SOON * 2);
+        let keys = key_set(&issuer, NEVER, NEVER, SOON / 10);
+        for _ in 0..20 {
+            let hangs_up = timeout(SOON / 5, keys.find("current")).await;
+            if hangs_up.is_ok() {
+                break;
+            }
+        }
+        // The reading that the first of them has begun was finished for all.
+        assert!(keys.find("current").await.unwrap().is_some());
+        assert_eq!(issuer.asked(), 1);
+    }
+
+    /// `OpenID` Connect Discovery wants the names to be the same, to the letter.
+    #[tokio::test]
+    async fn the_document_of_another_issuer_is_not_taken() {
+        let key = Key::new("current");
+        let issuer = issuer(&[&key]).await;
+        let keys = KeySet::new(&format!("{}/", issuer.url), None).unwrap();
+        assert!(keys.find("current").await.is_err());
+        assert_eq!(issuer.asked(), 0, "the keys that it names are not read");
     }
 
     #[tokio::test]

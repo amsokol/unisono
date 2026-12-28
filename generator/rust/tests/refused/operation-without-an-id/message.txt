@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get
-  The operation has no `operationId`.
-  What to do: give it one, since the tool and the method of the interface are named after it.
-
-refused: 1 problem

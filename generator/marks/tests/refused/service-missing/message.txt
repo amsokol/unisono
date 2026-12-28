@@ -1,5 +1,0 @@
-model.json: example.library#Archive
-  The model has no such service.
-  What to do: name with --service one of its services: example.library#Library.
-
-refused: 1 problem

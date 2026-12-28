@@ -1,11 +1,13 @@
 //! The journal of the library: who has called what, and how it ended. It is an extension of the
-//! example itself. The mark stands in `journal.v1.smithy`, and here is the code that answers for
-//! it. Neither the framework nor the generator knows of them.
+//! example itself: its option stands in `library/journal/v1/journal.proto`, and here is the code
+//! that carries it out. The framework knows of neither.
 
-use std::{io, path::Path};
+use std::{io, path::Path, sync::Arc};
 
-use async_trait::async_trait;
-use axum::response::Response;
+use connectrpc::{
+    ConnectError, Interceptor, Next, async_trait,
+    interceptor::{UnaryRequest, UnaryResponse},
+};
 use serde_json::{Value, json};
 use tokio::{
     fs::{File, OpenOptions},
@@ -13,13 +15,23 @@ use tokio::{
     sync::Mutex,
 };
 use tracing::error;
-use unisono::{Extension, Next, Operation, Received};
+use unisono::{Extension, Method, log::Trace};
 use unisono_sign_in::Caller;
 
-/// `@journaled` in the document of a contract.
-const JOURNALED: &str = "x-journaled";
+#[allow(
+    warnings,
+    clippy::all,
+    clippy::pedantic,
+    missing_docs,
+    reason = "it is generated"
+)]
+mod generated {
+    include!("generated/library.journal.v1.rs");
+}
 
-/// The extension. Put it before the check of who calls, and it sees who was refused too.
+use generated::__buffa::ext::JOURNALED;
+
+/// The extension.
 #[derive(Debug)]
 pub struct Journal(Mutex<File>);
 
@@ -42,32 +54,34 @@ impl Journal {
     }
 }
 
-#[async_trait]
 impl Extension for Journal {
-    fn marks(&self) -> &'static [&'static str] {
-        &[JOURNALED]
+    fn options(&self) -> &'static [&'static str] {
+        &["library.journal.v1.journaled"]
     }
+}
 
-    fn read(&self, operation: &Operation) -> Result<(), String> {
-        match operation.mark(JOURNALED) {
-            None | Some(Value::String(_)) => Ok(()),
-            Some(_) => Err("@journaled has no name of an event".to_owned()),
-        }
-    }
-
-    async fn received(&self, call: &mut Received, next: Next<'_>) -> Response {
-        let operation = call.operation.clone();
-        let answer = next.run(call).await;
-        if let Some(event) = operation.and_then(|one| one.mark(JOURNALED).cloned()) {
-            let line = json!({
-                "event": event,
-                "caller": call.known.get::<Caller>().map(|caller| &caller.id),
-                "status": answer.status().as_u16(),
-                "call": call.correlation_id,
-            });
-            if let Err(why) = self.write(&line).await {
-                error!(%why, "a line of the journal is lost");
-            }
+#[async_trait]
+impl Interceptor for Journal {
+    async fn intercept_unary(
+        &self,
+        request: UnaryRequest,
+        next: Next<'_>,
+    ) -> Result<UnaryResponse, ConnectError> {
+        let known = request.ctx.extensions();
+        let method = known.get::<Arc<Method>>();
+        let Some(event) = method.and_then(|method| method.option(&JOURNALED)) else {
+            return next.run(request).await;
+        };
+        let caller = known.get::<Caller>().map(|caller| caller.id.clone());
+        let call = known.get::<Trace>().map(|trace| trace.id.clone());
+        let answer = next.run(request).await;
+        let how = answer
+            .as_ref()
+            .err()
+            .map_or("ok", |error| error.code.as_str());
+        let line = json!({ "event": event, "caller": caller, "how": how, "call": call });
+        if let Err(why) = self.write(&line).await {
+            error!(%why, "a line of the journal is lost");
         }
         answer
     }

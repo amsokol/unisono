@@ -1,0 +1,1 @@
+contract.proto:9:3:Method "GetMember" does not say who may call it: set (unisono.signin.v1.callers).

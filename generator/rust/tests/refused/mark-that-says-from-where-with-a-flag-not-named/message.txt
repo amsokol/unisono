@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get
-  The mark `x-inner` has the value false, which the settings do not name.
-  What to do: add it to `x-inner` in [marks] of openapi-mcp-rust.toml, or correct it here.
-
-refused: 1 problem

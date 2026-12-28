@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Builds one program for the system of this machine, as it is given out: a file that needs
-# no library but those of the system itself. Looks whether that is so, tries the program on
-# the examples, and packs it into target/packed/.
-# Run it as `mise run release:build -- <program>`.
+# Builds what a release gives out, an archive for each system in target/release-files/:
+#   bin/    our plugins of protoc and buf
+#   proto/  the options of the framework, which the contracts of an application import
+#   licenses/  those of Go and of the modules that are in the plugins
+# Go builds for every system on one machine. It has to be Linux, whose tar writes the same archive
+# each time. The archive for it is unpacked and tried.
+# Run it as `mise run release:build`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -12,74 +15,56 @@ stop() {
   exit 1
 }
 
-program=${1:?say a program}
-version=$(cargo pkgid --package "$program" | sed 's/.*[#@]//')
+version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+[[ -n "$version" ]] || stop 'Cargo.toml says no version'
+tag=$(git tag --points-at HEAD 'v[0-9]*')
+[[ -z "$tag" || "$tag" == "v$version" ]] || stop "the tag says $tag, and Cargo.toml $version"
 
-# In own stand the libraries that a program may need, as a part of the system. On Linux it
-# is none: the target brings the C library along. For Windows .cargo/config.toml says the
-# same of the C library, and for macOS there is no way to do so.
-host=$(rustc -vV | sed -n 's/^host: //p')
-target=$host
-end=
-case "$host" in
-  x86_64-unknown-linux-*) system=linux-x64 target=x86_64-unknown-linux-musl ;;
-  aarch64-unknown-linux-*) system=linux-arm64 target=aarch64-unknown-linux-musl ;;
-  aarch64-apple-darwin) system=macos-arm64 ;;
-  x86_64-pc-windows-msvc) system=windows-x64 end=.exe ;;
-  aarch64-pc-windows-msvc) system=windows-arm64 end=.exe ;;
-  *) stop "nothing is given out for $host" ;;
+out=target/release-files
+rm -rf "$out"
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+licenses() {
+  local folder=$1 modules module from
+  mkdir -p "$folder/licenses/go"
+  cp "$(go env GOROOT)/LICENSE" "$folder/licenses/go/"
+  modules=$(go version -m "$folder/bin" | awk '$1 == "dep" { print $2 }' | sort -u)
+  # shellcheck disable=SC2086 # The names of modules hold no spaces.
+  go list -m -f '{{.Path}} {{.Dir}}' $modules | while read -r module from; do
+    mkdir -p "$folder/licenses/$module"
+    find "$from" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'notice*' -o -iname 'copying*' -o -iname 'patents*' \) \
+      -exec cp {} "$folder/licenses/$module/" \;
+    [[ -n "$(ls "$folder/licenses/$module")" ]] || stop "$module has no license"
+  done
+}
+
+pack() {
+  local system=$1 folder=$work/$1
+  mkdir -p "$folder/bin"
+  CGO_ENABLED=0 GOOS=$2 GOARCH=$3 go build -trimpath -ldflags='-s -w' -o "$folder/bin/" ./buf/... ./protoc/...
+  cp -R proto LICENSE "$folder"
+  licenses "$folder"
+  tar --create --directory="$folder" --sort=name --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
+    --mtime="@$(git log -1 --format=%ct)" bin licenses proto LICENSE |
+    gzip --no-name --best >"$out/unisono-v$version-$system.tar.gz"
+}
+packing=()
+pack linux-x64 linux amd64 & packing+=($!)
+pack linux-arm64 linux arm64 & packing+=($!)
+pack macos-arm64 darwin arm64 & packing+=($!)
+pack windows-x64 windows amd64 & packing+=($!)
+pack windows-arm64 windows arm64 & packing+=($!)
+for one in "${packing[@]}"; do
+  wait "$one"
+done
+(cd "$out" && sha256sum -- *.tar.gz >SHA256SUMS)
+
+case "$(uname -m)" in
+  x86_64) here=linux-x64 ;;
+  aarch64) here=linux-arm64 ;;
+  *) stop "nothing is given out for $(uname -m)" ;;
 esac
-case "$system" in
-  linux-*) own='^$' ;;
-  macos-*) own='^/usr/lib/libSystem\.B\.dylib$' ;;
-  windows-*) own='^(kernel32|ntdll|bcryptprimitives|advapi32|userenv|ws2_32|api-ms-win-core-[a-z0-9-]+)\.dll$' ;;
-esac
-
-rustup --quiet target add "$target"
-rustup --quiet component add llvm-tools
-cargo build --release --locked --target "$target" --package "$program"
-built=target/$target/release/$program$end
-
-reader=$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-readobj$end
-read=$("$reader" --needed-libs "$built")
-grep -q '^NeededLibraries \[' <<<"$read" || stop "it cannot be told what $built needs: $read"
-needed=$(sed -n '/^NeededLibraries \[/,/^\]/s/^  //p' <<<"$read")
-echo "$built needs: ${needed:-nothing}"
-if grep -ivE "$own" <<<"$needed"; then
-  stop "$built needs a library that a system may not have"
-fi
-
-told=$("$built" --version)
-[[ "$told" == "$program $version" ]] || stop "$built says that it is $told"
-# The code of the examples has to come out the same on every system. What the other program
-# writes is held against the right document by its tests: here it only has to do its work.
-case "$program" in
-  openapi-mcp-rust)
-    for settings in generator/examples/*/rust/openapi-mcp-rust.toml; do
-      "$built" check --settings "$settings"
-    done
-    ;;
-  smithy-openapi-marks)
-    carried=generator/marks/tests/carried
-    "$built" --model $carried/model.json --openapi $carried/openapi.json \
-      --service "$(sed -nE 's/^ *"service": "([^"]+)".*/\1/p' $carried/smithy-build.json)" \
-      --constant 'example.library#code=code' \
-      --output target/carried.json
-    ;;
-  *) stop "nothing tries $program" ;;
-esac
-
-packed=target/packed
-rm -rf "$packed"
-mkdir -p "$packed/$system"
-cp "$built" LICENSE "$packed/$system"
-name=$program-v$version-$system
-if [[ -n "$end" ]]; then
-  # The tar of Windows writes zip too, that of Git does not.
-  (cd "$packed/$system" && "$SYSTEMROOT/System32/tar.exe" -a -cf "../$name.zip" "$program$end" LICENSE)
-else
-  # Without this the tar of macOS adds files of its own.
-  COPYFILE_DISABLE=1 tar -czf "$packed/$name.tar.gz" -C "$packed/$system" "$program" LICENSE
-fi
-rm -r "${packed:?}/$system"
-ls -l "$packed"
+bash scripts/mise/release-try.sh "$out/unisono-v$version-$here.tar.gz"
+ls -l "$out"

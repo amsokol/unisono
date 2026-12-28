@@ -1,4 +1,0 @@
-project: framework
-kind: Added
-body: '`unisono generate` writes the document, the code and the clients of every component from its contract, and `unisono check` fails when they are out of date.'
-time: 2026-12-28T15:18:54.411401186+01:00

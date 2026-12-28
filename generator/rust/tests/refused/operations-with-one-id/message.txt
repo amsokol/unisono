@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1shelves/get
-  The `operationId` ListBooks is that of #/paths/~1books/get too.
-  What to do: give each operation one of its own.
-
-refused: 1 problem

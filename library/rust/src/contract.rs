@@ -1,331 +1,174 @@
-//! What the contract of a component says beside its fields: the marks. They are read from its
-//! `OpenAPI` document, which is made of the contract, so a new mark needs no change here. The
-//! extension that answers for a mark reads it when the program starts.
+//! What a contract says of its methods.
 
 use std::{
-    collections::{BTreeSet, HashMap},
-    fmt,
+    collections::{HashMap, HashSet},
     sync::Arc,
 };
 
-use serde_json::{Map, Value};
+use buffa::{Extension, ExtensionSet, UnknownFields, extension::ExtensionCodec};
+use buffa_descriptor::{
+    DescriptorPool, EnumDescriptor, FieldKind, MessageIndex, ServiceDescriptor, SingularKind,
+    generated::descriptor::MethodOptions,
+};
 
-use crate::extension::Extension;
+use crate::{Limits, StartError};
 
-/// The marks that need no extension: the generated code does what they say, or they only
-/// describe.
-const OF_THE_FRAMEWORK: [&str; 15] = [
-    "x-deprecated",
-    "x-enum-values",
-    "x-error-code",
-    "x-external-documentation",
-    "x-idempotent",
-    "x-input",
-    "x-internal",
-    "x-only",
-    "x-readonly",
-    "x-recommended",
-    "x-retryable",
-    "x-sensitive",
-    "x-since",
-    "x-tags",
-    "x-unstable",
-];
-
-/// Below these keys of `OpenAPI` stand names that somebody has chosen, such as those of fields.
-/// They are no marks.
-const NAMES: [&str; 18] = [
-    "$defs",
-    "callbacks",
-    "content",
-    "dependentSchemas",
-    "encoding",
-    "headers",
-    "links",
-    "mapping",
-    "parameters",
-    "pathItems",
-    "paths",
-    "patternProperties",
-    "properties",
-    "requestBodies",
-    "responses",
-    "schemas",
-    "securitySchemes",
-    "variables",
-];
-
-/// Below these keys stand values, which may hold anything.
-const VALUES: [&str; 5] = ["const", "default", "enum", "example", "examples"];
-
-/// Why the contracts keep the program from starting.
-#[derive(Clone, Debug, thiserror::Error)]
-pub enum Misfit {
-    /// The document of the contract is broken.
-    #[error("the document of the contract cannot be read: {0}")]
-    Unreadable(String),
-    /// The document belongs to other code.
-    #[error("the operation {0} is not in the document of the contract")]
-    NotDescribed(&'static str),
-    /// The mark would promise something that nobody does.
-    #[error("nobody answers for `{0}`: the program needs an extension for it")]
-    NobodyAnswers(String),
-    /// An extension does not take the marks of an operation.
-    #[error("the operation {0}: {1}")]
-    Marks(&'static str, String),
-}
-
-/// An operation of the contract, as the generated code names it.
+/// A contract, as `mise run gen` writes it into the crate of the contract: `CONTRACT`.
 #[derive(Clone, Copy, Debug)]
-pub struct Listed {
-    /// Its name.
-    pub name: &'static str,
-    /// Its method of HTTP.
-    pub method: &'static str,
-    /// Its address.
-    pub path: &'static str,
-    /// Whether it can be called over HTTP from outside.
-    pub over_http: bool,
-    /// The name of its tool, when it can be called over MCP.
-    pub tool: Option<&'static str>,
-}
-
-/// An operation of a component, for an extension.
-#[derive(Clone)]
-pub struct Operation {
-    /// The component.
-    pub component: &'static str,
-    /// Its name in the contract.
-    pub name: &'static str,
-    /// Its method of HTTP.
-    pub method: &'static str,
-    /// Its address, with the names of the parameters in braces.
-    pub path: &'static str,
-    /// Whether it can be called over HTTP from outside, when the application opens that way.
-    pub over_http: bool,
-    /// The name of its tool, when it can be called over MCP.
-    pub tool: Option<&'static str>,
-    /// How a caller may sign in: one of the lists has to be met, and every name in it. An empty
-    /// list lets a stranger in, and so it is when there is none.
-    pub sign_in: Vec<Vec<String>>,
-    marks: Map<String, Value>,
-}
-
-impl Operation {
-    /// What this mark says, such as `x-journaled`.
-    #[must_use]
-    pub fn mark(&self, name: &str) -> Option<&Value> {
-        self.marks.get(name)
-    }
-}
-
-impl fmt::Debug for Operation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}", self.component, self.name)
-    }
-}
-
-/// The contract of a component.
-#[derive(Clone, Debug)]
 pub struct Contract {
-    /// The operations by their names.
-    operations: HashMap<&'static str, Arc<Operation>>,
-    /// Every mark that is anywhere in it, and every way to sign in.
-    used: BTreeSet<String>,
+    /// The contract itself: the files of proto, compiled.
+    pub descriptors: &'static [u8],
+    /// Its tools for an agent, as MCP describes them.
+    pub tools: &'static str,
+    /// The limits of each method.
+    pub limits: &'static [Limits],
 }
 
-impl Contract {
-    /// Reads the document, which is that of these operations.
-    ///
-    /// # Errors
-    ///
-    /// When it is no document, or that of another contract.
-    pub fn read(
-        component: &'static str,
-        document: &str,
-        operations: &[Listed],
-    ) -> Result<Self, Misfit> {
-        let document: Value = serde_json::from_str(document)
-            .map_err(|error| Misfit::Unreadable(error.to_string()))?;
-        let mut used = BTreeSet::new();
-        collect(&document, &mut used);
-        let with_marks = |listed: &Listed| {
-            let described = document
-                .get("paths")
-                .and_then(|paths| {
-                    paths
-                        .get(listed.path)?
-                        .get(listed.method.to_ascii_lowercase())
-                })
-                .ok_or(Misfit::NotDescribed(listed.name))?;
-            let operation = Operation {
-                component,
-                name: listed.name,
-                method: listed.method,
-                path: listed.path,
-                over_http: listed.over_http,
-                tool: listed.tool,
-                sign_in: sign_in(described.get("security").or(document.get("security"))),
-                marks: marks(described),
-            };
-            Ok((listed.name, Arc::new(operation)))
-        };
-        let operations: HashMap<_, _> = operations
-            .iter()
-            .map(with_marks)
-            .collect::<Result<_, _>>()?;
-        let ways = operations.values().flat_map(|operation| &operation.sign_in);
-        used.extend(ways.flatten().cloned());
-        Ok(Self { operations, used })
+/// A method of a contract. An interceptor finds that of its call in the extensions of the call:
+/// `extensions().get::<Arc<Method>>()`.
+#[derive(Debug)]
+pub struct Method {
+    /// `/library.books.v1.BooksService/GetBook`
+    pub path: String,
+    options: MethodOptions,
+    pub(crate) limits: Limits,
+}
+
+impl Method {
+    /// What the contract says with this option.
+    #[must_use]
+    pub fn option<Codec: ExtensionCodec>(&self, option: &Extension<Codec>) -> Codec::Output {
+        self.options.extension(option)
     }
 
-    /// Lets every extension read its marks. One that nobody answers for would say something that
-    /// is not so.
-    pub(crate) fn understood(&self, extensions: &[Arc<dyn Extension>]) -> Result<(), Misfit> {
-        let answers = |mark: &str| {
-            OF_THE_FRAMEWORK.contains(&mark)
-                || extensions
-                    .iter()
-                    .any(|extension| extension.marks().contains(&mark))
+    /// The full name of its service: `library.books.v1.BooksService`.
+    #[must_use]
+    pub fn service(&self) -> &str {
+        let path = self.path.trim_start_matches('/');
+        path.split_once('/').map_or(path, |(service, _)| service)
+    }
+}
+
+/// The methods that a program opens to everybody. The address of MCP speaks for all of them, so an
+/// interceptor finds them there where a call of one method has its [`Method`].
+#[derive(Clone, Debug)]
+pub struct Open(pub Arc<[Arc<Method>]>);
+
+pub(crate) type Methods = HashMap<String, Arc<Method>>;
+
+/// Reads the contracts. Every option that they name has to be one that somebody carries out.
+pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Methods, StartError> {
+    let mut methods = Methods::new();
+    for contract in contracts {
+        let pool = DescriptorPool::decode(contract.descriptors)
+            .map_err(|error| StartError::Contract(error.to_string()))?;
+        let mut options = Options {
+            pool: &pool,
+            carried_out,
+            seen: HashSet::new(),
         };
-        if let Some(mark) = self.used.iter().find(|mark| !answers(mark)) {
-            return Err(Misfit::NobodyAnswers(mark.clone()));
+        for limits in contract.limits {
+            let path = limits.path.trim_start_matches('/');
+            let (service, method) = path
+                .split_once('/')
+                .and_then(|(service, method)| {
+                    let service = pool.service_by_name(service)?;
+                    Some((service, service.method(method)?))
+                })
+                .ok_or_else(|| StartError::Contract(format!("it has no method {path}")))?;
+            options.of_service(service)?;
+            options.at(limits.path, method.options())?;
+            options.of_message(method.input())?;
+            options.of_message(method.output())?;
+            let method = Method {
+                path: limits.path.to_owned(),
+                options: method.options().cloned().unwrap_or_default(),
+                limits: *limits,
+            };
+            methods.insert(method.path.clone(), Arc::new(method));
         }
-        for operation in self.in_order() {
-            for extension in extensions {
-                let read = extension.read(operation);
-                read.map_err(|why| Misfit::Marks(operation.name, why))?;
+    }
+    Ok(methods)
+}
+
+/// What the framework carries out itself, as the beginnings of the names: the limits of fields, and
+/// which methods are tools of MCP.
+const OWN: [&str; 2] = ["buf.validate.", "unisono.mcp.v1."];
+
+/// Looks for options that nobody carries out, everywhere where a call of a method leads.
+struct Options<'a> {
+    pool: &'a DescriptorPool,
+    carried_out: &'a [&'a str],
+    /// The names of what has been looked at.
+    seen: HashSet<String>,
+}
+
+impl Options<'_> {
+    fn at<Of: ExtensionSet>(&self, place: &str, options: Option<&Of>) -> Result<(), StartError> {
+        let extended = self.pool.message_index(Of::PROTO_FQN);
+        let unknown = options.map(ExtensionSet::unknown_fields);
+        for field in unknown.into_iter().flat_map(UnknownFields::iter) {
+            let known = extended.and_then(|of| self.pool.extension_for(of, field.number));
+            let option = known.map_or_else(
+                || field.number.to_string(),
+                |option| option.full_name().to_owned(),
+            );
+            let is_own = OWN.iter().any(|begins| option.starts_with(begins));
+            if !is_own && !self.carried_out.contains(&&*option) {
+                return Err(StartError::NobodyCarriesOut {
+                    option,
+                    place: place.to_owned(),
+                });
             }
         }
         Ok(())
     }
 
-    /// The operations by the alphabet, so that the same mistake is always told in the same words.
-    pub(crate) fn in_order(&self) -> Vec<&Arc<Operation>> {
-        let mut operations: Vec<_> = self.operations.values().collect();
-        operations.sort_unstable_by_key(|operation| operation.name);
-        operations
+    fn of_service(&mut self, service: &ServiceDescriptor) -> Result<(), StartError> {
+        let name = service.full_name();
+        if !self.seen.insert(name.to_owned()) {
+            return Ok(());
+        }
+        if let Some(file) = self.pool.file_containing_symbol(name) {
+            let place = file.name.as_deref().unwrap_or(name);
+            self.at(place, file.options.as_option())?;
+        }
+        self.at(name, service.options())
     }
 
-    pub(crate) fn operation(&self, name: &str) -> Option<&Arc<Operation>> {
-        self.operations.get(name)
-    }
-}
-
-/// The names of the ways to sign in, from `security`.
-fn sign_in(security: Option<&Value>) -> Vec<Vec<String>> {
-    let lists = security.and_then(Value::as_array).into_iter().flatten();
-    let names = |list: &Value| {
-        let names = list.as_object().into_iter().flatten();
-        names.map(|(name, _)| name.clone()).collect()
-    };
-    lists.map(names).collect()
-}
-
-/// The marks of this part of the document.
-fn marks(part: &Value) -> Map<String, Value> {
-    let members = part
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(name, _)| name.starts_with("x-"));
-    members
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect()
-}
-
-/// Notes the names of all marks below this part.
-fn collect(part: &Value, used: &mut BTreeSet<String>) {
-    match part {
-        Value::Object(members) => {
-            for (name, value) in members {
-                if name.starts_with("x-") {
-                    used.insert(name.clone());
-                } else if let (true, Value::Object(chosen)) = (NAMES.contains(&&**name), value) {
-                    chosen.values().for_each(|value| collect(value, used));
-                } else if !VALUES.contains(&&**name) {
-                    collect(value, used);
-                }
+    fn of_message(&mut self, message: MessageIndex) -> Result<(), StartError> {
+        let message = self.pool.message(message);
+        let name = message.full_name();
+        if !self.seen.insert(name.to_owned()) {
+            return Ok(());
+        }
+        self.at(name, message.options())?;
+        for oneof in message.oneofs() {
+            self.at(&format!("{name}.{}", oneof.name()), oneof.options())?;
+        }
+        for field in message.fields() {
+            self.at(&format!("{name}.{}", field.name()), field.options())?;
+            let (FieldKind::Singular(kind)
+            | FieldKind::List(kind)
+            | FieldKind::Map { value: kind, .. }) = field.kind();
+            match kind {
+                SingularKind::Scalar(_) => {}
+                SingularKind::Enum(of) => self.of_enum(self.pool.enumeration(of))?,
+                SingularKind::Message(of) => self.of_message(of)?,
             }
         }
-        Value::Array(items) => items.iter().for_each(|item| collect(item, used)),
-        _ => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const DOCUMENT: &str = r#"{
-        "security": [{ "token": [] }],
-        "x-of-the-service": { "x-inside-of-a-mark": 1 },
-        "paths": { "/a": {
-            "get": {
-                "x-of-the-operation": ["b"],
-                "parameters": [{ "name": "c", "schema": { "x-in-a-list": 1 } }],
-                "responses": { "200": { "headers": {
-                    "x-name-of-a-header": { "schema": { "x-of-a-header": 1 } }
-                } } }
-            },
-            "put": { "security": [{ "token": [] }, {}] }
-        } },
-        "components": { "schemas": {
-            "x-name-of-a-type": { "properties": {
-                "x-name-of-a-field": { "x-of-a-field": 1, "properties": {} }
-            } },
-            "Example": { "default": { "x-in-a-value": 1 }, "enum": [{ "x-in-a-value": 1 }] }
-        } }
-    }"#;
-
-    const A: Listed = Listed {
-        name: "A",
-        method: "GET",
-        path: "/a",
-        over_http: false,
-        tool: Some("a"),
-    };
-    const B: Listed = Listed {
-        name: "B",
-        method: "PUT",
-        ..A
-    };
-
-    #[test]
-    fn marks_are_found_wherever_they_stand_and_names_are_no_marks() {
-        let contract = Contract::read("letters", DOCUMENT, &[A, B]).unwrap();
-        let expected = [
-            "token",
-            "x-in-a-list",
-            "x-of-a-field",
-            "x-of-a-header",
-            "x-of-the-operation",
-            "x-of-the-service",
-        ];
-        assert_eq!(contract.used.iter().collect::<Vec<_>>(), expected);
-        let mark = contract
-            .operation("A")
-            .and_then(|a| a.mark("x-of-the-operation"));
-        assert_eq!(mark, Some(&serde_json::json!(["b"])));
+        Ok(())
     }
 
-    #[test]
-    fn an_operation_that_says_nothing_of_the_sign_in_has_that_of_the_service() {
-        let contract = Contract::read("letters", DOCUMENT, &[A, B]).unwrap();
-        let sign_in = |name| contract.operation(name).unwrap().sign_in.clone();
-        assert_eq!(sign_in("A"), [["token"]]);
-        assert_eq!(sign_in("B"), [vec!["token".to_owned()], vec![]]);
-    }
-
-    #[test]
-    fn a_document_that_does_not_describe_the_operations_is_refused() {
-        let wrong = Listed {
-            method: "POST",
-            ..A
-        };
-        let read = Contract::read("letters", DOCUMENT, &[wrong]);
-        assert!(matches!(read, Err(Misfit::NotDescribed("A"))));
-        let read = Contract::read("letters", "{", &[]);
-        assert!(matches!(read, Err(Misfit::Unreadable(_))));
+    fn of_enum(&mut self, of: &EnumDescriptor) -> Result<(), StartError> {
+        let name = of.full_name();
+        if !self.seen.insert(name.to_owned()) {
+            return Ok(());
+        }
+        self.at(name, of.options())?;
+        for value in of.values() {
+            self.at(&format!("{name}.{}", value.name()), value.options())?;
+        }
+        Ok(())
     }
 }

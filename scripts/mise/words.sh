@@ -15,7 +15,16 @@ if [[ -s .private-words ]]; then
   words+="|$(paste -sd '|' .private-words)"
 fi
 
-if git ls-files -z --cached --others --exclude-standard | xargs -0 grep -nIiwE -- "$words" >&2; then
+# Whether the words stand in the files, also in those that git does not know yet. That the search
+# itself has failed is no answer.
+found() {
+  local code=0
+  git grep --untracked -nIiwE "$@" >&2 || code=$?
+  ((code <= 1)) || exit "$code"
+  return "$code"
+}
+
+if found -e "$words"; then
   echo 'these words must not stand in this repository' >&2
   failed=1
 fi
@@ -24,10 +33,7 @@ if git log --all --format='%h %an%n%B' --patch --unified=0 | grep -aiwE -- "$wor
   failed=1
 fi
 
-# What a person writes of a component, without the code that is generated beside it.
-logic=$(git ls-files --cached --others --exclude-standard 'example/books/rust/src/*.rs' 'example/loans/rust/src/*.rs' |
-  grep -vE '/src/(api|books)/')
-if xargs grep -niwE 'http|mcp' >&2 <<<"$logic"; then
+if found -e 'http|mcp' -- 'example/books/rust/src/*.rs' 'example/loans/rust/src/*.rs'; then
   echo 'the logic of a component knows how a call travels' >&2
   failed=1
 fi

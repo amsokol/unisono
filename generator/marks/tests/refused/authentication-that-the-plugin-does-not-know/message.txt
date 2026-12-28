@@ -1,5 +1,0 @@
-model.json: example.library#Library
-  OpenAPI does not say how smithy.api#httpDigestAuth works.
-  What to do: use @httpBearerAuth, @httpBasicAuth or @httpApiKeyAuth, which the plugin openapi knows, or a mark of your own.
-
-refused: 1 problem

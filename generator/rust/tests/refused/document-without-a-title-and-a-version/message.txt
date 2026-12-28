@@ -1,9 +1,0 @@
-openapi.json: #/info
-  The document has no title, which is the name of the server for a client of MCP.
-  What to do: write it under `title`.
-
-openapi.json: #/info
-  The document has no version, which a client of MCP gets as that of the server.
-  What to do: write it under `version`.
-
-refused: 2 problems

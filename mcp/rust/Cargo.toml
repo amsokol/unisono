@@ -1,0 +1,29 @@
+[package]
+name = "connectrpc-mcp"
+description = "MCP as one more protocol of Connect, for the side that answers and the side that calls. Not an official package of Connect"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+buffa.workspace = true
+connectrpc.workspace = true
+connectrpc-types.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
+rmcp = { workspace = true, features = ["transport-streamable-http-server"] }
+serde.workspace = true
+serde_json.workspace = true
+sse-stream.workspace = true
+thiserror.workspace = true
+tower.workspace = true

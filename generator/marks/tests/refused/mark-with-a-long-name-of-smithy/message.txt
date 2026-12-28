@@ -1,5 +1,0 @@
-model.json: example.library#AddBook
-  The trait example.library#externalDocumentation would become x-external-documentation, which stands for smithy.api#externalDocumentation.
-  What to do: give the trait another name.
-
-refused: 1 problem

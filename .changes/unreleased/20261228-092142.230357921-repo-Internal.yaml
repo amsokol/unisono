@@ -1,4 +1,0 @@
-project: repo
-kind: Internal
-body: A test of the command line no longer fails now and then with "Text file busy".
-time: 2026-12-28T09:21:42.230357921+01:00

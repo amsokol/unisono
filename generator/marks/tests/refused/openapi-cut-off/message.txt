@@ -1,5 +1,0 @@
-openapi.json:3:1
-  The OpenAPI document is not whole JSON: EOF while parsing a value.
-  What to do: run `smithy build` again and give the file that its plugin openapi writes.
-
-refused: 1 problem

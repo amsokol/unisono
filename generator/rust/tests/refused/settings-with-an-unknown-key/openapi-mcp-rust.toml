@@ -1,2 +1,0 @@
-document = "openapi.json"
-outputs = "src/api"

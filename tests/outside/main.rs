@@ -1,5 +1,5 @@
-//! What the example does, seen from outside: over HTTP and MCP, by the address of the programs.
-//! Everything holds in both forms, with the components in one program and in two, and for the
+//! What the example does, seen from outside, by the address of the programs. Everything holds in
+//! every form, with the components in one program and in two, over every protocol, and for the
 //! example in every language.
 
 #[cfg(test)]
@@ -7,14 +7,21 @@ mod agent;
 #[cfg(test)]
 mod programs;
 #[cfg(test)]
+mod protocols;
+#[cfg(test)]
 mod tokens;
 
 use std::env;
 
-use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::programs::{FORMS, Form, Library, ends, free};
+use crate::programs::{FORMS, Form, Library, Reply, ends, free};
+
+const FIND_BOOKS: &str = "library.books.v1.BooksService/FindBooks";
+const GET_BOOK: &str = "library.books.v1.BooksService/GetBook";
+const TAKE_COPY: &str = "library.books.v1.CopiesService/TakeCopy";
+const LEND_BOOK: &str = "library.loans.v1.LoansService/LendBook";
+const LIST_LOANS: &str = "library.loans.v1.LoansService/ListLoans";
 
 const NOVEL: &str = "pride-and-prejudice";
 /// The library has one copy of it.
@@ -25,27 +32,55 @@ async fn a_book_is_lent_and_a_copy_is_gone() {
     for form in FORMS {
         let library = Library::open(form).await;
         let anna = library.token("anna");
-        let book = format!("{}/books/{NOVEL}", library.books);
-        let before = library.call(Method::GET, book.clone(), Some(&anna), None);
-        let before = before.await;
-        assert_eq!(before.status, 200, "{form:?}: {before:?}");
+        let copies = async || {
+            let input = json!({ "id": NOVEL });
+            let book = library.call(GET_BOOK, Some(&anna), &input).await.good();
+            book["book"]["copies"].as_i64().unwrap()
+        };
+        let before = copies().await;
+        let input = json!({ "bookId": NOVEL, "days": 7 });
+        let lent = library.call(LEND_BOOK, Some(&anna), &input).await.good();
+        assert_eq!(lent["loan"]["title"], "Pride and Prejudice", "{form:?}");
+        assert_eq!(copies().await, before - 1, "{form:?}");
 
-        let loans = format!("{}/loans", library.loans);
-        let lent = json!({ "bookId": NOVEL, "days": 7 });
-        let lent = library.call(Method::POST, loans.clone(), Some(&anna), Some(&lent));
-        let lent = lent.await;
-        assert_eq!(lent.status, 201, "{form:?}: {lent:?}");
-        assert_eq!(lent.body["title"], "Pride and Prejudice");
-
-        let after = library.call(Method::GET, book, Some(&anna), None).await;
-        let copies = |body: &Value| body["copies"].as_i64().unwrap();
-        assert_eq!(copies(&after.body), copies(&before.body) - 1, "{form:?}");
-
-        let mine = library.call(Method::GET, loans.clone(), Some(&anna), None);
-        assert_eq!(mine.await.body, json!({ "loans": [lent.body] }), "{form:?}");
+        let mine = library.call(LIST_LOANS, Some(&anna), &json!({})).await;
+        assert_eq!(mine.good(), json!({ "loans": [lent["loan"]] }), "{form:?}");
         let ben = library.token("ben");
-        let theirs = library.call(Method::GET, loans, Some(&ben), None).await;
-        assert_eq!(theirs.body, json!({ "loans": [] }), "{form:?}");
+        let theirs = library.call(LIST_LOANS, Some(&ben), &json!({})).await;
+        assert_eq!(theirs.good(), json!({}), "{form:?}");
+    }
+}
+
+/// The contract tells of it, and it is not the same as a zero, which breaks a limit.
+#[tokio::test]
+async fn what_is_not_said_is_not_a_zero() {
+    let library = Library::open(Form::Together).await;
+    let anna = library.token("anna");
+    let due = async |days: Value| {
+        let mut input = json!({ "bookId": NOVEL });
+        if !days.is_null() {
+            input["days"] = days;
+        }
+        let lent = library.call(LEND_BOOK, Some(&anna), &input).await;
+        let due = lent.good()["loan"]["due"].as_str().unwrap().to_owned();
+        due.parse::<jiff::Timestamp>().unwrap()
+    };
+    let (usually, week) = (due(Value::Null).await, due(json!(7)).await);
+    let hours = usually.duration_since(week).as_hours();
+    assert!((167..=168).contains(&hours), "{hours}");
+}
+
+/// A field that is there and is zero has to arrive, or whoever calls takes it for missing.
+#[tokio::test]
+async fn a_zero_in_an_answer_is_told() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let anna = library.token("anna");
+        let input = json!({ "bookId": RARE });
+        library.call(LEND_BOOK, Some(&anna), &input).await.good();
+        let input = json!({ "id": RARE });
+        let book = library.call(GET_BOOK, Some(&anna), &input).await.good();
+        assert_eq!(book["book"]["copies"], 0, "{form:?}");
     }
 }
 
@@ -55,21 +90,28 @@ async fn an_error_of_a_neighbour_becomes_one_of_the_own_contract() {
         let library = Library::open(form).await;
         let anna = library.token("anna");
         let lend = async |book: &str| {
-            let body = json!({ "bookId": book });
-            let address = format!("{}/loans", library.loans);
-            library
-                .call(Method::POST, address, Some(&anna), Some(&body))
-                .await
+            let input = json!({ "bookId": book });
+            library.call(LEND_BOOK, Some(&anna), &input).await
         };
-        let unknown = lend("no-such-book").await;
-        assert_eq!(unknown.refusal(), (409, "BOOK_NOT_THERE"), "{form:?}");
-        assert_eq!(lend(RARE).await.status, 201, "{form:?}");
-        let gone = lend(RARE).await;
-        assert_eq!(gone.refusal(), (409, "BOOK_NOT_THERE"), "{form:?}");
+        let not_there = |refused: &Reply| {
+            assert_eq!(refused.refusal(), (400, "failed_precondition"), "{form:?}");
+            let problem = refused.problem();
+            assert_eq!(problem.as_deref(), Some("BOOK_NOT_THERE"), "{form:?}");
+        };
+        not_there(&lend("no-such-book").await);
+        lend(RARE).await.good();
+        not_there(&lend(RARE).await);
 
-        let address = format!("{}/books/no-such-book", library.books);
-        let unknown = library.call(Method::GET, address, Some(&anna), None).await;
-        assert_eq!(unknown.refusal(), (404, "BOOK_NOT_FOUND"), "{form:?}");
+        let input = json!({ "id": "no-such-book" });
+        let unknown = library.call(GET_BOOK, Some(&anna), &input).await;
+        assert_eq!(unknown.refusal(), (404, "not_found"), "{form:?}");
+        let problem = unknown.problem();
+        assert_eq!(problem.as_deref(), Some("BOOK_NOT_FOUND"), "{form:?}");
+        // In the standard form, so that a program in any language can read it.
+        let detail = &unknown.body["details"][0];
+        assert_eq!(detail["type"], "google.rpc.ErrorInfo", "{form:?}");
+        let info = json!({ "reason": "BOOK_NOT_FOUND", "domain": "library.books.v1.BooksService" });
+        assert_eq!(detail["debug"], info, "{form:?}");
     }
 }
 
@@ -80,19 +122,37 @@ async fn an_input_that_breaks_a_limit_does_not_reach_the_logic() {
         let anna = library.token("anna");
         for (wrong, place) in [
             (json!({ "bookId": NOVEL, "days": 31 }), "days"),
-            (json!({ "bookId": "NOT A NUMBER" }), "bookId"),
-            (json!({}), "bookId"),
+            (json!({ "bookId": NOVEL, "days": 0 }), "days"),
+            (json!({ "bookId": "NOT A NUMBER" }), "book_id"),
+            (json!({}), "book_id"),
         ] {
-            let address = format!("{}/loans", library.loans);
-            let refused = library.call(Method::POST, address, Some(&anna), Some(&wrong));
-            let refused = refused.await;
-            assert_eq!(refused.refusal(), (400, "INVALID_INPUT"), "{form:?}");
-            let detail = refused.body["detail"].as_str().unwrap();
-            assert!(detail.contains(place), "{form:?}: {detail}");
+            let refused = library.call(LEND_BOOK, Some(&anna), &wrong).await;
+            assert_eq!(refused.refusal(), (400, "invalid_argument"), "{form:?}");
+            let message = refused.body["message"].as_str().unwrap();
+            assert!(message.contains(place), "{form:?}: {message}");
+            // A program reads the same from the detail that protovalidate has for it.
+            let detail = &refused.body["details"][0]["type"];
+            assert_eq!(detail, "buf.validate.Violations", "{form:?}");
         }
-        let taken = library.journal();
-        let taken = taken.iter().filter(|line| line["event"] == "COPY_TAKEN");
-        assert_eq!(taken.count(), 0, "{form:?}");
+        assert_eq!(library.times("COPY_TAKEN"), 0, "{form:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_enum_takes_the_names_that_it_has() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let find = async |genre: Value| {
+            let input = json!({ "genre": genre });
+            library.call(FIND_BOOKS, None, &input).await
+        };
+        let poetry = find(json!("GENRE_POETRY")).await.good();
+        assert_eq!(poetry["books"].as_array().unwrap().len(), 1, "{form:?}");
+        assert_eq!(poetry["books"][0]["genre"], "GENRE_POETRY", "{form:?}");
+        for wrong in [json!("GENRE_UNSPECIFIED"), json!("GENRE_OTHER"), json!(99)] {
+            let refused = find(wrong).await;
+            assert_eq!(refused.refusal(), (400, "invalid_argument"), "{form:?}");
+        }
     }
 }
 
@@ -100,31 +160,28 @@ async fn an_input_that_breaks_a_limit_does_not_reach_the_logic() {
 async fn a_stranger_is_told_where_to_sign_in() {
     for form in FORMS {
         let library = Library::open(form).await;
-        let loans = format!("{}/loans", library.loans);
-        let refused = library.call(Method::GET, loans.clone(), None, None).await;
-        assert_eq!(refused.refusal(), (401, "SIGN_IN_NEEDED"), "{form:?}");
+        let refused = library.call(LIST_LOANS, None, &json!({})).await;
+        assert_eq!(refused.refusal(), (401, "unauthenticated"), "{form:?}");
         let challenge = refused.header("www-authenticate");
+        assert!(!challenge.contains("error="), "{form:?}: {challenge}");
         let document = challenge.split('"').nth(1).unwrap();
-        let document = library.call(Method::GET, document.to_owned(), None, None);
-        let document = document.await;
-        assert_eq!(document.status, 200, "{form:?}");
-        assert_eq!(
-            document.body["resource"],
-            format!("{}/mcp", library.loans),
-            "{form:?}"
-        );
+        let document = library.http.get(document).send().await.unwrap();
+        let document = Reply::read(document).await.good();
+        let resource = format!("{}/mcp", library.loans);
+        assert_eq!(document["resource"], resource, "{form:?}");
+        let issuers = json!([library.issuer.url]);
+        assert_eq!(document["authorization_servers"], issuers, "{form:?}");
 
         let made_up = library.false_token();
-        let refused = library.call(Method::GET, loans.clone(), Some(&made_up), None);
-        let refused = refused.await;
-        assert_eq!(refused.refusal(), (401, "SIGN_IN_NEEDED"), "{form:?}");
+        let refused = library.call(LIST_LOANS, Some(&made_up), &json!({})).await;
+        assert_eq!(refused.refusal(), (401, "unauthenticated"), "{form:?}");
         assert!(refused.header("www-authenticate").contains("invalid_token"));
 
         // What is open to everybody is open to a stranger, but not to a token that is not good.
-        let books = format!("{}/books?title=PRIDE", library.books);
-        let found = library.call(Method::GET, books.clone(), None, None).await;
-        assert_eq!(found.body["books"][0]["id"], NOVEL, "{form:?}: {found:?}");
-        let refused = library.call(Method::GET, books, Some(&made_up), None).await;
+        let pride = json!({ "title": "PRIDE" });
+        let found = library.call(FIND_BOOKS, None, &pride).await.good();
+        assert_eq!(found["books"][0]["id"], NOVEL, "{form:?}");
+        let refused = library.call(FIND_BOOKS, Some(&made_up), &pride).await;
         assert_eq!(refused.status, 401, "{form:?}");
     }
 }
@@ -134,118 +191,98 @@ async fn without_the_issuer_nobody_gets_in() {
     for form in FORMS {
         let library = Library::open(form).await;
         library.lose_the_issuer();
-        let loans = format!("{}/loans", library.loans);
         let anna = library.token("anna");
-        let refused = library.call(Method::GET, loans, Some(&anna), None).await;
-        assert_eq!(refused.refusal(), (503, "SIGN_IN_UNAVAILABLE"), "{form:?}");
+        let refused = library.call(LIST_LOANS, Some(&anna), &json!({})).await;
+        assert_eq!(refused.refusal(), (503, "unavailable"), "{form:?}");
     }
 }
 
 #[tokio::test]
 async fn both_calls_have_one_number_and_one_caller_in_the_journal() {
+    const NUMBER: &str = "0af7651916cd43dd8448eb211c80319c";
     for form in FORMS {
         let library = Library::open(form).await;
         let anna = library.token("anna");
-        let body = json!({ "bookId": NOVEL });
-        let lent = library.lend_as_number("call-7", &anna, &body).await;
-        assert_eq!(lent.status, 201, "{form:?}: {lent:?}");
-        assert_eq!(lent.header("x-correlation-id"), "call-7", "{form:?}");
+        let lend = async |book: &str| {
+            let request = library.http.post(library.address(LEND_BOOK));
+            let request = request.bearer_auth(&anna).json(&json!({ "bookId": book }));
+            let parent = format!("00-{NUMBER}-b7ad6b7169203331-01");
+            let answer = request.header("traceparent", parent).send().await;
+            Reply::read(answer.unwrap()).await
+        };
+        lend(NOVEL).await.good();
+        lend("no-such-book").await;
 
         let mut journal = library.journal();
-        journal.sort_by_key(|line| line["event"].to_string());
-        let line = |event, status| json!({ "event": event, "caller": "anna", "status": status, "call": "call-7" });
-        let expected = [line("BOOK_LENT", 201), line("COPY_TAKEN", 200)];
+        // Each program has a journal of its own, and a neighbour is through before its caller.
+        journal.sort_by_key(|line| (line["how"] != "ok", line["event"].to_string()));
+        let line =
+            |event, how| json!({ "event": event, "caller": "anna", "how": how, "call": NUMBER });
+        let expected = [
+            line("BOOK_LENT", "ok"),
+            line("COPY_TAKEN", "ok"),
+            line("BOOK_LENT", "failed_precondition"),
+            line("COPY_TAKEN", "not_found"),
+        ];
         assert_eq!(journal, expected, "{form:?}");
-
-        // The journal stands around the check of who calls, so it sees who was refused too.
-        let refused = library.lend_as_number("call-8", "nonsense", &body).await;
-        assert_eq!(refused.status, 401, "{form:?}");
-        let journal = library.journal();
-        let refused = journal.iter().find(|line| line["call"] == "call-8");
-        let expected =
-            json!({ "event": "BOOK_LENT", "caller": null, "status": 401, "call": "call-8" });
-        assert_eq!(refused, Some(&expected), "{form:?}");
     }
 }
 
 #[tokio::test]
 async fn a_neighbour_that_gives_no_answer_is_an_answer_too() {
-    let mut library = Library::open(Form::Apart).await;
-    let anna = library.token("anna");
-    let body = json!({ "bookId": NOVEL });
-    library.stop("books");
-    let refused = library.lend_as_number("call-1", &anna, &body).await;
-    assert_eq!(refused.refusal(), (503, "NEIGHBOUR_UNAVAILABLE"));
-    // What needs no neighbour works, and the rest does again when the neighbour is back.
-    let loans = format!("{}/loans", library.loans);
-    let mine = library.call(Method::GET, loans, Some(&anna), None).await;
-    assert_eq!(mine.body, json!({ "loans": [] }));
-    library.start_again("books").await;
-    let lent = library.lend_as_number("call-2", &anna, &body).await;
-    assert_eq!(lent.status, 201, "{lent:?}");
-}
-
-#[tokio::test]
-async fn an_operation_for_neighbours_is_not_there_for_anybody_else() {
-    for form in FORMS {
-        let library = Library::open(form).await;
+    for form in [Form::Apart, Form::ApartOverMcp] {
+        let mut library = Library::open(form).await;
         let anna = library.token("anna");
-        let path = format!("/books/{NOVEL}/copies/taken");
-        let address = format!("{}{path}", library.books);
-        for method in [Method::POST, Method::GET] {
-            let hidden = library.call(method, address.clone(), Some(&anna), None);
-            let hidden = hidden.await;
-            assert_eq!(hidden.refusal(), (404, "NO_SUCH_ADDRESS"), "{form:?}");
-        }
-        let Some(neighbours) = &library.books_for_neighbours else {
-            continue;
-        };
-        // At their own address neighbours find it, and they have to say in whose name they come.
-        let address = format!("{neighbours}{path}");
-        let taken = library.call(Method::POST, address.clone(), Some(&anna), None);
-        assert_eq!(taken.await.status, 200);
-        let refused = library.call(Method::POST, address, None, None).await;
-        assert_eq!(refused.refusal(), (401, "SIGN_IN_NEEDED"));
+        let novel = json!({ "bookId": NOVEL });
+        library.stop("books");
+        let refused = library.call(LEND_BOOK, Some(&anna), &novel).await;
+        assert_eq!(refused.refusal(), (503, "unavailable"), "{form:?}");
+        // What needs no neighbour works, and the rest does again when the neighbour is back.
+        let mine = library.call(LIST_LOANS, Some(&anna), &json!({})).await;
+        assert_eq!(mine.good(), json!({}), "{form:?}");
+        library.start_again("books").await;
+        library.call(LEND_BOOK, Some(&anna), &novel).await.good();
     }
 }
 
 #[tokio::test]
-async fn only_what_the_application_opens_is_open() {
-    let open_to_agents = Library::open_with(Form::Together, &["--open", "mcp"]).await;
-    let books = format!("{}/books", open_to_agents.books);
-    let closed = open_to_agents.call(Method::GET, books, None, None).await;
-    assert_eq!(closed.refusal(), (404, "NO_SUCH_ADDRESS"));
-    let anna = open_to_agents.token("anna");
-    let agent = agent::Agent::connect(&open_to_agents.books, &anna).await;
-    let lent = agent.call("lend_book", json!({ "bookId": NOVEL })).await;
-    assert_eq!(lent.unwrap()["title"], "Pride and Prejudice");
-
-    let open_to_programs = Library::open_with(Form::Together, &["--open", "http"]).await;
-    let mcp = format!("{}/mcp", open_to_programs.books);
-    let nothing = json!({});
-    let closed = open_to_programs.call(Method::POST, mcp, None, Some(&nothing));
-    assert_eq!(closed.await.refusal(), (404, "NO_SUCH_ADDRESS"));
-    let books = format!("{}/books", open_to_programs.books);
-    let open = open_to_programs.call(Method::GET, books, None, None).await;
-    assert_eq!(open.status, 200);
+async fn a_component_that_the_program_does_not_open_is_not_there() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let anna = library.token("anna");
+        let input = json!({ "id": NOVEL });
+        let taken = library.call(TAKE_COPY, Some(&anna), &input).await;
+        if form == Form::Together {
+            assert_eq!(taken.refusal(), (404, "unimplemented"));
+            assert_eq!(library.times("COPY_TAKEN"), 0);
+        } else {
+            // The loans live elsewhere, so the program with the books has it open.
+            taken.good();
+        }
+        let nothing = "library.books.v1.BooksService/NoSuch";
+        let nothing = library.call(nothing, None, &json!({})).await;
+        assert_eq!(nothing.refusal(), (404, "unimplemented"), "{form:?}");
+    }
 }
 
 #[test]
-fn without_a_neighbour_a_program_does_not_start() {
+fn a_program_that_cannot_call_its_neighbour_does_not_start() {
     let address = free().to_string();
     let journal = env::temp_dir().join("unisono-tests-no-neighbour.jsonl");
-    let arguments = [
-        ("--listen", address.as_str()),
-        ("--public-address", "http://library.test"),
-        ("--issuer", "http://issuer.test"),
-        ("--audience", "library"),
-        ("--journal", journal.to_str().unwrap()),
-    ];
-    let arguments: Vec<_> = arguments
-        .iter()
-        .flat_map(|&(name, value)| [name, value])
-        .collect();
-    let (code, said) = ends("loans", &arguments);
-    assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("the component loans needs books"), "{said}");
+    let arguments = |books| {
+        [
+            ["--listen", address.as_str()],
+            ["--public-address", "http://library.test"],
+            ["--issuer", "http://issuer.test"],
+            ["--audience", "library"],
+            ["--journal", journal.to_str().unwrap()],
+            ["--books", books],
+        ]
+        .concat()
+    };
+    for wrong in ["https://books.test", "books.test:9001", "/books"] {
+        let (code, said) = ends("loans", &arguments(wrong));
+        assert_eq!(code, Some(1), "{said}");
+        assert!(said.contains("http://…"), "{said}");
+    }
 }

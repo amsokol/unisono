@@ -1,4 +1,0 @@
-project: repo
-kind: Added
-body: 'An example of the framework: a library with two components and a journal of its own. Tests call it from outside, as one program and as two.'
-time: 2026-12-28T15:18:54.483558471+01:00

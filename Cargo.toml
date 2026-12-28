@@ -1,17 +1,14 @@
 [workspace]
 members = [
-    "cli",
+    "example/books/api/rust",
     "example/books/rust",
     "example/journal/rust",
     "example/library/rust",
+    "example/loans/api/rust",
     "example/loans/rust",
     "extensions/sign-in/rust",
-    "generator/examples/by-hand/rust",
-    "generator/examples/library/rust",
-    "generator/contract",
-    "generator/marks",
-    "generator/rust",
     "library/rust",
+    "mcp/rust",
 ]
 resolver = "3"
 
@@ -21,52 +18,47 @@ license = "Apache-2.0"
 publish = false
 repository = "https://github.com/amsokol/unisono"
 rust-version = "1.101"
+version = "0.0.0"
 
+# Every dependency of every crate, with its version, stands here and nowhere else.
 [workspace.dependencies]
 books = { path = "example/books/rust" }
+books-api = { path = "example/books/api/rust" }
+connectrpc-mcp = { path = "mcp/rust" }
 journal = { path = "example/journal/rust" }
 loans = { path = "example/loans/rust" }
-openapi-mcp-contract = { path = "generator/contract" }
-openapi-mcp-rust = { path = "generator/rust" }
-smithy-openapi-marks = { path = "generator/marks" }
+loans-api = { path = "example/loans/api/rust" }
 unisono = { path = "library/rust" }
 unisono-sign-in = { path = "extensions/sign-in/rust" }
 
-async-trait = "0.1.92"
 aws-lc-rs = "1"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "tokio"] }
+base64 = "0.23"
+buffa = { version = "0.9.2", features = ["json"] }
+buffa-descriptor = { version = "0.9.2", features = ["reflect"] }
+buffa-types = { version = "0.9.2", features = ["json", "reflect"] }
 clap = { version = "4.6.10", features = ["derive"] }
-futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+# Without zstd, which is a library in C.
+connectrpc = { version = "0.10.0", default-features = false, features = ["axum", "client", "gzip", "json", "server"] }
+connectrpc-types = { version = "0.10.0", default-features = false, features = ["json"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http = "1"
+http-body = "1"
 http-body-util = "0.1.5"
-hyper = { version = "1", default-features = false }
-hyper-util = { version = "0.1", default-features = false }
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
-jsonschema = { version = "0.67.0", default-features = false, features = ["idna"] }
-jsonschema-regex = "0.67.0"
+jsonschema = { version = "0.67.0", default-features = false }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
-mime = "0.3.18"
-prettyplease = "0.3.1"
-proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
-pulldown-cmark = { version = "0.13.6", default-features = false }
-quote = "1.0.47"
-regex = "1.13.2"
+protovalidate-buffa = { version = "0.9.3", default-features = false, features = ["protos"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server"] }
 serde = { version = "1.0.230", features = ["derive"] }
-# The digits of the numbers stay as they are in the file. The keys do not: keeping their
-# order brings a crate under another licence, and no generator goes by it.
-serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
-serde_path_to_error = "0.1.20"
-serde_urlencoded = "0.7.1"
-syn = { version = "3.0.10", features = ["full"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+sse-stream = "0.2.6"
 thiserror = "2"
 tokio = { version = "1.55.0", features = ["rt", "sync"] }
-tokio-util = { version = "0.7", features = ["rt"] }
-toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt", "json", "tracing-log"] }
-url = "2.5.9"
 uuid = { version = "1", features = ["v7"] }
 
 [workspace.lints.rust]
@@ -84,10 +76,3 @@ unwrap_used = "deny"
 # A dependency that a manifest names and no target uses.
 [workspace.lints.cargo]
 unused_dependencies = "deny"
-
-# What is given out: small, and with nothing in it that only a debugger reads. That it needs no
-# library of the system is said by the target: scripts/mise/release-build.sh.
-[profile.release]
-codegen-units = 1
-lto = "fat"
-strip = "symbols"

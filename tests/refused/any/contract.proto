@@ -1,0 +1,23 @@
+edition = "2024";
+
+package library.members.v1;
+
+import "google/protobuf/any.proto";
+import option "unisono/signin/v1/sign_in.proto";
+
+service MembersService {
+  // Gives the rules for members.
+  rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+  }
+}
+
+message GetRulesRequest {}
+
+message GetRulesResponse {
+  repeated Rules rules = 1;
+}
+
+message Rules {
+  google.protobuf.Any more = 1;
+}

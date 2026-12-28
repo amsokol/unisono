@@ -1,5 +1,0 @@
-openapi-mcp-rust.toml: [marks]
-  The marks `x-lent-by` and `x-lent_by` would get one name in the code, `lent_by`.
-  What to do: rename one of them in the document.
-
-refused: 1 problem

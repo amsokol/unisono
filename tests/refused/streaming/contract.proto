@@ -1,0 +1,16 @@
+edition = "2024";
+
+package library.members.v1;
+
+import option "unisono/signin/v1/sign_in.proto";
+
+service MembersService {
+  // Tells of every new member.
+  rpc WatchMembers(WatchMembersRequest) returns (stream WatchMembersResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+}
+
+message WatchMembersRequest {}
+
+message WatchMembersResponse {}

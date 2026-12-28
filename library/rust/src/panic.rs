@@ -1,32 +1,36 @@
-//! What a panic does. It is a mistake in the code, and it ends only the call in which it
-//! happened: what one caller sends must not stop the program for all.
+//! What a panic does. It is a mistake in the code, and it ends only the call in which it happened,
+//! with an error like any other: the extensions see it, and so does whoever calls, over every
+//! protocol.
 
-use std::{
-    future::poll_fn,
-    panic::{AssertUnwindSafe, catch_unwind, set_hook},
-    pin::pin,
-    task::Poll,
+use std::panic::{AssertUnwindSafe, set_hook};
+
+use connectrpc::{
+    ConnectError, Interceptor, Next, async_trait,
+    interceptor::{UnaryRequest, UnaryResponse},
 };
-
+use futures_util::FutureExt as _;
 use tracing::error;
 
 #[cfg(not(panic = "unwind"))]
 compile_error!(
-    "a panic would stop the whole program: say `panic = \"unwind\"` in the profile, and nothing else in `CARGO_PROFILE_RELEASE_PANIC`"
+    "a panic would stop the whole program: say `panic = \"unwind\"` in the profile, and see that no \
+     variable such as CARGO_PROFILE_RELEASE_PANIC says something else"
 );
 
-/// Does the work. Nothing comes back when it panicked, and then it is never touched again, so
-/// nobody sees what it left half done.
-pub(crate) async fn caught<F: Future>(work: F) -> Option<F::Output> {
-    let mut work = pin!(work);
-    poll_fn(
-        |context| match catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(context))) {
-            Ok(Poll::Pending) => Poll::Pending,
-            Ok(Poll::Ready(output)) => Poll::Ready(Some(output)),
-            Err(_) => Poll::Ready(None),
-        },
-    )
-    .await
+/// Stands inside of the extensions.
+pub(crate) struct Panics;
+
+#[async_trait]
+impl Interceptor for Panics {
+    async fn intercept_unary(
+        &self,
+        request: UnaryRequest,
+        next: Next<'_>,
+    ) -> Result<UnaryResponse, ConnectError> {
+        // After a panic the call is never touched again, so nobody sees what it left half done.
+        let answer = AssertUnwindSafe(next.run(request)).catch_unwind().await;
+        answer.unwrap_or_else(|_| Err(ConnectError::internal("The method broke.")))
+    }
 }
 
 /// From now on a panic is a line of the log that says where it happened. Its message is left

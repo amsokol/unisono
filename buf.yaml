@@ -1,0 +1,28 @@
+# Every folder with contracts, for `buf lint`, `buf generate` and editors. There are no `deps`, and
+# there never will be: nothing comes from the Buf Schema Registry (scripts/mise/protos.sh).
+version: v2
+modules:
+  # The options of the framework.
+  - path: proto
+  # The contracts of the example.
+  - path: example/proto
+  # The protos of others, put there by `mise run protos`; not linted.
+  - path: .cache/proto
+lint:
+  use:
+    - STANDARD
+    # Methods do not stream: ROADMAP.md.
+    - UNARY_RPC
+    # An agent reads the comment of a method to know what it does.
+    - COMMENT_RPC
+    # Our own, from buf/buf-plugin-unisono.
+    - UNISONO_CALLERS
+    - UNISONO_PRESENCE
+  ignore:
+    - .cache/proto
+  disallow_comment_ignores: true
+breaking:
+  use:
+    - FILE
+plugins:
+  - plugin: target/plugins/buf-plugin-unisono

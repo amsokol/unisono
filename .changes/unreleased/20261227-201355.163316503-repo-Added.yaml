@@ -1,4 +1,0 @@
-project: repo
-kind: Added
-body: 'An example: the contract of a library that lends books, with marks for who may call an operation and where, and the whole OpenAPI document of it.'
-time: 2026-12-27T20:13:55.163316503+01:00

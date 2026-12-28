@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1covers/get/responses/200
-  A tool gives only JSON, and the answer is `image/png`.
-  What to do: let the operation be called only over HTTP, by a mark with the action "http" in the settings.
-
-refused: 1 problem

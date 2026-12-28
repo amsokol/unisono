@@ -1,0 +1,118 @@
+edition = "2024";
+
+package library.books.v1;
+
+import option "buf/validate/validate.proto";
+import option "library/journal/v1/journal.proto";
+import option "unisono/mcp/v1/tool.proto";
+import option "unisono/problem/v1/problem.proto";
+import option "unisono/signin/v1/sign_in.proto";
+
+// The books of the library, and how many copies of each stand on the shelf.
+service BooksService {
+  // Finds books by a part of their title, by their genre, or by both. Without them it gives all
+  // books. Nobody has to sign in for it.
+  rpc FindBooks(FindBooksRequest) returns (FindBooksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+    option (unisono.mcp.v1.tool) = true;
+  }
+
+  // Gives one book by its number.
+  rpc GetBook(GetBookRequest) returns (GetBookResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+  }
+}
+
+// The copies on the shelf, for those who lend them. It is a service of its own, so that a program
+// can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,
+// so it is no tool.
+service CopiesService {
+  // Takes a copy of the book off the shelf.
+  rpc TakeCopy(TakeCopyRequest) returns (TakeCopyResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+    option (unisono.problem.v1.problems) = "NO_COPY_LEFT";
+    option (library.journal.v1.journaled) = "COPY_TAKEN";
+  }
+}
+
+// What kind of book it is.
+enum Genre {
+  GENRE_UNSPECIFIED = 0;
+  GENRE_NOVEL = 1;
+  GENRE_POETRY = 2;
+}
+
+// A book of the library.
+message Book {
+  // Its number.
+  string id = 1 [(buf.validate.field).required = true];
+  // Its title.
+  string title = 2 [(buf.validate.field).required = true];
+  // Who wrote it.
+  string author = 3 [(buf.validate.field).required = true];
+  // How many copies stand on the shelf.
+  int32 copies = 4 [(buf.validate.field).required = true];
+  // Its genre.
+  Genre genre = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+}
+
+message FindBooksRequest {
+  // A part of the title, in small or capital letters.
+  string title = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // The genre.
+  Genre genre = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+message FindBooksResponse {
+  // The books that were found, by their titles.
+  repeated Book books = 1;
+}
+
+message GetBookRequest {
+  // The number of the book, as FindBooks gives it.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 40
+      pattern: "^[a-z0-9-]+$"
+    }
+  ];
+}
+
+message GetBookResponse {
+  Book book = 1 [(buf.validate.field).required = true];
+}
+
+message TakeCopyRequest {
+  // The number of the book.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 40
+      pattern: "^[a-z0-9-]+$"
+    }
+  ];
+}
+
+message TakeCopyResponse {
+  Book book = 1 [(buf.validate.field).required = true];
+}

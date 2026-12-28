@@ -1,9 +1,0 @@
-openapi-mcp-rust.toml:1:1
-  The settings cannot be read: missing field `output`.
-  What to do: correct them, generator/ARCHITECTURE.md of https://github.com/amsokol/unisono names every setting.
-
-openapi.json
-  The document is not in version 3.1 of OpenAPI.
-  What to do: write it in version 3.1, others are not taken yet.
-
-refused: 2 problems

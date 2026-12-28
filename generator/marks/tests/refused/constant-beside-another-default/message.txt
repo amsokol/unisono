@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull$code
-  The trait example.library#errorCode gives the member the value "SHELF_FULL", and its default is another one.
-  What to do: take the default away.
-
-refused: 1 problem

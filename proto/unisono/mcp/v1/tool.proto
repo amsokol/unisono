@@ -1,0 +1,14 @@
+edition = "2024";
+
+// What an agent gets of a contract.
+package unisono.mcp.v1;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.MethodOptions {
+  // The method is a tool of MCP under its own name, and its comment is what an agent reads. Mark a
+  // method that does a whole task for an agent, and not its small steps: the more tools there are,
+  // the worse an agent chooses. It protects nothing, for a program calls every method that is open,
+  // over MCP too.
+  bool tool = 50130;
+}

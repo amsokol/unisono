@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull$code
-  The trait example.library#errorCode gives the member its only value, and the member may be missing.
-  What to do: put @required on it.
-
-refused: 1 problem

@@ -1,5 +1,0 @@
-model.json: example.library#AddBook
-  OpenAPI does not have the status 201 of the operation.
-  What to do: give the model.json and the OpenAPI document of one `smithy build`.
-
-refused: 1 problem

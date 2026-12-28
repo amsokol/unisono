@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get/responses
-  Of several good answers one has headers, and a result of a tool would not say which answer it is.
-  What to do: take the headers out, or let the operation be called only over HTTP, by a mark with the action "http" in the settings.
-
-refused: 1 problem

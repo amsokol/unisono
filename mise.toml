@@ -10,20 +10,43 @@ min_version = "2026.12.17"
 minimum_release_age = "2d"
 # Keep exact versions, with checksums, in mise.lock.
 lockfile = true
-# A tool that is a crate is built from its source, whose checksums the registry has: a
-# program that someone else has built has none in mise.lock.
-cargo.binstall = false
+# The systems that the framework is made for. Not every tool is there for Windows on ARM.
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm64"]
+
+[env]
+# Modules come from the mirror of Go alone: some of them live at buf.build, which is not asked.
+GOPROXY = "https://proxy.golang.org"
+# mise brings Go, so Go brings none itself.
+GOTOOLCHAIN = "local"
+
+# Both plugins of buffa come from one release; `matching` picks each one's file.
+[tool_alias]
+protoc-gen-buffa = "github:anthropics/buffa"
+protoc-gen-buffa-packaging = "github:anthropics/buffa"
+protoc-gen-connect-rust = "github:anthropics/connect-rust"
+protoc-gen-protovalidate-buffa = "github:mathematic-inc/protovalidate-buffa"
 
 [tools]
 # Rust, with the components that the gate runs.
 cargo-deny = "latest"
 rust = { version = "latest", profile = "minimal", components = "clippy,rustfmt" }
 
-# Writes the types and the routes of the service: openapi-mcp-rust runs it.
-"cargo:openapi-to-rust" = "latest"
+# The contracts: buf, and what it runs. An exact version is not held by minimum_release_age:
+# check its age when you set it.
+buf = "latest"
+# The version of buffa that connect-rust stands on, and not a newer one: Cargo.toml says the same.
+# These three are not made for Windows on ARM: there the code of a contract is not written, all else works.
+protoc-gen-buffa = { version = "0.9.2", matching = "protoc-gen-buffa-v", bin = "protoc-gen-buffa", os = ["linux", "macos", "windows/x64"] }
+protoc-gen-buffa-packaging = { version = "0.9.2", matching = "protoc-gen-buffa-packaging-v", bin = "protoc-gen-buffa-packaging", os = ["linux", "macos", "windows/x64"] }
+protoc-gen-connect-rust = { version = "0.10.0", bin = "protoc-gen-connect-rust", os = ["linux", "macos", "windows/x64"] }
+protoc-gen-protovalidate-buffa = { version = "0.13.2", version_prefix = "protoc-gen-protovalidate-buffa-v" }
+# The limits of fields (buf/validate/validate.proto), which the contracts import. The task `protos`
+# puts them where buf finds them: buf itself takes nothing from the Buf Schema Registry.
+"http:protovalidate" = { version = "1.3.0", url = "https://github.com/bufbuild/protovalidate/releases/download/v{{ version }}/protovalidate-{{ version }}.tar.gz" }
 
-# Smithy: makes OpenAPI of the contracts. smithy-lock.json beside each holds its plugins.
-smithy = "latest"
+# Our own plugins, in protoc/ and buf/, and MCP for connect-go.
+go = "latest"
+golangci-lint = "latest"
 
 # The repository: records of changes, documents, scripts, workflows, secrets.
 actionlint = "latest"
@@ -33,28 +56,46 @@ rumdl = "latest"
 shellcheck = "latest"
 
 [tasks.gen]
-description = "Write the generated files: the OpenAPI document and the code of each example"
+description = "Write the generated files: the descriptions and the code of each contract"
+depends = ["plugins"]
 run = "bash scripts/mise/gen.sh"
 
 [tasks."gen:check"]
 description = "Fail when a generated file is not what the current tools write"
+depends = ["plugins"]
 run = "bash scripts/mise/gen-check.sh"
 
+[tasks.protos]
+description = "Put the protos of others into .cache/proto, where buf and editors find them"
+run = "bash scripts/mise/protos.sh"
+
+[tasks.plugins]
+description = "Build the plugins of protoc and buf that are in Go, ours too, into target/plugins"
+depends = ["protos"]
+run = "go build -o target/plugins/ ./buf/... ./protoc/... tool"
+
 [tasks.fmt]
-description = "Format the Rust code in place"
-run = [
-  "cargo fmt --all",
-  "find generator/rust/parts -name '*.rs' ! -name mod.rs ! -name client.rs -exec rustfmt --edition 2024 {} +",
-]
+description = "Format the code and the contracts in place"
+run = ["cargo fmt --all", "golangci-lint fmt", "buf format -w"]
 
 [tasks."fmt:rust"]
 description = "Fail on Rust code that rustfmt would change"
-# The parts of the written code are in no crate, so Cargo does not find them. mod.rs and client.rs
-# are left out: they speak of modules that stand only in what is written.
-run = [
-  "cargo fmt --all --check",
-  "find generator/rust/parts -name '*.rs' ! -name mod.rs ! -name client.rs -exec rustfmt --edition 2024 --check {} +",
-]
+run = "cargo fmt --all --check"
+
+[tasks."lint:proto"]
+description = "Check the contracts: their form, the rules of buf and our own"
+depends = ["plugins"]
+run = "bash scripts/mise/lint-proto.sh"
+
+[tasks."lint:go"]
+description = "Lint the Go code, and fail on what its formatter would change"
+run = ["golangci-lint run", "go mod tidy -diff", "go mod verify"]
+
+[tasks."test:go"]
+description = "Run the tests in Go"
+depends = ["protos"]
+# Go does not see that a program has changed that a test runs, so nothing is taken from the cache.
+run = "go test -count=1 ./..."
 
 [tasks."lint:rust"]
 description = "Lint the Rust code with clippy"
@@ -64,11 +105,9 @@ run = "cargo clippy --workspace --all-targets --locked"
 description = "Run the Rust tests"
 run = "cargo test --workspace --locked"
 
-[tasks.cost]
-description = "Measure what the call of a neighbour costs, in one program and between two"
-run = "cargo test --release --locked --package unisono --lib -- --ignored --nocapture cost"
-# Quicker to build than what is given out. A program of the framework goes on after a panic.
-env = { CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16", CARGO_PROFILE_RELEASE_LTO = "off", CARGO_PROFILE_RELEASE_PANIC = "unwind" }
+[tasks.test]
+description = "Run all tests, which CI does on every system"
+depends = ["test:go", "test:rust"]
 
 [tasks."deny:rust"]
 description = "Check the crates: vulnerabilities, licences, duplicates, sources (deny.toml)"
@@ -99,27 +138,23 @@ description = "Look for secrets in the history and in the working tree"
 run = "bash scripts/mise/secrets.sh"
 
 [tasks.change]
-description = "Record a change and rebuild the changelogs: mise run change -- -j <changelog> -k <kind> -b <text>"
+description = "Record a change and rebuild CHANGELOG.md: mise run change -- -k <kind> -b <text>"
 run = "bash scripts/mise/change.sh"
 
 [tasks.changelog]
-description = "Rebuild every CHANGELOG.md from the records of changes"
+description = "Rebuild CHANGELOG.md from the records of changes"
 run = 'changie merge -u "## Unreleased"'
 
 [tasks."changelog:check"]
-description = "Fail when a change has no record, or a CHANGELOG.md is not what the records give"
+description = "Fail when a change has no record, or CHANGELOG.md is not what the records give"
 run = "bash scripts/mise/changelog-check.sh"
 
 [tasks.release]
-description = "Make a version of a program ready: mise run release -- <changelog> [<version>]"
+description = "Make a version ready to be committed and tagged: mise run release -- <version>"
 run = "bash scripts/mise/release.sh"
 
-[tasks."release:check"]
-description = "Fail when a tag cannot be released: mise run release:check -- <tag or program>"
-run = "bash scripts/mise/release-check.sh"
-
 [tasks."release:build"]
-description = "Build, try and pack a program for this system: mise run release:build -- <program>"
+description = "Build what a release gives out for every system, and try it on this one: Linux only"
 run = "bash scripts/mise/release-build.sh"
 
 [tasks.gate]
@@ -131,10 +166,13 @@ depends = [
   "fmt:rust",
   "gen:check",
   "lint:ci",
+  "lint:go",
   "lint:md",
+  "lint:proto",
   "lint:rust",
   "lint:sh",
   "lint:words",
   "secrets",
+  "test:go",
   "test:rust",
 ]

@@ -1,0 +1,1 @@
+library.members.v1.MembersService.GetRules and library.members.v1.GuestsService.GetRules would be one tool of MCP: GetRules

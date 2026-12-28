@@ -1,8 +1,26 @@
-//! The whole library as one program.
+//! The whole library as one program. Only what is for readers is open; the copies are there for
+//! the loans alone.
 
 use std::process::ExitCode;
 
+use books::Shelf;
+use clap::Parser as _;
+use library::{Arguments, Failed, ended, program, run};
+use loans::Desk;
+use unisono::log;
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    library::run("library", vec![books::component(), loans::component()]).await
+    log::start(log::Format::Text, log::Level::INFO);
+    ended("library", start(&Arguments::parse()).await)
+}
+
+async fn start(arguments: &Arguments) -> Result<(), Failed> {
+    let (program, where_to_sign_in) = program("library", arguments).await?;
+    let shelf = Shelf::new();
+    let books = program.component(shelf.books())?;
+    let copies = program.component(shelf.copies())?;
+    let loans = program.component(Desk::new(&program.nearby(&copies)).loans())?;
+    let open = program.open(&[books, loans])?;
+    run(arguments, open.merge(where_to_sign_in)).await
 }

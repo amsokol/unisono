@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get
-  The `operationId` книги gives no name of a tool.
-  What to do: write it with letters and digits of ASCII, 128 at most.
-
-refused: 1 problem

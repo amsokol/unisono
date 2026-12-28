@@ -1,9 +1,0 @@
-openapi.json: #/paths/~1books/get
-  A mark says that the operation destroys something, and it only reads by its method.
-  What to do: take the mark away, or say with a mark for "read-only" that the operation does more than read.
-
-openapi.json: #/paths/~1books/post
-  A mark says that the operation destroys something, and it only reads by another mark.
-  What to do: take the mark away, or say with a mark for "read-only" that the operation does more than read.
-
-refused: 2 problems

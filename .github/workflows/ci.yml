@@ -1,13 +1,14 @@
 # Every pull request and every commit of main runs `mise run gate`, the same
-# command that runs before a commit. A release runs it too: release.yml.
+# command that runs before a commit, and the tests on every other system.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_call:
   workflow_dispatch:
+  # A release runs the same: release.yml.
+  workflow_call:
 
 permissions:
   contents: read
@@ -44,3 +45,31 @@ jobs:
           # checked out as its merge, whose first parent is the branch it goes to.
           CHANGES_SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: mise run gate
+
+  systems:
+    name: Tests on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy:
+      # Each system tells what is wrong with it.
+      fail-fast: false
+      matrix:
+        # The gate runs on the fifth, Linux on x64.
+        system: [ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise and the tools
+        uses: ./.github/actions/mise
+
+      - name: Test
+        # Rust and Go both tell what is wrong, and not only the one that fails first.
+        run: mise run --continue-on-error test
+
+      - name: Look whether the generated files come out the same
+        # Two of the plugins for Rust are not made for Windows on ARM: mise.toml.
+        if: ${{ !cancelled() && matrix.system != 'windows-11-arm' }}
+        run: mise run gen:check

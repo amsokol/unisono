@@ -1,9 +1,0 @@
-openapi.json: #/components/schemas/Book/properties/title
-  The mark `x-since` is not named in the settings.
-  What to do: name it in [marks] of openapi-mcp-rust.toml with what is done with it, such as "pass" or "ignore".
-
-openapi.json: #/paths/~1books/get
-  The mark `x-lender` is not named in the settings. It stands in 1 more place.
-  What to do: name it in [marks] of openapi-mcp-rust.toml with what is done with it, such as "pass" or "ignore".
-
-refused: 2 problems

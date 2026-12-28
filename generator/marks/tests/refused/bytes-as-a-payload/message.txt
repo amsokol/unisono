@@ -1,5 +1,0 @@
-model.json: example.library#AddBookInput$cover
-  The payload is bytes, which a tool of MCP cannot be given.
-  What to do: put them into a member of the body, where they are written in base64.
-
-refused: 1 problem

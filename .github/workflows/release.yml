@@ -1,128 +1,98 @@
-# A tag such as openapi-mcp-rust-v0.1.0 gives a release of that program: the gate, a file
-# for each system, their checksums and attestations. Then mise installs the program from
-# the release on each system, as a user does. Started by hand it is a rehearsal, which
-# ends with the files and publishes nothing.
+# A tag such as v0.1.0 gives a release: the checks of CI, then an archive for each system with our
+# plugins and protos, tried on that system, with checksums and attestations. Rust and Go take their
+# code by the same tag and need no file.
+# Started by hand it is a rehearsal, which publishes nothing.
 name: Release
 
 on:
   push:
-    tags: ["*-v[0-9]+.[0-9]+.[0-9]+*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
-    inputs:
-      program:
-        description: The program to rehearse the release of
-        type: choice
-        required: true
-        options: [openapi-mcp-rust, smithy-openapi-marks]
 
 permissions:
   contents: read
 
-env:
-  # Of the tools of mise.toml a build needs these two. The others are not made for every
-  # system.
-  MISE_ENABLE_TOOLS: rust,cargo:openapi-to-rust
-
 concurrency:
-  group: release-${{ inputs.program || github.ref_name }}
+  group: release-${{ github.ref_name }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  check:
-    name: Check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      program: ${{ steps.check.outputs.program }}
-      version: ${{ steps.check.outputs.version }}
-      notes: ${{ steps.check.outputs.notes }}
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Whether the commit is on main is seen only with the history of both.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check what is released
-        id: check
-        env:
-          GIVEN: ${{ inputs.program || github.ref_name }}
-        run: bash scripts/mise/release-check.sh "$GIVEN" | tee -a "$GITHUB_OUTPUT"
-
-  gate:
-    name: Gate
-    needs: check
+  checks:
+    name: Checks
     uses: ./.github/workflows/ci.yml
 
   build:
-    name: Build on ${{ matrix.system }}
-    needs: check
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 45
-    strategy:
-      # In a rehearsal each system tells what is wrong with it.
-      fail-fast: false
-      matrix:
-        system: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Go writes the tag into the programs, and whether the commit is on main is asked below.
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Install mise and the tools
+      - name: Check that the commit is on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      - name: Install mise and Go
         uses: ./.github/actions/mise
-
-      - name: Test
-        # All that is wrong on a system is told at once.
-        run: mise exec -- cargo test --workspace --locked --no-fail-fast
-
-      - name: Build, try and pack
         env:
-          PROGRAM: ${{ needs.check.outputs.program }}
-        run: mise exec -- bash scripts/mise/release-build.sh "$PROGRAM"
+          MISE_ENABLE_TOOLS: go
 
-      - name: Keep the file
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: packed-${{ matrix.system }}
-          path: target/packed/*
-          if-no-files-found: error
+      - name: Build the archives
+        env:
+          MISE_ENABLE_TOOLS: go
+        run: mise run release:build
 
-  collect:
-    name: Collect
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Get the files
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: packed-*
-          path: packed
-          merge-multiple: true
-
-      - name: Write the checksums
-        working-directory: packed
-        run: |
-          files=(*)
-          [[ "${#files[@]}" == 5 ]] || { echo "there are not five files: ${files[*]}" >&2; exit 1; }
-          sha256sum -- "${files[@]}" | tee SHA256SUMS
-
-      - name: Keep all that is published
+      - name: Keep the files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
-          path: packed/*
+          path: target/release-files/*
           if-no-files-found: error
+
+  try:
+    name: Try on ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, system: ubuntu-24.04 }
+          - { name: linux-arm64, system: ubuntu-24.04-arm }
+          - { name: macos-arm64, system: macos-15 }
+          - { name: windows-x64, system: windows-2025 }
+          - { name: windows-arm64, system: windows-11-arm }
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # With the tag, which the programs have to say.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: target/release-files
+
+      - name: Run every program of the archive
+        env:
+          NAME: ${{ matrix.name }}
+        run: bash scripts/mise/release-try.sh target/release-files/*-"$NAME".tar.gz
 
   publish:
     name: Publish
-    needs: [check, gate, collect]
+    needs: [checks, try]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -140,40 +110,27 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-          path: packed
+          path: target/release-files
 
       - name: Attest where the files come from
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-checksums: packed/SHA256SUMS
+          subject-checksums: target/release-files/SHA256SUMS
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          PROGRAM: ${{ needs.check.outputs.program }}
-          VERSION: ${{ needs.check.outputs.version }}
-          NOTES: ${{ needs.check.outputs.notes }}
-        # It is a draft until every file is there. The title says what the first line of
-        # the notes does. That it cannot be changed is a setting of the repository, which
-        # this token may not read before.
+        # The title says what the first line of the notes does.
         run: |
-          sed '1,2d' "$NOTES" | gh release create "$TAG" packed/* \
-            --verify-tag --title "$PROGRAM $VERSION" --notes-file -
-          [[ "$(gh release view "$TAG" --json isImmutable --jq .isImmutable)" == true ]] || {
-            echo 'the release can be changed: turn on immutable releases in the settings of the repository' >&2
-            exit 1
-          }
+          sed '1,2d' ".changes/${TAG#v}.md" | gh release create "$TAG" target/release-files/* \
+            --verify-tag --title "unisono ${TAG#v}" --notes-file -
 
   install:
-    name: Install on ${{ matrix.system }}
-    needs: [check, publish]
-    runs-on: ${{ matrix.system }}
+    name: Install
+    needs: publish
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,23 +142,20 @@ jobs:
         with:
           tools: false
 
-      - name: Install the program as a user does
+      - name: Install the release as an application does
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MISE_ENABLE_TOOLS: ${{ needs.check.outputs.program }}
-          PROGRAM: ${{ needs.check.outputs.program }}
-          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ github.ref_name }}
+        # mise chooses the archive by its name, for the other systems too.
         run: |
-          mkdir "$RUNNER_TEMP/user"
-          cd "$RUNNER_TEMP/user"
-          cat > mise.toml <<EOF
-          [tool_alias]
-          $PROGRAM = "github:$GITHUB_REPOSITORY"
-
-          [tools.$PROGRAM]
-          version = "$VERSION"
-          version_prefix = "$PROGRAM-v"
-          EOF
+          mkdir "$RUNNER_TEMP/application"
+          cd "$RUNNER_TEMP/application"
+          printf '[settings]\nlockfile = true\n[tools]\n"github:%s" = "%s"\n' "$GITHUB_REPOSITORY" "${TAG#v}" >mise.toml
           mise trust
           mise install
-          [[ "$(mise exec -- "$PROGRAM" --version)" == "$PROGRAM $VERSION" ]]
+          [[ "$(mise exec -- protoc-gen-unisono --version)" == "protoc-gen-unisono $TAG" ]]
+          [[ -d "$(mise where "github:$GITHUB_REPOSITORY")/proto/unisono" ]]
+          for system in linux-x64 linux-arm64 macos-arm64 windows-x64 windows-arm64; do
+            mise lock --platform "$system"
+            grep -qF "/$TAG/unisono-$TAG-$system.tar.gz" mise.lock
+          done

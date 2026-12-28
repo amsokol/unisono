@@ -1,0 +1,1 @@
+library.members.v1.Rules.more is google.protobuf.Any: a contract says what it takes and gives

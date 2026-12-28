@@ -1,5 +1,0 @@
-model.json
-  The model is written in version "1.0" of Smithy, and only 2.0 and 2.1 are known.
-  What to do: run `smithy build` of a Smithy CLI that writes 2.0.
-
-refused: 1 problem

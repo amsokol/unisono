@@ -35,18 +35,6 @@ runs:
         chmod +x "mise$end"
         echo "$RUNNER_TEMP/mise" >> "$GITHUB_PATH"
 
-    # openapi-to-rust is built from its source, which takes minutes, so it is kept for the
-    # next run. A release takes nothing from there: it builds all of it anew.
-    - name: Look for openapi-to-rust of an earlier run
-      id: kept
-      if: inputs.tools == 'true' && github.ref_type != 'tag'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        key: openapi-to-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock') }}
-        path: |
-          ~/.local/share/mise/installs/cargo-openapi-to-rust
-          ~/AppData/Local/mise/installs/cargo-openapi-to-rust
-
     - name: Install the tools
       if: inputs.tools == 'true'
       shell: bash
@@ -56,12 +44,3 @@ runs:
       run: |
         mise trust
         mise install --locked
-
-    - name: Keep openapi-to-rust for the next run
-      if: inputs.tools == 'true' && github.ref_type != 'tag' && steps.kept.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        key: ${{ steps.kept.outputs.cache-primary-key }}
-        path: |
-          ~/.local/share/mise/installs/cargo-openapi-to-rust
-          ~/AppData/Local/mise/installs/cargo-openapi-to-rust

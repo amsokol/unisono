@@ -1,4 +1,0 @@
-project: repo
-kind: Added
-body: The library that lends books is a program in Rust, which answers over HTTP and over MCP from one process. A second example is made from a document that was written by hand.
-time: 2026-12-27T21:35:40.745997848+01:00

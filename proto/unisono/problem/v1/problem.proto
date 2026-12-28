@@ -1,0 +1,13 @@
+edition = "2024";
+
+// The errors that a method declares.
+package unisono.problem.v1;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.MethodOptions {
+  // The names of the errors with which the method refuses, such as `BOOK_NOT_FOUND`. An error needs
+  // one when whoever calls does something else because of it; for all others the code of Connect is
+  // enough. It comes as the reason in a `google.rpc.ErrorInfo`, a detail of the error.
+  repeated string problems = 50120;
+}

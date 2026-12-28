@@ -1,5 +1,0 @@
-openapi.json: #/paths/~1books/get/parameters/0
-  The parameter has no `schema`.
-  What to do: describe it with `schema`, `content` is not taken yet.
-
-refused: 1 problem

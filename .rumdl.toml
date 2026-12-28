@@ -1,7 +1,7 @@
 [global]
 # Line length is not checked: one paragraph per line is fine.
 disable = ["MD013"]
-# The files that changie keeps. The changelogs, built from them, are checked.
+# The files that changie keeps. CHANGELOG.md, built from them, is checked.
 exclude = [".changes", "target"]
 
 [MD024]

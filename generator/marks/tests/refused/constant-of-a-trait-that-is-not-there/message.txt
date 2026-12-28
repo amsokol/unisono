@@ -1,5 +1,0 @@
-model.json: example.library#errCode
-  The model has no such trait.
-  What to do: name with --constant a trait of the contract, by its whole ID.
-
-refused: 1 problem

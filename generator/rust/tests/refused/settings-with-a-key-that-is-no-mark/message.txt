@@ -1,5 +1,0 @@
-openapi-mcp-rust.toml: [marks]
-  `owner` is no mark.
-  What to do: name here only keys of the document that begin with `x-`.
-
-refused: 1 problem

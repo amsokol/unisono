@@ -1,9 +1,0 @@
-openapi.json: #/paths/~1books/get
-  The marks `x-hidden` and `x-only` have the same action and say different things.
-  What to do: leave one of them here.
-
-openapi.json: #/paths/~1books/get
-  The marks `x-readonly` and `x-safe` have the same action and say different things.
-  What to do: leave one of them here.
-
-refused: 2 problems

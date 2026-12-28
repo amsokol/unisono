@@ -3,59 +3,46 @@
 //! the document of RFC 9728 where to get one. A call to a neighbour takes the token along, so
 //! the neighbour sees the same caller.
 //!
-//! The mark is Smithy's own, `@httpBearerAuth`, and `@optionalAuth` lets a stranger in. The
-//! errors stand in `sign-in.v1.smithy`.
+//! The extension carries out one option, `(unisono.signin.v1.callers)`: every method says with it
+//! whom it lets in.
 
 mod keys;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod token;
 
-use std::{
-    fmt,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
-    },
-};
+use std::{fmt, sync::Arc};
 
-use async_trait::async_trait;
-use axum::{
-    Json, Router,
-    http::{
-        HeaderValue, StatusCode,
-        header::{AUTHORIZATION, WWW_AUTHENTICATE},
-    },
-    response::{IntoResponse as _, Response},
-    routing::get,
+use axum::{Json, Router, routing::get};
+use buffa::Enumeration as _;
+use connectrpc::{ConnectError, Interceptor, RequestContext, RequestHead, async_trait};
+use http::{
+    Extensions, HeaderMap, HeaderValue,
+    header::{AUTHORIZATION, InvalidHeaderValue, WWW_AUTHENTICATE},
 };
 use serde_json::{Map, Value, json};
 use tracing::info;
-use unisono::{
-    Answer, Extension, MCP, Next, NextSent, Operation, Problem, Received, Sent, Unavailable, known,
+use unisono::{Extension, Method, Open};
+
+use crate::{
+    generated::{__buffa::ext::CALLERS, Callers},
+    token::{Refusal, Tokens},
 };
 
-use crate::token::{Refusal, Tokens};
+#[allow(
+    warnings,
+    clippy::all,
+    clippy::pedantic,
+    missing_docs,
+    reason = "it is generated"
+)]
+mod generated {
+    include!("generated/unisono.signin.v1.rs");
+}
 
-/// The name of `@httpBearerAuth` in the document of a contract.
-const TOKEN: &str = "smithy.api.httpBearerAuth";
-
-/// No valid token came with the call.
-const SIGN_IN_NEEDED: Problem = Problem::new(
-    StatusCode::UNAUTHORIZED,
-    "SIGN_IN_NEEDED",
-    "The call needs a valid access token. Sign in and repeat it.",
-);
-
-/// Tokens cannot be checked now.
-const SIGN_IN_UNAVAILABLE: Problem = Problem::new(
-    StatusCode::SERVICE_UNAVAILABLE,
-    "SIGN_IN_UNAVAILABLE",
-    "Nobody can say now whether the access token is valid, so nothing was done. Try again later.",
-);
-
-/// Which tokens are good.
+/// Which tokens are good. More settings may come, so it is made with [`Settings::new`].
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Settings {
     /// Who issues the tokens, exactly as the tokens name it.
     pub issuer: String,
@@ -66,6 +53,23 @@ pub struct Settings {
     /// Where the public keys of the issuer are read. Without it the issuer is asked, as `OpenID`
     /// Connect Discovery has it.
     pub keys: Option<String>,
+}
+
+impl Settings {
+    /// What every program has to say.
+    #[must_use]
+    pub fn new(
+        issuer: impl Into<String>,
+        audience: impl Into<String>,
+        public_address: impl Into<String>,
+    ) -> Self {
+        Self {
+            issuer: issuer.into(),
+            audience: audience.into(),
+            public_address: public_address.into(),
+            keys: None,
+        }
+    }
 }
 
 /// Who calls, as a valid token says it.
@@ -81,26 +85,15 @@ pub struct Caller {
     token: HeaderValue,
 }
 
-/// The logic asks who calls, and nobody is known.
-#[derive(Clone, Copy, Debug, thiserror::Error)]
-#[error("nobody has signed in for this call")]
-pub struct NobodySignedIn;
-
 impl Caller {
-    /// Who makes the call that is answered now. Nobody when a stranger may make it and does.
-    #[must_use]
-    pub fn current() -> Option<Self> {
-        known()
-    }
-
-    /// Who made the call that is being answered, for an operation whose contract lets no
-    /// stranger in.
+    /// Who has made the call, for a method whose contract lets no stranger in.
     ///
     /// # Errors
     ///
-    /// When nobody is known: the contract lets strangers in after all, or this is no call.
-    pub fn signed_in() -> Result<Self, NobodySignedIn> {
-        Self::current().ok_or(NobodySignedIn)
+    /// When nobody is known: the contract lets strangers in after all.
+    pub fn of(call: &RequestContext) -> Result<&Self, ConnectError> {
+        let caller = call.extensions().get();
+        caller.ok_or_else(|| ConnectError::internal("The method does not know who calls."))
     }
 }
 
@@ -119,9 +112,6 @@ impl fmt::Debug for Caller {
 #[derive(Debug)]
 pub struct SignIn {
     tokens: Tokens,
-    /// Whether an operation lets no stranger in. Then a stranger does not learn either what
-    /// tools there are, and an agent signs in at the beginning.
-    is_needed: AtomicBool,
     /// The address of the document that tells an agent where to sign in, and the document.
     metadata: (String, Value),
     /// What a caller without a token is told, and one whose token is not good.
@@ -130,13 +120,14 @@ pub struct SignIn {
 
 /// The settings cannot be used.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SettingsError {
     /// The client for the issuer cannot be made.
-    #[error("the client for the issuer: {0}")]
+    #[error("The client for the issuer: {0}")]
     Client(#[from] reqwest::Error),
     /// The address of callers cannot stand in a header.
-    #[error("the public address cannot stand in a header: {0}")]
-    Address(#[from] axum::http::header::InvalidHeaderValue),
+    #[error("The public address cannot stand in a header: {0}")]
+    Address(#[from] InvalidHeaderValue),
 }
 
 impl SignIn {
@@ -149,11 +140,11 @@ impl SignIn {
     pub fn new(settings: &Settings) -> Result<Self, SettingsError> {
         let public = settings.public_address.trim_end_matches('/');
         let document = json!({
-            "resource": format!("{public}{MCP}"),
+            "resource": format!("{public}/mcp"),
             "authorization_servers": [settings.issuer],
             "bearer_methods_supported": ["header"],
         });
-        let address = format!("/.well-known/oauth-protected-resource{MCP}");
+        let address = "/.well-known/oauth-protected-resource/mcp";
         // It says how to sign in and not what exactly was wrong; that is in the log.
         let challenge = |error: &str| {
             HeaderValue::from_str(&format!(
@@ -162,73 +153,82 @@ impl SignIn {
         };
         Ok(Self {
             tokens: Tokens::new(settings)?,
-            is_needed: AtomicBool::new(false),
             challenges: (challenge("")?, challenge(r#"error="invalid_token", "#)?),
-            metadata: (address, document),
+            metadata: (address.to_owned(), document),
         })
     }
 
-    fn refuse(&self, refusal: &Refusal) -> Response {
-        // As a text and not with `%`: then a line break in it stays inside of the line.
-        info!(why = refusal.to_string(), "refused");
-        let challenge = match refusal {
-            Refusal::Unavailable => return SIGN_IN_UNAVAILABLE.into_response(),
-            Refusal::NoToken => &self.challenges.0,
-            Refusal::Invalid(_) => &self.challenges.1,
-        };
-        let mut response = SIGN_IN_NEEDED.into_response();
-        let headers = response.headers_mut();
-        headers.insert(WWW_AUTHENTICATE, challenge.clone());
-        response
-    }
-}
-
-/// Whether the contract lets a stranger call the operation.
-fn is_open(operation: &Operation) -> bool {
-    operation.sign_in.is_empty() || operation.sign_in.iter().any(Vec::is_empty)
-}
-
-#[async_trait]
-impl Extension for SignIn {
-    fn marks(&self) -> &'static [&'static str] {
-        &[TOKEN]
-    }
-
-    fn read(&self, operation: &Operation) -> Result<(), String> {
-        if !is_open(operation) {
-            self.is_needed.store(true, Relaxed);
-        }
-        let other = |ways: &Vec<String>| ways.len() > 1;
-        if operation.sign_in.iter().any(other) {
-            return Err("it asks for two ways to sign in at once".to_owned());
-        }
-        Ok(())
-    }
-
-    fn routes(&self) -> Router {
+    /// The one address that the extension needs: `/.well-known/oauth-protected-resource/mcp`, the
+    /// document of RFC 9728. The program opens it itself: `routes.merge(sign_in.metadata())`.
+    pub fn metadata(&self) -> Router {
         let (address, document) = self.metadata.clone();
         Router::new().route(&address, get(async move || Json(document.clone())))
     }
 
-    async fn received(&self, call: &mut Received, next: Next<'_>) -> Response {
-        let is_open = match &call.operation {
-            Some(operation) => is_open(operation),
-            None => !self.is_needed.load(Relaxed),
-        };
-        match self.tokens.check(&call.headers).await {
-            Ok(caller) => {
-                call.known.insert(caller);
+    fn refuse(&self, refusal: &Refusal) -> ConnectError {
+        // As a text and not with `%`: then a line break in it stays inside of the line.
+        info!(why = refusal.to_string(), "refused");
+        let challenge = match refusal {
+            Refusal::Unavailable => {
+                return ConnectError::unavailable(
+                    "Nobody can say now whether the access token is valid, so nothing was done. \
+                     Try again later.",
+                );
             }
-            Err(Refusal::NoToken) if is_open => {}
-            Err(refusal) => return self.refuse(&refusal),
-        }
-        next.run(call).await
+            Refusal::NoToken => &self.challenges.0,
+            Refusal::Invalid(_) => &self.challenges.1,
+        };
+        let text = "The call needs a valid access token. Sign in and repeat it.";
+        let mut error = ConnectError::unauthenticated(text);
+        let headers = error.response_headers_mut();
+        headers.insert(WWW_AUTHENTICATE, challenge.clone());
+        error
+    }
+}
+
+fn callers(method: &Method) -> Callers {
+    let said = method.option(&CALLERS).and_then(Callers::from_i32);
+    said.unwrap_or(Callers::CALLERS_UNSPECIFIED)
+}
+
+impl Extension for SignIn {
+    fn options(&self) -> &'static [&'static str] {
+        &["unisono.signin.v1.callers"]
     }
 
-    async fn sent(&self, call: &mut Sent, next: NextSent<'_>) -> Result<Answer, Unavailable> {
-        if let Some(caller) = call.known.get::<Caller>() {
-            call.headers.insert(AUTHORIZATION, caller.token.clone());
+    fn check(&self, method: &Method) -> Result<(), String> {
+        if callers(method) == Callers::CALLERS_UNSPECIFIED {
+            return Err("it does not say who may call it: (unisono.signin.v1.callers)".to_owned());
         }
-        next.run(call).await
+        Ok(())
+    }
+
+    fn send(&self, answered: &Extensions, headers: &mut HeaderMap) {
+        if let Some(caller) = answered.get::<Caller>() {
+            headers.insert(AUTHORIZATION, caller.token.clone());
+        }
+    }
+}
+
+#[async_trait]
+impl Interceptor for SignIn {
+    async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+        let lets_strangers_in = |method: &Arc<Method>| callers(method) == Callers::CALLERS_ANYONE;
+        let known = head.extensions();
+        let is_open = match (known.get::<Arc<Method>>(), known.get::<Open>()) {
+            (Some(method), _) => lets_strangers_in(method),
+            // When a program has nothing for strangers, they do not learn either what tools there
+            // are, and an agent signs in at the beginning.
+            (None, Some(Open(methods))) => methods.iter().any(lets_strangers_in),
+            (None, None) => false,
+        };
+        match self.tokens.check(head.headers()).await {
+            Ok(caller) => {
+                head.extensions_mut().insert(caller);
+                Ok(())
+            }
+            Err(Refusal::NoToken) if is_open => Ok(()),
+            Err(refusal) => Err(self.refuse(&refusal)),
+        }
     }
 }

@@ -1,4 +1,0 @@
-project: repo
-kind: Internal
-body: The build of a release tries smithy-openapi-marks with the constant that its contract for the tests needs.
-time: 2026-12-28T06:05:20.806307355+01:00

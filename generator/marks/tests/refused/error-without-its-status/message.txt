@@ -1,5 +1,0 @@
-model.json: example.library#Broken
-  OpenAPI does not have the error under its status 500.
-  What to do: set "onErrorStatusConflict" to "oneOf" for the plugin openapi in smithy-build.json, or give the error a body or a status of its own.
-
-refused: 1 problem

@@ -1,5 +1,0 @@
-model.json: example.library#AddBook
-  OpenAPI has x-staff-only with another value than the trait example.library#staffOnly gives it.
-  What to do: give the trait another name.
-
-refused: 1 problem

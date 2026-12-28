@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull$code
-  The trait example.library#otherCode gives the member the value "FULL", and example.library#errorCode gives it "SHELF_FULL".
-  What to do: name with --constant only one trait for the member.
-
-refused: 1 problem

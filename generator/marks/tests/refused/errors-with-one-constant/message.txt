@@ -1,5 +1,0 @@
-model.json: example.library#ShelfFull
-  It has the status 409, as example.library#BookThere has, and nobody who calls over HTTP can surely tell the two apart.
-  What to do: give one of them a status of its own, or a required member that the other does not have, or give both a required member that never has the same value: an enum, or a text whose value a trait gives, named with --constant.
-
-refused: 1 problem

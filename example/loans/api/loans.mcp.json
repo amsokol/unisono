@@ -1,0 +1,164 @@
+{
+  "tools": [
+    {
+      "name": "LendBook",
+      "description": "Lends a book to whoever calls.\n\nErrors: BOOK_NOT_THERE",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookId": {
+            "type": "string",
+            "title": "book_id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The number of the book."
+          },
+          "days": {
+            "type": "integer",
+            "title": "days",
+            "maximum": 30,
+            "minimum": 1,
+            "format": "int32",
+            "description": "For how many days: 14, when it is not said."
+          }
+        },
+        "title": "LendBookRequest",
+        "required": [
+          "bookId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "loan": {
+            "title": "loan",
+            "$ref": "#/$defs/library.loans.v1.Loan"
+          }
+        },
+        "title": "LendBookResponse",
+        "required": [
+          "loan"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "google.protobuf.Timestamp": {
+            "type": "string",
+            "examples": [
+              "2023-01-15T01:30:15.01Z",
+              "2024-12-25T12:00:00Z"
+            ],
+            "format": "date-time",
+            "description": "A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC."
+          },
+          "library.loans.v1.Loan": {
+            "type": "object",
+            "properties": {
+              "bookId": {
+                "type": "string",
+                "title": "book_id",
+                "description": "The number of the book."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "Its title."
+              },
+              "due": {
+                "title": "due",
+                "description": "When it has to be back.",
+                "$ref": "#/$defs/google.protobuf.Timestamp"
+              }
+            },
+            "title": "Loan",
+            "required": [
+              "bookId",
+              "title",
+              "due"
+            ],
+            "additionalProperties": false,
+            "description": "A book that is lent."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.loans.v1.LoansService/LendBook"
+      }
+    },
+    {
+      "name": "ListLoans",
+      "description": "The books that whoever calls has now.",
+      "inputSchema": {
+        "type": "object",
+        "title": "ListLoansRequest",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "loans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/library.loans.v1.Loan"
+            },
+            "title": "loans",
+            "description": "The loans, the oldest first."
+          }
+        },
+        "title": "ListLoansResponse",
+        "additionalProperties": false,
+        "$defs": {
+          "google.protobuf.Timestamp": {
+            "type": "string",
+            "examples": [
+              "2023-01-15T01:30:15.01Z",
+              "2024-12-25T12:00:00Z"
+            ],
+            "format": "date-time",
+            "description": "A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC."
+          },
+          "library.loans.v1.Loan": {
+            "type": "object",
+            "properties": {
+              "bookId": {
+                "type": "string",
+                "title": "book_id",
+                "description": "The number of the book."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "Its title."
+              },
+              "due": {
+                "title": "due",
+                "description": "When it has to be back.",
+                "$ref": "#/$defs/google.protobuf.Timestamp"
+              }
+            },
+            "title": "Loan",
+            "required": [
+              "bookId",
+              "title",
+              "due"
+            ],
+            "additionalProperties": false,
+            "description": "A book that is lent."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.loans.v1.LoansService/ListLoans"
+      }
+    }
+  ]
+}

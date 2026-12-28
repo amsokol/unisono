@@ -1,9 +1,0 @@
-openapi.json: #/paths/~1books/get/callbacks
-  These are requests that the service itself sends, and no code is written for them yet.
-  What to do: take them out of the document.
-
-openapi.json: #/webhooks
-  These are requests that the service itself sends, and no code is written for them yet.
-  What to do: take them out of the document.
-
-refused: 2 problems

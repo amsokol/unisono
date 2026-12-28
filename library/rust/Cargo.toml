@@ -1,34 +1,35 @@
 [package]
 name = "unisono"
-description = "Programs made of components: contracts, calls between components, transport and extensions"
-version = "0.0.0"
+description = "Programs made of components: contracts, calls between components and extensions, on Connect RPC"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+version.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
-async-trait.workspace = true
+connectrpc-mcp.workspace = true
+
 axum.workspace = true
-hyper = { workspace = true, features = ["http1", "http2", "server"] }
-hyper-util = { workspace = true, features = ["server-auto", "service", "tokio"] }
-reqwest = { workspace = true, features = ["http2", "rustls"] }
-rmcp = { workspace = true, features = ["transport-streamable-http-server"] }
+base64.workspace = true
+buffa.workspace = true
+buffa-descriptor.workspace = true
+connectrpc.workspace = true
+connectrpc-types.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
+protovalidate-buffa.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-util.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 tower.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-url.workspace = true
 uuid.workspace = true
-
-[dev-dependencies]
-reqwest = { workspace = true, features = ["json"] }
-tokio = { workspace = true, features = ["io-util", "process", "test-util"] }

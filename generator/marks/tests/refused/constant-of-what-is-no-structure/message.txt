@@ -1,9 +1,0 @@
-model.json: example.library#AddBook
-  The trait example.library#errorCode has to give a member of a structure its value, and it does not stand on a structure.
-  What to do: put it on the structure that has the member, or leave it out of --constant.
-
-model.json: example.library#ShelfFull$code
-  The trait example.library#errorCode has to give a member of a structure its value, and it does not stand on a structure.
-  What to do: put it on the structure that has the member, or leave it out of --constant.
-
-refused: 2 problems

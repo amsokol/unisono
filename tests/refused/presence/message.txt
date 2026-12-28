@@ -1,0 +1,1 @@
+contract.proto:9:3:Field "fines" does not know whether it was set, so JSON leaves its zero out: take the default of edition 2024.

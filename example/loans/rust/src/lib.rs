@@ -1,21 +1,108 @@
-//! Who has which book. The contract is `loans.v1.smithy`, the logic is in `desk`, and `api`
-//! between them is generated. So is `books`, which calls the component of the books by its
-//! contract: nothing here depends on its code.
+//! The logic of the loans. It calls the books and does not know where they are.
 
-mod api;
-mod books;
-mod desk;
+#![expect(
+    refining_impl_trait,
+    reason = "the interface allows an answer that borrows, and this logic gives one of its own"
+)]
+#![expect(
+    clippy::unused_async_trait_impl,
+    reason = "the interface lets the logic wait, and here is nothing to wait for"
+)]
 
-use unisono::Component;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::desk::Desk;
+use books_api::{CopiesServiceClient, TakeCopyRequest};
+use buffa_types::google::protobuf;
+use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
+use jiff::{SignedDuration, Timestamp};
+use loans_api::{
+    LendBookRequest, LendBookResponse, ListLoansRequest, ListLoansResponse, Loan, LoansService,
+    LoansServiceExt,
+};
+use unisono::{
+    Neighbour,
+    problem::{self, problem},
+};
+use unisono_sign_in::Caller;
 
-unisono::service!(api, "../../openapi.json");
+/// For how many days a book is lent when whoever calls does not say it. The contract tells of it.
+const USUALLY: i32 = 14;
 
-/// The component, for a program. It needs the books, wherever they are.
-#[must_use]
-pub fn component() -> Component {
-    Component::new("loans", |neighbours| {
-        service(Desk::new(neighbours.client()))
-    })
+/// The desk where books are lent.
+pub struct Desk {
+    copies: CopiesServiceClient<Neighbour>,
+    /// Each with the one who has the book.
+    loans: Mutex<Vec<(String, Loan)>>,
+}
+
+impl Desk {
+    /// A desk without loans, with the way to the books.
+    #[must_use]
+    pub fn new(books: &Neighbour) -> Arc<Self> {
+        Arc::new(Self {
+            copies: books.client(CopiesServiceClient::new),
+            loans: Mutex::default(),
+        })
+    }
+
+    /// The service for readers.
+    pub fn loans(self: &Arc<Self>) -> Router {
+        LoansServiceExt::register(Arc::clone(self), Router::new())
+    }
+
+    fn all(&self) -> MutexGuard<'_, Vec<(String, Loan)>> {
+        self.loans.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl LoansService for Desk {
+    async fn lend_book(
+        &self,
+        call: RequestContext,
+        request: ServiceRequest<'_, LendBookRequest>,
+    ) -> ServiceResult<LendBookResponse> {
+        let reader = Caller::of(&call)?;
+        let days = request.days.unwrap_or(USUALLY);
+        let wanted = TakeCopyRequest::default().with_id(request.book_id.unwrap_or_default());
+        let taken = self.copies.take_copy(wanted).await.map_err(|error| {
+            match problem::name(&error).as_deref() {
+                Some("BOOK_NOT_FOUND" | "NO_COPY_LEFT") => {
+                    let text = "The library does not have this book now.";
+                    problem("BOOK_NOT_THERE", ConnectError::failed_precondition(text))
+                }
+                _ => error,
+            }
+        })?;
+        let book = taken.into_owned().book.into_option().unwrap_or_default();
+        let due = Timestamp::now() + SignedDuration::from_hours(24 * i64::from(days));
+        let loan = Loan {
+            book_id: book.id,
+            title: book.title,
+            due: protobuf::Timestamp {
+                seconds: due.as_second(),
+                ..protobuf::Timestamp::default()
+            }
+            .into(),
+            ..Loan::default()
+        };
+        self.all().push((reader.id.clone(), loan.clone()));
+        Response::ok(LendBookResponse {
+            loan: loan.into(),
+            ..LendBookResponse::default()
+        })
+    }
+
+    async fn list_loans(
+        &self,
+        call: RequestContext,
+        _: ServiceRequest<'_, ListLoansRequest>,
+    ) -> ServiceResult<ListLoansResponse> {
+        let reader = Caller::of(&call)?;
+        let loans = self.all();
+        let mine = loans.iter().filter(|(holder, _)| *holder == reader.id);
+        Response::ok(ListLoansResponse {
+            loans: mine.map(|(_, loan)| loan.clone()).collect(),
+            ..ListLoansResponse::default()
+        })
+    }
 }
