@@ -2,7 +2,7 @@
 //! of the ready generator is known.
 
 use openapi_mcp_contract::{
-    Document, Marks, Operation, Problem, Refusal, Report, Source, below, operations,
+    Actions, Document, Marks, Operation, Problem, Refusal, Report, Source, below, operations,
 };
 use syn::Ident;
 
@@ -25,6 +25,8 @@ pub struct Plan {
     pub marks: Marks,
     /// Its operations.
     pub operations: Vec<Operation>,
+    /// Whether neighbours have routes of their own.
+    pub neighbours: bool,
 }
 
 impl Plan {
@@ -45,13 +47,31 @@ impl Plan {
                 return Err(problems.into());
             }
         };
+        Self::of(
+            (document.name, whole),
+            (settings.name, &said.marks),
+            said.neighbours,
+        )
+    }
+
+    /// The same when the document is read already, for these marks. The name that stands with
+    /// them is that of the file where they are said.
+    ///
+    /// # Errors
+    ///
+    /// As those of [`Plan::read`].
+    pub fn of(
+        (name, whole): (&str, Document),
+        (settings, actions): (&str, &Actions),
+        neighbours: bool,
+    ) -> Result<Self, Refusal> {
         let read = || {
-            let marks = Marks::read((document.name, &whole), (settings.name, &said.marks))?;
-            let operations = operations((document.name, &whole), &marks)?;
-            nameless(document.name, &operations)?;
+            let marks = Marks::read((name, &whole), (settings, actions))?;
+            let operations = operations((name, &whole), &marks)?;
+            nameless(name, &operations)?;
             Ok((marks, operations))
         };
-        let mut problems = unsaid(document.name, &whole);
+        let mut problems = unsaid(name, &whole);
         let (marks, operations) = match read() {
             Ok(read) if problems.is_empty() => read,
             read => {
@@ -61,11 +81,12 @@ impl Plan {
             }
         };
         Ok(Self {
-            name: document.name.to_owned(),
+            name: name.to_owned(),
             joined: joined(&whole),
             document: whole,
             marks,
             operations,
+            neighbours,
         })
     }
 }
@@ -108,7 +129,7 @@ fn unsaid(document: &str, whole: &Document) -> Vec<Problem> {
 const BROUGHT: [&str; 5] = ["clone", "clone_into", "into", "to_owned", "try_into"];
 
 /// Tells of operations whose method would have a name that Rust does not take.
-fn nameless(document: &str, operations: &[Operation]) -> Result<(), Refusal> {
+pub fn nameless(document: &str, operations: &[Operation]) -> Result<(), Refusal> {
     let mut report = Report::new(document);
     for operation in operations {
         let name = &operation.name;

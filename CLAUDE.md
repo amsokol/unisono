@@ -1,11 +1,11 @@
-# openapi-mcp-gen
+# unisono
 
-A generator that writes the tools of MCP from an OpenAPI document. They call the service in the same process, beside the HTTP routes that a ready generator makes, and nothing is written by hand between the contract and the code. That is the point of the project; `smithy-openapi-marks`, which mends the OpenAPI that Smithy makes, is an extra. The [three conditions](ARCHITECTURE.md#three-conditions) hold for every change. All programs are written in Rust. What it is: [README.md](README.md). How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md). What comes next: [ROADMAP.md](ROADMAP.md). How to work here: this file and [.claude/rules](.claude/rules).
+A framework for programs that are made of components: each is described by a contract, calls the others by theirs, and does not know whether they live in the same program. It takes on [four things and no more](ARCHITECTURE.md#what-stays-as-it-is). What it is: [README.md](README.md). How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md). How a call travels, for every language: [call.md](call.md). What comes next: [ROADMAP.md](ROADMAP.md). How to work here: this file and [.claude/rules](.claude/rules).
 
 ## This repository is public
 
-- **Never write here the name, the contracts or the code of a private program that uses the tool,** nor anything that points to one: in code, tests, documents, records of changes or commit messages.
-- **A need of one user becomes a general capability,** described without them. If the need and a clean general design disagree, say so and let the owner decide.
+- **Never write here the name, the contracts or the code of a private program that uses the framework,** nor anything that points to one: in code, tests, documents, records of changes or commit messages. `mise run lint:words` looks for the names that stand in `.private-words`, which git ignores: write yours there.
+- **A need of one application becomes a general capability,** described without it, or an extension of that application. If the need and a clean general design disagree, say so and let the owner decide.
 - **Examples and tests use the library that lends books,** or another domain made up for them.
 
 ## With the owner
@@ -26,6 +26,7 @@ Look up the current [specification of MCP](https://modelcontextprotocol.io/speci
 ## Commands
 
 - `mise run gate`: every check, before each commit.
-- `cargo test`, `cargo clippy --all-targets`: the quick loop.
+- `cargo test`, `cargo clippy --all-targets`: the quick loop. `cargo test --package library` calls the example from outside.
 - `mise run gen`: writes the generated files. `mise run fmt`: formats the code.
+- `mise run cost`: what the call of a neighbour costs.
 - `mise run change -- -j <changelog> -k <kind> -b "<text>"`: records a change.

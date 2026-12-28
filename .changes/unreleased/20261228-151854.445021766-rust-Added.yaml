@@ -1,0 +1,4 @@
+project: rust
+kind: Added
+body: '`neighbours = true` in the settings adds routes for the other programs of the same owner, which lead to every operation, whatever its marks say.'
+time: 2026-12-28T15:18:54.445021766+01:00

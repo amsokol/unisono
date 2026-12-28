@@ -1,5 +1,5 @@
 openapi-mcp-rust.toml:2:1
-  The settings cannot be read: unknown field `outputs`, expected one of `document`, `output`, `marks`.
-  What to do: correct them, ARCHITECTURE.md of https://github.com/amsokol/openapi-mcp-gen names every setting.
+  The settings cannot be read: unknown field `outputs`, expected one of `document`, `output`, `neighbours`, `marks`.
+  What to do: correct them, generator/ARCHITECTURE.md of https://github.com/amsokol/unisono names every setting.
 
 refused: 1 problem

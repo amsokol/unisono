@@ -1,0 +1,4 @@
+project: repo
+kind: Internal
+body: 'Editors know the names in the contracts of the framework and of its example: `smithy-build.json` in the root lists the files.'
+time: 2026-12-28T17:26:49.431574904+01:00

@@ -10,9 +10,12 @@ changeFormat: '- {{.Body}}'
 # With the fraction of the second and the project, or records of one moment overwrite
 # each other.
 fragmentFileFormat: '{{.Time.Format "20060102-150405.000000000"}}-{{.Project}}-{{.Kind}}'
-# A changelog for each program, since each has versions of its own, and one for the
-# repository itself. The CHANGELOG.md at the root leads to them and is written by hand.
+# A changelog for the framework, one for each program of the generator that is released by itself,
+# since each has versions of its own, and one for the repository itself. The CHANGELOG.md at the root leads to them and is written by hand.
 projects:
+  - label: unisono
+    key: framework
+    changelog: library/CHANGELOG.md
   - label: openapi-mcp-rust
     key: rust
     changelog: generator/rust/CHANGELOG.md

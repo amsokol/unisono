@@ -1,0 +1,110 @@
+[
+    {
+        "annotations": {
+            "readOnlyHint": true
+        },
+        "description": "The books that whoever calls has now.",
+        "inputSchema": {
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "name": "list_loans",
+        "outputSchema": {
+            "$defs": {
+                "Loan": {
+                    "description": "A book that is lent.",
+                    "properties": {
+                        "bookId": {
+                            "description": "The number of the book.",
+                            "type": "string"
+                        },
+                        "due": {
+                            "description": "When it has to be back.",
+                            "format": "date-time",
+                            "type": "string"
+                        },
+                        "title": {
+                            "description": "Its title.",
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "bookId",
+                        "due",
+                        "title"
+                    ],
+                    "type": "object"
+                }
+            },
+            "properties": {
+                "loans": {
+                    "description": "The loans, the oldest first.",
+                    "items": {
+                        "$ref": "#/$defs/Loan"
+                    },
+                    "type": "array"
+                }
+            },
+            "required": [
+                "loans"
+            ],
+            "type": "object"
+        }
+    },
+    {
+        "annotations": {
+            "idempotentHint": false,
+            "readOnlyHint": false
+        },
+        "description": "Lends a book to whoever calls.",
+        "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+                "bookId": {
+                    "description": "The number of the book.",
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "pattern": "^[a-z0-9-]+$",
+                    "type": "string"
+                },
+                "days": {
+                    "default": 14,
+                    "description": "For how many days.",
+                    "format": "int32",
+                    "maximum": 30,
+                    "minimum": 1,
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "bookId"
+            ],
+            "type": "object"
+        },
+        "name": "lend_book",
+        "outputSchema": {
+            "description": "A book that is lent.",
+            "properties": {
+                "bookId": {
+                    "description": "The number of the book.",
+                    "type": "string"
+                },
+                "due": {
+                    "description": "When it has to be back.",
+                    "format": "date-time",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Its title.",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "bookId",
+                "due",
+                "title"
+            ],
+            "type": "object"
+        }
+    }
+]

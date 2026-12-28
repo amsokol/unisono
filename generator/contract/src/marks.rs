@@ -257,6 +257,18 @@ impl Marks {
         self.called.get(operation).copied().unwrap_or_default()
     }
 
+    /// The same marks when no operation can be called from outside, whatever they say: then none
+    /// is a tool.
+    #[must_use]
+    pub fn inside(mut self, document: &Document) -> Self {
+        let all = parts(document).into_iter();
+        let operations = all.filter(|(_, kind)| *kind == Kind::Operation);
+        self.called = operations
+            .map(|(place, _)| (place, Called::Inside))
+            .collect();
+        self
+    }
+
     /// Whether a mark says that the operation at the place only reads.
     #[must_use]
     pub fn read_only(&self, operation: &str) -> Option<bool> {

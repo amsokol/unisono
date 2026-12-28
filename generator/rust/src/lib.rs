@@ -5,6 +5,7 @@ use std::path::Path;
 use openapi_mcp_contract::{Refusal, Source, read};
 
 mod calls;
+mod client;
 mod code;
 mod defaults;
 mod folder;
@@ -27,10 +28,13 @@ mod whole;
 mod words;
 mod write;
 
+pub use client::{Wanted, client};
 pub use code::Files;
 pub use folder::Folder;
 pub use plan::Plan;
+pub use service::Temporary;
 pub use settings::Settings;
+pub use write::files;
 
 /// Why the code cannot be written.
 #[derive(Clone, Debug)]

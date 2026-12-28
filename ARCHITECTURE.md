@@ -1,247 +1,133 @@
 # Architecture
 
-How `openapi-mcp-gen` works and why. What is built already, and in which order the rest comes, is in [ROADMAP.md](ROADMAP.md); a part that is not built yet is described here as it is meant to be, and marked so.
+How the framework is made, how it is used, and why it is so. What is built and what comes next is in [ROADMAP.md](ROADMAP.md). The rules of a call, which are the same for every language, are in [call.md](call.md).
 
-## Three conditions
+## What stays as it is
 
-Everything else may change, these may not.
+1. **Four things and no more:** components, the calls between them, transport, extensions. What only helps inside of the logic, such as a database, belongs to the application.
+2. **The contract is all that one component knows of another.** Never its code, not even in one program.
+3. **There is one way of a call.** Inside of a program it is the same request as over the network. A second, quicker way would sooner or later behave in another way.
+4. **A promise that nobody keeps stops the program at the start:** a mark without an extension, a neighbour that is nowhere.
+5. **The framework knows no application,** and an application changes nothing in it for an extension of its own.
 
-1. **The tools of MCP call the interface of the service directly,** in the same process, and not over the HTTP routes.
-2. **An operation without `@http` stops the build.** An operation that has an address can be marked "only in MCP" or "only inside the program". Without a mark it can be called everywhere.
-3. **Every mark of the contract reaches the code,** and so do `@readonly`, `@idempotent` and `@sensitive`. A mark that is lost or not known stops the build.
+## A component
 
-They are said in the words of Smithy. In an OpenAPI document an operation always has an address, and a mark is an extension, a key that begins with `x-`.
-
-For a contract in Smithy `smithy-openapi-marks` holds the second and the third as far as the document. From there on all three are the work of `openapi-mcp-rust`.
-
-## The chain
+The [loans](example/loans) of the example are one:
 
 ```text
-OpenAPI document
-   ├→ a ready generator: types, the interface of the service, HTTP routes
-   └→ openapi-mcp-rust: the tools of MCP, and what the ready one lacks
+loans.v1.smithy     the contract
+component.toml      what is written for it
+openapi.json        written: the contract as OpenAPI, which others call it by
+rust/src/lib.rs     joins the contract with the logic
+rust/src/desk.rs    the logic
+rust/src/api/       written: types, the interface of the logic, routes, tools
+rust/src/books/     written: the client for the neighbour
 ```
 
-**The generator of the tools knows nothing of Smithy.** It reads the document and its own settings, whatever the document was made of: the names of the marks stand in the settings, not in the code. So the [way from Smithy](#from-smithy-to-openapi), which is a part of this repository too, can be replaced or taken out, and the generator stays as it is.
-
-One command runs all of it, and its results are committed. By hand are written only the logic behind the interface, and in the host, the program that uses the code, what it does around every call.
-
-- **The ready generators** are [openapi-to-rust](https://crates.io/crates/openapi-to-rust) for Rust and [ogen](https://github.com/ogen-go/ogen) for Go. One document in OpenAPI 3.1 serves both.
-- **No fork.** What a ready generator lacks is written beside its code until its authors have it.
-- **Why not a proxy.** Generators that make tools of MCP from OpenAPI exist, but those we found send each call over HTTP to the service. That is a second program or a second way in, with rights and errors of its own.
-
-## The code in Rust
-
-`openapi-mcp-rust generate` runs openapi-to-rust, reads what it wrote, and writes one module:
+**One command writes the code:** `unisono generate` does it for every folder with a `component.toml` in and below the one it is given, and `unisono check` fails when something is out of date. What is written is committed, and a build never generates.
 
 ```text
-src/api/
-├── service/             by openapi-to-rust: the types, the interface of the logic, the routes
-├── mod.rs               Service, which joins the logic and the host; with six files beside
-│                        it the same for every document
-├── contract.rs          each operation with its marks and with who may call it
-├── calls.rs             from the arguments of a tool to the logic
-├── defaults.rs          the defaults of the document
-├── secrets.rs           what is printed of a type that holds a secret
-├── tools.json           what a client is told of the tools
-└── REQUIRED_DEPS.toml   the crates that the module needs
+contract in Smithy  →  OpenAPI document  →  code
+                    ↑                    ↑
+      smithy, smithy-openapi-marks    openapi-to-rust, openapi-mcp-rust
 ```
 
-**Its code is read, not guessed.** Each name of a type, a field or a method comes from the code of openapi-to-rust and is held against the document. If something does not fit, the program stops. So it knows one line of versions, 0.26.
-
-For this openapi-to-rust gets a copy of the document with a number as each description. By the number a comment leads back to its schema, and then the words are put in its place. So other words in a description never give a type another name. The words stand in comments, and there a block of code that names no other language gets the name `text`, or `cargo test` would run it; signs that turn the direction of a text are left out, since Rust refuses them.
-
-**Schemas that are the same are one type.** A document that was made of another contract often has one schema under many names. Those that differ only in descriptions become one type, that of the shortest name, and of several the first by the alphabet. Every other name is an alias, `pub type RenewBookResponse = Book;`, and so are the names of the types inside, such as that of a member `code`, and of the builders. The type has the words of the schema that stays; those of the others stand only in the tools. In the copy that openapi-to-rust gets, a reference stands in place of each such schema; the tools are made of the document as it is. These stay apart:
-
-- schemas with different marks: a secret stays one under each name;
-- plain values and lists of them, which are aliases already: a `Title` does not become an `Isbn`;
-- those that stand side by side in one `oneOf` or `anyOf`, or in a list or an `allOf` there, since the logic chooses between them;
-- those of a choice with a `discriminator`, or that its `mapping` names, which may go by their names.
-
-The variants of a `oneOf` are named after the schemas that stay.
-
-**It can be a private module.** The code has no warning when the program does not show it to others, with `unreachable_pub` on too, and `rustfmt` leaves it as it is, whatever its settings are.
-
-**The folder is the program's own.** It takes files out of it that it no longer writes, and stops when it finds one that it did not write, or a link.
-
-`openapi-mcp-rust check` makes the same files, writes nothing, and names those that are not up to date.
-
-### The way of a call
-
-It is the same over HTTP and over MCP:
-
-1. **A layer of the program** around both finds out who calls and puts it into the extensions of the request.
-2. **`Host::call`** gets the operation, its marks, its `security`, those extensions and `Proceed`, the rest of the way. It refuses the call with an answer of its own, or runs the rest and gets its answer. So a journal sees every call, and a transaction begins before the logic and ends by the status.
-3. **The arguments** are held against the limits of the document. An argument that a tool does not have is refused.
-4. **The defaults** are put in. A body that may be left out, and was, counts as `{}` when its members have defaults and the contract surely takes an empty one: no member is required, and the schema has no choice or condition. Any other body that was left out stays `None`. A `null` that the contract allows as the body counts as left out. An optional object inside of a body does too: the defaults in it hold only when it is there.
-5. **The logic** is called. It gets by `from_request` what `Host::call` has handed on.
-6. **The answer** of a tool is made of the answer over HTTP, so the two cannot differ: a good one is a structure, with its headers beside the body; an error is a text with the status, the headers and the body.
-
-**The rest can be run again** in the same call, such as after a conflict in a database, with the same arguments. For this what was read of the body of a request is kept, up to 2 MiB; a longer one is refused. The body is read only when the host lets the call go on and an operation needs it.
-
-**A call comes to its end** even when the caller is gone, over both ways, so it cannot stop between the logic and the end of a transaction. For this it runs in a task of its own. What a layer has said of its task, such as a span of `tracing`, the host has to hand on in the extensions.
-
-**The list of tools** has those for which `Host::shows` says yes, so it is marked as private to the caller. That is no protection: a tool that is not shown can be called, and `Host::call` decides.
-
-**`Host::refuse`** makes the answer when the logic gave none, so the answer has the form that the contract promises. It gets a `Refusal`: a status, a code, and for each wrong argument the code, the place and words. The words never repeat the value. A limit of the document has the same status and code over both ways. The place is named as the caller knows it, `/query/limit` in a request and `/limit` for a tool, and over MCP the words say more, since a model corrects its call by them. A value that is none of an enum is told all that are, over both ways and also when it may be null. One of a wrong type gets the error `type` alone, not `enum` for the same place as well. A value that passes the schema and that its type cannot hold is named with its place too, or with the nearest one around it that is known, such as the `oneOf` that it is in.
-
-**A panic** in the logic or in the host comes to `refuse` as 500, `internal_error`, without its text; one in `refuse` itself is a bare 500. So is an answer of the logic that HTTP cannot carry, such as a line break in a header: `refuse` is not asked, and the host sees the status. The first needs `panic = "unwind"`, which is what Cargo does by itself.
-
-Some requests do not come to the host, since they belong to no operation: an address or a method that does not exist, an unknown tool, and a message that MCP does not allow.
-
-A refusal differs where openapi-to-rust judges in a way of its own:
-
-| What is wrong                                                                        | Over HTTP                | Over MCP                 |
-| ------------------------------------------------------------------------------------ | ------------------------ | ------------------------ |
-| a word in the address where a number belongs                                         | 400, `malformed`         | 422, `type`              |
-| a number in the body that its type cannot hold, such as a too large one              | 500                      | 422, `format`            |
-| `5.0` for an integer in the body, which JSON Schema allows                           | 500                      | taken as `5`             |
-| a rare limit, such as `contains` or `propertyNames`                                  | 422, `invalid_value`     | 422, a code of its own   |
-
-Over stdio there is no request, so the extensions are empty.
+It needs `smithy` and `openapi-to-rust` installed. The two others are inside of it, and so are the files in Smithy of the framework: nobody copies them.
 
 ### The settings
 
-`openapi-mcp-rust.toml` has the path of the document, the folder for the code, and `[marks]`: what is done with each key of the document that begins with `x-`. One that is not named there stops the program.
+`component.toml`, with paths that begin in its folder:
 
-| Action                                             | What it does                                                                        |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `"pass"`                                           | hands the mark to the program: of an operation to the host, all others as a list    |
-| `{ web = "http", tool = "mcp", none = "inside" }`  | says for each value of the mark from where alone the operation can be called; `true` and numbers are written as keys too: `{ true = "mcp" }` |
-| `"secret"`                                         | prints `***` for the value in `Debug`                                               |
-| `"read-only"`, `"idempotent"`, `"destructive"`, `"open-world"` | becomes a [hint of the tool](#how-a-tool-is-made)                       |
-| `"host-answers"`                                   | hands the mark of an operation to the host as `"pass"` does, and says that [the host may answer itself](#how-a-tool-is-made) |
-| `"values"`                                         | adds the words about the values of an enum to its description                       |
-| `"input"`                                          | describes an input that has no body                                                 |
-| `"ignore"`                                         | leaves the mark out                                                                 |
+| Key                  | What it says                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `service`            | The service of the contract, such as `library.loans.v1#Loans`. Every `.smithy` file in the folder belongs to it. |
+| `smithy`             | More files in Smithy: the marks of extensions of your own.                                                 |
+| `rust.output`        | The folder for the modules: `api`, and one for each component that is called.                              |
+| `calls.<name>.contract` | The `openapi.json` of a component that is called. The name is the one that it has in its program.       |
+| `calls.<name>.operations` | Which of its operations. Only these are written, with the types that they need.                       |
 
-An operation without such a mark can be called everywhere. One that cannot be called over HTTP is no route at all, so nothing opens it by mistake. Two marks that say different things of one operation are refused.
+A key that is not known is refused. The crates that the code needs stand in `REQUIRED_DEPS.toml` beside it.
 
-**In the code** a mark that is passed on is a text, a number, a `bool`, or a list of one of them, such as `&'static [&'static str]`. A structure and a mixed list are a text in JSON.
+### The contract
 
-A secret keeps its type, so logic that prints the one field itself still shows it.
+`service Loans with [Component, SignedIn]` takes in the errors that every component has, and sign-in. In `unisono.calls.v1`, [calls.v1.smithy](library/calls.v1.smithy), there are:
 
-### How a tool is made
+- **`@only`:** `"neighbours"`, `"mcp"` or `"http"` says from where alone an operation is called. Neighbours always can. Without the mark it is open to all, as far as the application opens it.
+- **`Problem` and `@errorCode`:** the two members of an error, and its name.
 
-- **Its name** is that of the operation: `list_books` for `ListBooks`. Two operations that get one name are refused.
-- **Its arguments** are the parameters and the members of the body, side by side. The body becomes one argument, `body`, when a name would stand twice, when it is no plain object, or when it can be left out while a member of it is required.
-- **Its hints:** `GET` only reads, `PUT` and `DELETE` can be repeated. A mark goes before the method. The two others are written only when the settings name a mark for them, and then an operation without the mark is not destructive, but for `DELETE`, and keeps to its own world. Without such a mark in the settings nothing is said, and a client takes the worst.
-- **Its result** has a schema when every good answer has a body. A client refuses a result that does not fit it. So there is none for an operation with a mark for `"host-answers"`, unless the mark is `false`: there `Host::call` can answer with something of its own, such as 202 and where to approve the call. The result itself is made as always.
+`@readonly`, `@idempotent`, `@sensitive` and the limits of Smithy work as they are.
 
-**The code compiles only with its own `tools.json`:** it holds a number for the file, so a change in it by hand is an error of the compiler. If the tools cannot be read all the same, such as with another version of `rmcp`, a client gets an error and not an empty list.
+### The logic
 
-### What is not taken
+It is a type with the interface that was written from the contract, and it does not say HTTP or MCP. For every operation it gives an answer of the contract. What is none, such as a neighbour that gives no answer, goes up with `?`:
 
-The program stops and says what to do:
-
-- **OpenAPI 3.0, and YAML:** they are in [ROADMAP.md](ROADMAP.md).
-- **A body that is not JSON,** such as an uploaded file: MCP cannot carry it. Such an operation can be marked "only over HTTP".
-- **A body or an answer of several types,** since openapi-to-rust would take one of them and say nothing.
-- **A document without a title or a version:** a client of MCP gets both as those of the server.
-- **Webhooks and callbacks,** the requests that a service itself sends.
-- **A reference out of the document,** one into the middle of another schema, and one that leads back to itself.
-- **What the code would lose:** a pattern that Rust does not take, such as one that looks ahead; a default in a place where it cannot be put in; a parameter whose type openapi-to-rust does not understand.
-- **What the code could not tell apart:** a schema or an operation with a name that the code has already, and two addresses that differ only in the name of a parameter.
-
-### What is mended of openapi-to-rust
-
-| What openapi-to-rust 0.26 does                                              | What is done                                                                    |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| leaves the defaults out, and gives the logic an `Option`                    | the logic gets the default, though the type stays an `Option`                   |
-| writes for each `oneOf` how it is read, long code even where the program only writes it | taken out for types that stand only in answers                        |
-| writes the summary alone over a method of the logic, and empty lines when there is none | the summary and the description stand there; without both, only the address |
-| says only that a value is none of an enum                                    | the check of a request names all that are, by the function that the tools use    |
-| derives `Debug` for types with secrets                                      | `Debug` of our own takes its place                                              |
-| takes a parameter whose schema is a reference to a number for a text        | it gets a copy of the document with the schema itself in that place             |
-| gives some marks a meaning of its own, such as that of `pattern` to `x-pattern` | its copy has no marks but `x-enum-varnames` and `x-enum-descriptions`       |
-| makes a route of every operation                                            | the routes of those that are not open over HTTP are taken out                   |
-| asks for `jsonschema` 0.49, for which it writes its code                    | the list of crates has 0.67, with many bugs mended: the code works with it too  |
-| writes times with `chrono`, which [is no longer maintained][chrono]         | `jiff` takes its place, the crate that the author of `chrono` recommends        |
-
-Both write times as RFC 3339 has them, but `jiff` leaves out the zeros at the end of a fraction: `.5Z`, not `.500Z`.
-
-[chrono]: https://rustsec.org/advisories/RUSTSEC-2026-0543
-
-### The crates of a host
-
-The code needs three crates outside the list of licences: `matchit` (BSD-3-Clause), `foldhash` (Zlib) and `borrow-or-share` (MIT-0), and some crates in two versions. `deny.toml` allows each by its name for the examples, and keeps them out of the programs.
-
-## From Smithy to OpenAPI
-
-An extra for those whose contract is in Smithy.
-
-```text
-contract in Smithy
-   ↓  smithy build, with its plugin openapi
-model.json and an OpenAPI document
-   ↓  smithy-openapi-marks: writes in what the plugin has lost, or stops
-the whole OpenAPI document
+```rust
+async fn lend_book(&self, wanted: LendBookRequestContent) -> LendBookResponse {
+    answer(async {
+        let reader = Caller::signed_in()?.id;
+        let book = match self.books.take_copy(wanted.book_id).await {
+            Err(TakeCopyError::BookNotFound(_)) => return Ok(LendBookResponse::Conflict(…)),
+            taken => taken?,
+        };
+        …
+    })
+    .await
+}
 ```
 
-### What the plugin loses
+- **An error of the neighbour's contract** is a variant with its name. The logic says what it means for its own caller: it is never passed on by itself.
+- **Everything else** is `Unavailable`. The caller gets `NEIGHBOUR_UNAVAILABLE`, or `INTERNAL_ERROR` for what is no neighbour's fault, and the log says why.
+- **What an extension found out,** such as who calls, is there with `known()`. A task that the logic starts by itself does not have it, and its calls to neighbours are nobody's.
+- **A panic** ends the one call and not the program. So a program needs `panic = "unwind"`, which is what Cargo does by itself, and does not compile without.
 
-Found with version 1.75.1 of the plugin, by [a contract](generator/marks/tests/carried/contract.smithy) with marks, words and defaults in every place that has them.
+## An extension
 
-| In the contract                                                                  | What the plugin does                       | What `smithy-openapi-marks` writes                                    |
-| -------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------- |
-| A trait of the contract itself, such as `@allowedTo("staff")`                    | drops it                                   | `x-allowed-to: staff`; `true` for a trait without members             |
-| The same with `@specificationExtension`                                          | writes it, but not beside a reference      | the same name and value in the other places                           |
-| `@readonly`, `@idempotent`, `@sensitive`, `@internal`, `@retryable`, `@tags`, …  | drops them, or keeps a hint for some types | `x-readonly: true` and so on                                          |
-| The description, title or default of a member whose type is a reference          | drops it, or puts the default into `allOf` | `description`, `title`, `default` beside `$ref`                       |
-| The description of an input without a body                                       | drops it                                   | `x-input` of the operation                                            |
-| The description and the marks of a value of an enum                              | drops them                                 | `x-enum-values` of the enum                                           |
-| `@sensitive` on a structure, a list, a number or a time                          | writes `format: password`, which is for a text | takes it out where the type is not `string`                      |
-| The message of `@deprecated`, and the trait on a service or an answer             | drops it, or adds it to the description    | `x-deprecated`                                                        |
-| The title of an operation                                                        | drops it                                   | `summary`                                                             |
-| A limit of a member that takes the place of that of its shape                    | mixes the two                              | the limit of the member alone                                         |
-| `= null`, by which a member says that it has no default                           | writes `default: null`                     | nothing: it takes the default out, and that of the shape too          |
-| `@optionalAuth`                                                                  | drops it, so that everyone has to show who they are | `{}` in `security` of the operation: nothing has to be shown |
-| `Byte`, `Short`, `BigInteger`                                                    | writes any number                          | `minimum` and `maximum`, or `type: integer`                           |
-| `Blob`                                                                           | names an encoding that does not exist      | `contentEncoding: base64` and `format: byte`, which generators expect |
+What stands around every call: sign-in, a journal, a limit. It is two things:
 
-How a mark is written:
+- **A file in Smithy** with its marks and its errors.
+- **Code that answers for them,** an [`Extension`](library/rust/src/extension.rs) in each language where it is needed.
 
-- **Its name** is that of the trait, in small letters with dashes. Two traits that would get one name are refused.
-- **Its place** is the operation, the schema of the member or of the shape. A mark of a member goes before the same mark of its shape, as in Smithy.
+| Function   | What it does                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `marks`    | names the marks that it answers for: `x-journaled` for `@journaled`                                          |
+| `read`     | looks at each operation at the start, and can refuse it                                                      |
+| `received` | stands around a call that came in: before it, after it, or in its place                                      |
+| `sent`     | stands around a call to a neighbour                                                                          |
+| `routes`   | addresses of its own beside the operations, such as the document that says where to sign in                  |
 
-**The code of an error.** With `--constant 'example.library#errorCode=code'` the value of the trait becomes the only value, `const`, of the member `code` in the schema of the shape that has the trait. It can be given several times, each time with another trait. For a member of the type `String` openapi-to-rust then makes a type with this one value, which nobody can mistake; one that is an enum keeps the type of the enum, and the logic says which value. The mark itself stays in the document too.
+The first extension of a program stands outside of all others: a journal before sign-in sees also who was refused. None of them knows how the call travels.
 
-What stops the program:
+[Sign-in](extensions/sign-in) comes with the framework. The [journal](example/journal) belongs to the example, and neither the framework nor the generator knows of it. A component that takes its mark says `use library.journal.v1#journaled` in the contract and names the file in `component.toml`.
 
-- **A constant that does not fit:** a trait that the contract does not have or whose value is no text, a shape without the member, a member that can be left out, that is no text, whose enum or `@length` does not allow the value, or that has another default; and two traits that give it different values. The trait has to stand on a structure. A `@pattern` is not held against the value.
-- **A trait of Smithy that it does not know,** since what it says could be lost.
-- **A way in that the plugin does not know,** such as `@httpDigestAuth`. It writes `@httpBearerAuth`, `@httpBasicAuth` and `@httpApiKeyAuth` as `security`, and that is held against the contract.
-- **Two errors of one operation with one status that nobody could surely tell apart** over HTTP. They can be told apart when one has a required member that the other does not have at all, or when a member that both require never has the same value in both: a constant, or two enums without a common value. A member that can be left out tells nothing.
-- **A limit, a member, an error or an operation that is not in the document** as the contract has it. The plugin leaves out a limit that stands on a member whose type is a reference: put it on the shape.
-- **What OpenAPI has no room for:** an operation without `@http`, a query written into the address, a label of several segments, a header with a name that OpenAPI passes over, and a header of an error that shares its status with another.
-- **What the ready generators or MCP cannot carry:** a time in another format than `date-time`, and bytes as a whole payload. Resources are not known yet and are refused too.
-- **A number with more digits than can be kept,** about 17 of them beside a decimal point.
+### Sign-in
 
-What is not looked at: an operation that the service does not name, as it is no part of the service. And `@required` on the whole payload of an answer leaves no trace, since OpenAPI takes a body of an answer to be always there.
+It checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken.
 
-The keys of the document stand by the alphabet: no generator goes by their order.
+- **Every program checks it itself,** also a neighbour that gets it from another program. In one program it is checked for each call too, since the way is the same.
+- **A stranger** gets in where the contract says `@optionalAuth`. A token that is not good never does.
+- **An agent** learns from `/.well-known/oauth-protected-resource/mcp` where to sign in, as MCP asks for.
+- **The keys of the issuer** are kept for 5 minutes, and for up to an hour when the issuer is not there.
+- **What a caller may do** is not its affair. That is an extension of the application, or its logic.
 
-After the walk through both files a second one goes through the contract alone and looks whether a shape or a member was passed by.
+## A program
 
-### The settings of Smithy
+`App` takes extensions and components. `Settings` says the rest when it starts: the address for everybody, the one for neighbours, where which neighbour is, and which pages may call MCP from a browser. `open` says whether HTTP, MCP or both are open outside.
 
-`smithy-build.json` of [the example](examples/library/smithy-build.json) has them all.
+**It does not start** when a mark has no extension, a neighbour is nowhere, two components have one name, or two operations one address or one tool. The message says which.
 
-| Setting                               | Why                                                                   |
-| ------------------------------------- | --------------------------------------------------------------------- |
-| transform `flattenAndRemoveMixins`    | without it `model.json` has mixins, which are refused                 |
-| `"version": "3.1.0"`                  | before 3.1 nothing may stand beside a reference                       |
-| `"useIntegerType": true`              | without it a whole number becomes any number, which is refused        |
-| `"onErrorStatusConflict": "oneOf"`    | without it one of two errors with one status is lost, which is refused |
+**A call that has begun is finished,** also when its caller is gone or the program is told to stop. **No session is kept,** so any copy of the program answers any call.
 
-`smithy lock` writes `smithy-lock.json`, which holds the plugins and their checksums. Commit it.
+**The log** has the number of the call in each line and never what a call says. rmcp, hyper and others print whole calls when they are asked for details, so `log::start` keeps them quiet at every level.
 
-## What is told to the user
+## What a call of a neighbour costs
 
-- **Everything at once:** a refusal names every problem that was found, in an order that depends on nothing but them. Each says where it is, what it is and what to do.
-- **The place** in a document is its pointer, such as `#/components/schemas/Book`. In a contract it is the ID of a shape or a member, since `model.json` does not say from which line it came.
-- **The exit status** is 1 when the contract is refused, and then nothing is written, and 2 when the program could not do its work.
-- **The checks of Smithy are not made again.**
+`mise run cost` measures it, a call without input to logic that does nothing: about 2.5 microseconds inside of a program, and about 14 over HTTP on the same machine. It was a laptop in December 2026, so take the relation and not the numbers. The check of a token, a large body and a real network come on top.
+
+## One contract, several languages
+
+Common to all are the contracts, the files in Smithy, [call.md](call.md), and [the tests that look from outside](tests/outside). For each language there is a library, the code of the extensions, and what the generator writes. Components in one program are in one language; any other pair calls over HTTP.
+
+**A language is ready when its example passes the same tests:** they start the programs `library`, `books` and `loans` from the folder that `PROGRAMS` names and know nothing of what is inside. They themselves are written in Rust.
 
 ## The folders
 
@@ -249,35 +135,13 @@ After the walk through both files a second one goes through the contract alone a
 .cargo/      settings of Cargo: the quarantine of crates
 .changes/    a record of each change; the changelogs are built from them
 .claude/     rules for whoever writes the code, person or agent
-.github/     the workflows: the gate, and the releases
-examples/    contracts made up to show and to test the programs, each with its OpenAPI document and
-             a program made from it
-generator/   the programs, and the library they stand on
+.github/     the workflows: the gate, and the releases of the generator
+example/     a library that lends books: two components, an extension of its own, and the programs
+extensions/  those that come with the framework, each with its file in Smithy and its code
+generator/   the programs that write code, with their own documents and examples
+library/     what a program is made with: the file in Smithy for calls, and the code for each language
 scripts/     the tasks of mise that are longer than one command
+tests/       what is held against the example from outside, the same for every language
 ```
 
-```text
-generator/contract/   the crate openapi-mcp-contract: reading a file and refusing one
-generator/marks/      the crate smithy-openapi-marks
-generator/rust/       the crate openapi-mcp-rust; parts/ holds the files that are the same for all
-generator/go/         the crate openapi-mcp-go, made with its first code
-```
-
-Every program is written in Rust, whatever it writes. The library holds what has to be the same in all of them. It has no version of its own that anybody sees: a change in it stands in the changelog of every program.
-
-## The releases
-
-Each program is released by itself, by [one workflow](.github/workflows/release.yml) of GitHub.
-
-1. **`mise run release -- rust 0.1.0`** sets the version and makes its part of the changelog from the records of changes. That is a commit of its own on `main`.
-2. **A rehearsal:** the workflow, started by hand for a program, does all of the below but publish and install.
-3. **A tag starts the release** and names the program and the version: `openapi-mcp-rust-v0.1.0`.
-
-What the workflow does:
-
-- **It checks first:** the tag stands on `main` and agrees with the version and the changelog of the program, and the gate passes.
-- **It builds five files,** each on a machine of that system: Linux on x64 and arm64, macOS on arm64, Windows on x64 and arm64. There the tests run, and the ready program is tried. `openapi-mcp-rust` checks the code of the examples, so every system writes the same bytes.
-- **It publishes** the files with their checksums and with attestations of GitHub, which say from which commit they were built. What is published cannot be changed any more: the repository has immutable releases.
-- **It installs the program** from the release on each system with mise, as a user does.
-
-A program needs no library that has to be installed. For Linux it is built with musl and needs none at all, so it runs on every distribution. For Windows and macOS it needs only what is a part of the system.
+Code lies in a folder with the name of its language, such as `rust/`. One for another language comes with its first code.

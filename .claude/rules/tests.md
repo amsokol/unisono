@@ -5,4 +5,5 @@
 - **A contract breaks one rule,** or shows that several problems are told at once.
 - **`cargo test` needs no other tool,** no network, no Smithy CLI and no openapi-to-rust: what they write is committed, or stands in the test as a text.
 - **The domain is made up:** the library that lends books.
-- **What the generated code does** is tested in `examples/*/rust/tests/`, over HTTP and over MCP.
+- **What the framework promises** is tested from outside, in `tests/outside/`, by the address of the programs and in both forms, one program and two. These tests know nothing of Rust: another language has to pass them too. What cannot be seen from there is tested in the crate.
+- **What the generated code does** without the framework is tested in `generator/examples/*/rust/tests/`, over HTTP and over MCP.

@@ -1,6 +1,6 @@
 # Changelog
 
-Every change of one part of `openapi-mcp-gen`, newest first: of the program in whose folder this file lies, or, in `.changes/repo/`, of the examples, tools, documents and rules of the repository, which have no versions. The file is built from the records in `.changes/`, so it is never edited by hand.
+Every change of one part of `unisono`, newest first: of the framework in `library/`, of a program of the generator in its own folder, or, in `.changes/repo/`, of the examples, tools, documents and rules of the repository, which have no versions. The file is built from the records in `.changes/`, so it is never edited by hand.
 
 ## How to read it
 
@@ -19,12 +19,17 @@ Every change of one part of `openapi-mcp-gen`, newest first: of the program in w
 - **The command line and the settings file:** a command, a flag, an exit status or a key works differently or is gone.
 - **What is written:** the same contract gives a key, a name or a value in another form or place, the code of a host no longer compiles against it, or a caller gets another tool, schema, route, status or error.
 - **A contract that was accepted** is now refused.
+- **The library:** a component, an extension or a program no longer compiles against it, or two programs of different versions no longer understand each other's calls.
 
 ## Versions
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
 ## Unreleased
+
+### Added
+
+- `neighbours = true` in the settings adds routes for the other programs of the same owner, which lead to every operation, whatever its marks say.
 
 ### Internal
 

@@ -1,0 +1,7 @@
+# What `unisono generate` writes for this component. The paths are read from here.
+service = "library.books.v1#Books"
+# The marks of the extension that the example has of its own.
+smithy = ["../journal/journal.v1.smithy"]
+
+[rust]
+output = "rust/src"

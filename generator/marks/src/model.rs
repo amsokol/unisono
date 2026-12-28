@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 const WRITE_ANEW: &str = "run `smithy build` again and give the model.json that it writes.";
 const FLATTEN: &str = "name the transform \"flattenAndRemoveMixins\" in smithy-build.json, for the projection that writes the model.";
 const NEWER: &str =
-    "if a newer Smithy has it, open an issue at https://github.com/amsokol/openapi-mcp-gen/issues.";
+    "if a newer Smithy has it, open an issue at https://github.com/amsokol/unisono/issues.";
 
 /// The shapes that every model may name and none holds: the simple types of
 /// the namespace `smithy.api`.

@@ -21,7 +21,8 @@ const ONE_BUILD: &str = "give the model.json and the OpenAPI document of one `sm
 const METHODS: [&str; 8] = [
     "GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE",
 ];
-const NO_PLACE: &str = "take it out of the contract, or open an issue at https://github.com/amsokol/openapi-mcp-gen/issues.";
+const NO_PLACE: &str =
+    "take it out of the contract, or open an issue at https://github.com/amsokol/unisono/issues.";
 
 /// A shape or a member with its traits.
 #[derive(Clone)]
@@ -915,7 +916,7 @@ mod tests {
             told,
             ["model.json: example.library#Genre$CRIME
   Its traits have no place in OpenAPI.
-  What to do: take it out of the contract, or open an issue at https://github.com/amsokol/openapi-mcp-gen/issues."]
+  What to do: take it out of the contract, or open an issue at https://github.com/amsokol/unisono/issues."]
         );
     }
 }

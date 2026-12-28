@@ -1,6 +1,6 @@
 # Changelog
 
-Every change of one part of `openapi-mcp-gen`, newest first: of the program in whose folder this file lies, or, in `.changes/repo/`, of the examples, tools, documents and rules of the repository, which have no versions. The file is built from the records in `.changes/`, so it is never edited by hand.
+Every change of one part of `unisono`, newest first: of the framework in `library/`, of a program of the generator in its own folder, or, in `.changes/repo/`, of the examples, tools, documents and rules of the repository, which have no versions. The file is built from the records in `.changes/`, so it is never edited by hand.
 
 ## How to read it
 
@@ -19,6 +19,7 @@ Every change of one part of `openapi-mcp-gen`, newest first: of the program in w
 - **The command line and the settings file:** a command, a flag, an exit status or a key works differently or is gone.
 - **What is written:** the same contract gives a key, a name or a value in another form or place, the code of a host no longer compiles against it, or a caller gets another tool, schema, route, status or error.
 - **A contract that was accepted** is now refused.
+- **The library:** a component, an extension or a program no longer compiles against it, or two programs of different versions no longer understand each other's calls.
 
 ## Versions
 
@@ -30,6 +31,7 @@ Every change of one part of `openapi-mcp-gen`, newest first: of the program in w
 
 - An example: the contract of a library that lends books, with marks for who may call an operation and where, and the whole OpenAPI document of it.
 - The library that lends books is a program in Rust, which answers over HTTP and over MCP from one process. A second example is made from a document that was written by hand.
+- An example of the framework: a library with two components and a journal of its own. Tests call it from outside, as one program and as two.
 
 ### Changed
 
@@ -48,3 +50,6 @@ Every change of one part of `openapi-mcp-gen`, newest first: of the program in w
 - The example that is written by hand has cards, by which a body with defaults, an answer of the host and schemas that are the same are shown. The gate checks that settings of rustfmt change nothing in the written code.
 - A test of the command line no longer fails now and then with "Text file busy".
 - A test that sends a body that is too long no longer fails now and then on Windows.
+- The programs that write code lie in `generator/`, with their documents and examples.
+- The gate looks for words that must not stand in the repository or its history, for a database among the crates, and for a component that depends on the code of another. `mise run cost` measures the call of a neighbour.
+- Editors know the names in the contracts of the framework and of its example: `smithy-build.json` in the root lists the files.

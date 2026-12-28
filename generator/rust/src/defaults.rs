@@ -11,6 +11,7 @@ use syn::{Expr, Type};
 
 use crate::calls::{Argument, Call, Part, inner};
 use crate::code::{Code, Field, Form, is_option, name, within};
+use crate::routes::to_neighbours;
 
 mod lost;
 
@@ -21,6 +22,7 @@ pub fn defaults(
     document: &Document,
     code: &Code,
     calls: &[Call<'_>],
+    neighbours: bool,
     report: &mut Report,
 ) -> TokenStream {
     let mut writer = Writer {
@@ -53,6 +55,15 @@ pub fn defaults(
         .map(|interface| &interface.name)
         .collect();
     let routers = code.interfaces.iter().map(|interface| &interface.router);
+    let to_neighbours = neighbours.then(|| {
+        let routers = code.interfaces.iter().map(|one| to_neighbours(&one.router));
+        quote! {
+            /// The same for neighbours, with a route to every operation.
+            pub(super) fn service_to_neighbours<T: Logic>(logic: &Defaults<T>) -> Router {
+                Router::new() #(.merge(service::#routers(logic.clone())))*
+            }
+        }
+    });
     let bounds = quote!(#(service::#names +)* Clone);
     quote! {
         use std::collections::BTreeMap;
@@ -74,6 +85,8 @@ pub fn defaults(
         pub(super) fn service<T: Logic>(logic: &Defaults<T>) -> Router {
             Router::new() #(.merge(service::#routers(logic.clone())))*
         }
+
+        #to_neighbours
 
         #(#interfaces)*
 

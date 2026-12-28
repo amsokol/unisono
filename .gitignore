@@ -23,8 +23,9 @@ rustc-ice-*.txt
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-# What `smithy build` writes when it is run by hand
-/examples/*/build/
+# What Smithy writes when it is run by hand or by an editor
+/build/
+/generator/examples/*/build/
 /generator/marks/tests/carried/build/
 
 # The cache of rumdl
@@ -32,3 +33,6 @@ rustc-ice-*.txt
 
 # Settings of Claude Code for one machine
 .claude/settings.local.json
+
+# Names that must not get into this public repository: scripts/mise/words.sh
+.private-words

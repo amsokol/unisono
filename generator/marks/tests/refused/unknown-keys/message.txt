@@ -1,13 +1,13 @@
 model.json
   The key "imports" is not one that Smithy 2.0 writes here.
-  What to do: if a newer Smithy has it, open an issue at https://github.com/amsokol/openapi-mcp-gen/issues.
+  What to do: if a newer Smithy has it, open an issue at https://github.com/amsokol/unisono/issues.
 
 model.json: example.library#Library
   The key "events" is not one that Smithy 2.0 writes here.
-  What to do: if a newer Smithy has it, open an issue at https://github.com/amsokol/openapi-mcp-gen/issues.
+  What to do: if a newer Smithy has it, open an issue at https://github.com/amsokol/unisono/issues.
 
 model.json: example.library#Names$member
   The key "nullable" is not one that Smithy 2.0 writes here.
-  What to do: if a newer Smithy has it, open an issue at https://github.com/amsokol/openapi-mcp-gen/issues.
+  What to do: if a newer Smithy has it, open an issue at https://github.com/amsokol/unisono/issues.
 
 refused: 3 problems

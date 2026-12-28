@@ -1,0 +1,4 @@
+project: repo
+kind: Internal
+body: The programs that write code lie in `generator/`, with their documents and examples.
+time: 2026-12-28T15:18:54.208711993+01:00

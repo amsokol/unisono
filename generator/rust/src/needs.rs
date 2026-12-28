@@ -27,12 +27,40 @@ struct Need {
     features: BTreeSet<String>,
 }
 
+/// What the files of a client need beside what the types do.
+const OF_CLIENT: [(&str, &str, bool, &[&str]); 1] = [("unisono", "0.0.0", false, &[])];
+
 /// Joins the list of openapi-to-rust with ours.
 ///
 /// # Errors
 ///
 /// What of theirs cannot be read.
 pub fn needs(theirs: &str) -> Result<String, String> {
+    let mut needs = read(theirs)?;
+    let jiff = needs.remove("chrono").map(|_| JIFF);
+    // openapi-to-rust asks for an older one. Its code works with ours too, and a program
+    // should not need both.
+    needs.remove("jsonschema");
+    add(&mut needs, OWN.into_iter().chain(jiff));
+    Ok(written(needs))
+}
+
+/// The list for a client, of which these types are a part.
+///
+/// # Errors
+///
+/// What of theirs cannot be read.
+pub fn needs_of_client(theirs: &str, types: &str) -> Result<String, String> {
+    let mut needs = read(theirs)?;
+    let jiff = needs.remove("chrono").map(|_| JIFF);
+    add(&mut needs, jiff.into_iter());
+    needs.retain(|name, _| types.contains(&format!("{}::", name.replace('-', "_"))));
+    add(&mut needs, OF_CLIENT.into_iter());
+    Ok(written(needs))
+}
+
+/// Reads the list of openapi-to-rust.
+fn read(theirs: &str) -> Result<BTreeMap<String, Need>, String> {
     let unknown = |what: &str| format!("REQUIRED_DEPS.toml cannot be read: {what}");
     let table: toml::Table = toml::from_str(theirs).map_err(|error| unknown(error.message()))?;
     let crates = table.get("dependencies").and_then(toml::Value::as_table);
@@ -56,11 +84,15 @@ pub fn needs(theirs: &str) -> Result<String, String> {
         };
         needs.insert(name.clone(), need);
     }
-    let jiff = needs.remove("chrono").map(|_| JIFF);
-    // openapi-to-rust asks for an older one. Its code works with ours too, and a program
-    // should not need both.
-    needs.remove("jsonschema");
-    for (name, version, bare, features) in OWN.into_iter().chain(jiff) {
+    Ok(needs)
+}
+
+/// Adds crates of ours to the list.
+fn add<'a>(
+    needs: &mut BTreeMap<String, Need>,
+    more: impl Iterator<Item = (&'a str, &'a str, bool, &'a [&'a str])>,
+) {
+    for (name, version, bare, features) in more {
         let need = needs.entry(name.to_owned()).or_insert_with(|| Need {
             version: version.to_owned(),
             bare,
@@ -70,6 +102,9 @@ pub fn needs(theirs: &str) -> Result<String, String> {
         need.features
             .extend(features.iter().map(ToString::to_string));
     }
+}
+
+fn written(needs: BTreeMap<String, Need>) -> String {
     let mut text = String::from(
         "# Written by openapi-mcp-rust: what the code beside it needs. Add it to your Cargo.toml.\n\n[dependencies]\n",
     );
@@ -93,7 +128,7 @@ pub fn needs(theirs: &str) -> Result<String, String> {
             writeln!(text, "{name} = {{ version = \"{version}\"{rest} }}")
         };
     }
-    Ok(text)
+    text
 }
 
 #[cfg(test)]
@@ -127,7 +162,7 @@ mod tests {
         // What openapi-to-rust asks for stands only in what is written.
         for example in ["by-hand", "library"] {
             let list = read(&format!(
-                "examples/{example}/rust/src/api/REQUIRED_DEPS.toml"
+                "generator/examples/{example}/rust/src/api/REQUIRED_DEPS.toml"
             ));
             for (name, said) in list["dependencies"].as_table().unwrap() {
                 asked.push((name.clone(), version(said).unwrap().to_owned()));

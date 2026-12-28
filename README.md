@@ -1,163 +1,78 @@
-# openapi-mcp-gen
+# unisono
 
-Writes the tools of [MCP](https://modelcontextprotocol.io/) for a service that is described in [OpenAPI](https://www.openapis.org/).
+A framework for programs that are made of components. _Unisono_ is Italian for "in unison": many voices, each on its own, that sound as one.
 
-It is not a proxy. A tool calls your code directly, in the same process: there is no second program to run, and no HTTP request between the tool and the service.
+A component is described by a contract: what it takes, what it gives, which limits hold and who may call it. The logic stands behind the contract, and other components call it by the contract alone. Whether they live in the same program or in another one is said when the program starts, and nothing in the code changes.
 
 ```mermaid
-flowchart TD
-    document["<b>OpenAPI document</b>"]
-
-    document -->|a ready generator| routes
-    document -->|openapi-mcp-gen| tools
-
-    subgraph program ["your program, one process"]
-        routes["<b>HTTP routes</b><br/>types, an interface"]
-        tools["<b>Tools of MCP</b><br/>for AI agents"]
-        logic(["<b>Your logic</b><br/>written once"])
-        routes ==> logic
-        tools ==> logic
+flowchart LR
+    agent(["an agent"]) -->|MCP| loans
+    other(["a program"]) -->|HTTP| loans
+    subgraph one ["one program, or two"]
+        loans["<b>loans</b>"] -->|in memory, or HTTP| books["<b>books</b>"]
     end
-
-    classDef contract fill:#ddf4ff,stroke:#0969da,color:#0a3069
-    classDef generated fill:#fff8c5,stroke:#bf8700,color:#4d2d00
-    classDef own fill:#dafbe1,stroke:#1a7f37,color:#044f1e
-    class document contract
-    class routes,tools generated
-    class logic own
-    style program fill:transparent,stroke:#8c959f,stroke-dasharray:6 4
 ```
 
-Yellow is generated, green is what you write.
+**Status: early.** It works for Rust and has no release yet. Go and Java come later: [ROADMAP.md](ROADMAP.md).
 
-**Status: early.** `openapi-mcp-rust` works for Rust, Go comes later. What comes when is in [ROADMAP.md](ROADMAP.md), how it works and why in [ARCHITECTURE.md](ARCHITECTURE.md).
+## What it does
 
-## What you get
+- **Components.** The contract is written in [Smithy](https://smithy.io/), and one command writes the code around the logic from it.
+- **Calls between components.** `self.books.take_copy(id).await?` is the same line in both forms.
+- **Transport.** HTTP, MCP and the way inside of a program belong to the framework. No component knows which way a call came or goes.
+- **Extensions.** What stands around every call and belongs to no component. [Sign-in](extensions/sign-in/sign-in.v1.smithy) by OAuth 2 and OpenID Connect comes with the framework. Your own ones are made the same way, and the framework need not know of them.
 
-[openapi-to-rust](https://crates.io/crates/openapi-to-rust) makes the types, the HTTP routes and the interface of the service. `openapi-mcp-rust` runs it and writes beside its code, from the same document:
+## What it does not do
 
-- **The tools:** name, description, JSON Schemas, hints, the errors, and the call to the interface.
-- **Where an operation can be called:** over both HTTP and MCP, only over one of them, or only from inside the program.
-- **One place around every call,** the same over HTTP and MCP: there your program decides who may call what, keeps a journal, opens a transaction, or runs the call again.
-- **Refusals in the form of your contract:** what is wrong with the arguments comes to your program as data, and it makes the answer. A panic becomes such an answer too.
-- **What openapi-to-rust lacks so far:** defaults that reach the logic, who has called, secrets that never show in `Debug`, one type for schemas that are the same under several names.
+It has no database, no migrations, no jobs, no events and no rights. How a component keeps its data and what it does with a call is its own affair.
 
-Between the document and the code nothing is written by hand. By hand you write the logic, and what your program does around every call.
+It hides no network either: every call of a neighbour can end with "unavailable", and no transaction reaches over two components.
 
-## Use it
+## How it looks
 
-You need Rust and an [OpenAPI 3.1 document in JSON](ARCHITECTURE.md#what-is-not-taken).
+A contract, with a mark of an own extension:
 
-1. Install both programs. With [mise](https://mise.jdx.dev/getting-started.html) write this into `mise.toml` and run `mise install`:
+```smithy
+/// Lends a book to whoever calls.
+@journaled("BOOK_LENT")
+@http(method: "POST", uri: "/loans", code: 201)
+operation LendBook { input: LendBookInput, output: Loan, errors: [BookNotThere] }
+```
 
-   ```toml
-   [tool_alias]
-   openapi-mcp-rust = "github:amsokol/openapi-mcp-gen"
+The program:
 
-   [tools]
-   rust = "latest"
-   "cargo:openapi-to-rust" = "0.26.0"
+```rust
+App::new("library")
+    .extension(journal)
+    .extension(sign_in)
+    .component(books::component())
+    .component(loans::component())
+```
 
-   [tools.openapi-mcp-rust]
-   version_prefix = "openapi-mcp-rust-v"
-   version = "0.3.0"
-   ```
+One program with both components, or one for each:
 
-   Without mise take the file for your system from the [releases](https://github.com/amsokol/openapi-mcp-gen/releases), and run `cargo install --locked openapi-to-rust@0.26.0`. On macOS fetch the file with `curl`: one that a browser has fetched is held back, since it is not signed.
+```bash
+library serve --listen 127.0.0.1:8080 …
 
-2. Write `openapi-mcp-rust.toml` beside your `Cargo.toml`. Every key of the document that begins with `x-` has to be named, or the program stops: [what can be done with one](ARCHITECTURE.md#the-settings).
+books serve --listen-to-neighbours 127.0.0.1:9001 …
+loans serve --listen 127.0.0.1:8080 --at books=http://127.0.0.1:9001 …
+```
 
-   ```toml
-   document = "openapi.json"
-   output = "src/api"
-
-   [marks]
-   x-allowed-to = "pass"
-   x-only = { mcp = "mcp", inside = "inside" }
-   x-sensitive = "secret"
-   ```
-
-3. Run `openapi-mcp-rust generate`, add the crates that `src/api/REQUIRED_DEPS.toml` lists to your `Cargo.toml`, and commit all of it. In your CI `openapi-mcp-rust check` fails when the code is out of date.
-
-4. Write the logic and the host:
-
-   ```rust
-   impl ServerApi for Library {
-       async fn get_book(&self, isbn: String) -> GetBookResponse { … }
-   }
-
-   impl Host for Desk {
-       // Which tools a caller finds in the list.
-       async fn shows(&self, operation: &'static Operation, request: &Extensions) -> bool { … }
-       // Around every call: `proceed.run(request)` checks the arguments and calls the logic.
-       async fn call(&self, operation: &'static Operation, request: Extensions, proceed: Proceed<'_>) -> Response { … }
-       // The answer to wrong arguments and to a panic. `refusal.into_response()` is a plain one.
-       fn refuse(&self, operation: &'static Operation, refusal: Refusal) -> Response { … }
-   }
-   ```
-
-5. Serve one or both:
-
-   ```rust
-   let service = Service::new(library, desk);
-   service.routes() // an axum::Router with the addresses of the document
-   service.tools()  // a handler for a server of rmcp, over HTTP or stdio
-   ```
-
-   For MCP alone take only `tools()`: without `routes()` no address is open.
-
-The [library that lends books](examples/library/rust) is a whole program: [the logic](examples/library/rust/src/library.rs), [the host](examples/library/rust/src/desk.rs), and [both ways in at one address](examples/library/rust/src/lib.rs).
-
-**Mind the log:** at the level `trace` the crate `rmcp` prints whole requests, and with them the secrets that callers send.
-
-## If your contract is in Smithy
-
-This part is an extra. You do not need it when you write OpenAPI yourself.
-
-[Smithy](https://smithy.io/) makes an OpenAPI document of a contract with its plugin `openapi`. But the plugin drops a part of the contract and says nothing: your own marks, such as who may call an operation, `@readonly`, many descriptions, some defaults. `smithy-openapi-marks` writes them in, or stops and says what has no place. [What the plugin loses](ARCHITECTURE.md#what-the-plugin-loses) has the whole list.
-
-1. Install the program and the Smithy CLI. Add this to `mise.toml`, each line under the heading that is there already, and run `mise install`:
-
-   ```toml
-   [tool_alias]
-   smithy-openapi-marks = "github:amsokol/openapi-mcp-gen"
-
-   [tools]
-   smithy = "latest"
-
-   [tools.smithy-openapi-marks]
-   version_prefix = "smithy-openapi-marks-v"
-   version = "0.2.0"
-   ```
-
-2. In `smithy-build.json` name the plugin `openapi` with the [settings that it needs](ARCHITECTURE.md#the-settings-of-smithy).
-
-3. Run `smithy build`.
-
-4. Complete the document:
-
-   ```bash
-   smithy-openapi-marks \
-     --model build/smithy/server/model/model.json \
-     --openapi build/smithy/server/openapi/Library.openapi.json \
-     --service 'example.library#Library' \
-     --output openapi.json
-   ```
-
-   When a trait of yours says the code of an error, such as `@errorCode("BOOK_LENT")`, add `--constant 'example.library#errorCode=code'`: the member `code` gets this one value in the document. By it two errors with one status can be told apart.
-
-To see it work here, install [mise](https://mise.jdx.dev/getting-started.html), activate it in your shell, and run:
+All of it is in [example/](example): a library with two components and an extension of its own. To see it work, install [mise](https://mise.jdx.dev/getting-started.html) and run:
 
 ```bash
 mise install
-mise run gen
+cargo test --package library
 ```
 
-This makes [openapi.json](examples/library/openapi.json) of the [contract of a library](examples/library/model/library.smithy), and the code of the example from it.
+The tests start the programs in both forms and call them from outside, over HTTP and as an agent.
 
-## Work on it
+## Read on
 
-`mise run gate` runs every check, `mise tasks` lists the rest. The rules are in [CLAUDE.md](CLAUDE.md) and [.claude/rules](.claude/rules), for people as well as for agents. Changes are in the changelogs [of `openapi-mcp-rust`](generator/rust/CHANGELOG.md), [of `smithy-openapi-marks`](generator/marks/CHANGELOG.md) and [of the repository](.changes/repo/CHANGELOG.md).
+- [ARCHITECTURE.md](ARCHITECTURE.md): how to write a component and an extension, every setting, and why it is made so.
+- [call.md](call.md): how a call travels, the same for every language.
+- [generator/](generator/README.md): the programs that write the code. They can be used without the framework.
+- [CLAUDE.md](CLAUDE.md): how to work on it, for people and for agents.
 
 ## Licence
 

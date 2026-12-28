@@ -1,0 +1,38 @@
+[package]
+name = "library"
+description = "The library that lends books: the components in one program, or each in its own"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+books.workspace = true
+journal.workspace = true
+loans.workspace = true
+unisono.workspace = true
+unisono-sign-in.workspace = true
+
+clap.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+url.workspace = true
+
+[dev-dependencies]
+unisono-sign-in = { workspace = true, features = ["testing"] }
+
+jsonwebtoken.workspace = true
+reqwest.workspace = true
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
+
+# The tests that see only the address of a program are the same for every language.
+[[test]]
+name = "outside"
+path = "../../../tests/outside/main.rs"

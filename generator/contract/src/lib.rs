@@ -1,4 +1,4 @@
-//! What the programs of `openapi-mcp-gen` have in common, so that they read a file,
+//! What the programs of the generator have in common, so that they read a file,
 //! refuse one and describe a tool in the same way.
 
 mod document;
@@ -17,7 +17,7 @@ pub use files::{read, tell};
 pub use json::object;
 pub use marks::{Action, Actions, Called, Mark, Marks, mark_name};
 pub use name::snake;
-pub use operations::{Body, Operation, Parameter, Requirement, operations};
+pub use operations::{Body, Operation, Parameter, Requirement, json_schema, operations};
 pub use problem::{Problem, Refusal};
 pub use report::Report;
 pub use tools::{Header, Tool};

@@ -9,12 +9,12 @@ use serde_json::{Value, json};
 use syn::{Ident, LitInt};
 
 use crate::calls::{Call, Part, calls, placed};
-use crate::code::{Code, Files, Form};
+use crate::code::{Code, Files, Form, ROUTER};
 use crate::defaults::defaults;
 use crate::kinds::mistaken;
 use crate::limits::unchecked;
 use crate::needs::needs;
-use crate::routes::{handler, keep};
+use crate::routes::{for_neighbours, handler, keep};
 use crate::same::Joined;
 use crate::secrets::secrets;
 use crate::service::{Service, unknown};
@@ -45,6 +45,9 @@ const FIXED: [(&str, &str); 7] = [
     ("wrong.rs", include_str!("../parts/wrong.rs")),
 ];
 
+/// The one that is there only when the settings ask for the routes for neighbours.
+const NEIGHBOURS: (&str, &str) = ("neighbours.rs", include_str!("../parts/neighbours.rs"));
+
 /// Has openapi-to-rust write the service, and puts all files of the module together, by
 /// their paths in it.
 ///
@@ -52,7 +55,15 @@ const FIXED: [(&str, &str); 7] = [
 ///
 /// What of the document has no form in the code, or what of the code is not known.
 pub fn files(plan: &Plan) -> Result<Files, Failure> {
-    let made = |plan: &Plan| join(plan, Service::write(plan)?);
+    together(plan, |plan| join(plan, Service::write(plan)?))
+}
+
+/// Makes the files with one type for schemas that are the same. When something is wrong, it is
+/// told of each of them.
+pub fn together(
+    plan: &Plan,
+    made: impl Fn(&Plan) -> Result<Files, Failure>,
+) -> Result<Files, Failure> {
     match made(plan) {
         Err(Failure::Refused(refusal)) if !plan.joined.is_same() => {
             // A problem of a schema stands in each that is the same, and all are to be told.
@@ -86,14 +97,23 @@ pub fn join(plan: &Plan, service: Service) -> Result<Files, Failure> {
     if !report.problems.is_empty() {
         return Err(Refusal::from(report.problems).into());
     }
-    apart_from_each_other(&calls, &mut report);
+    apart_from_each_other(&calls, plan.neighbours, &mut report);
     let open = calls
         .iter()
         .filter(|call| call.operation.called.over_http());
     let open: Vec<_> = open
         .map(|call| handler(&call.method.signature.ident))
         .collect();
+    let whole = if plan.neighbours {
+        let routers: Vec<_> = code.interfaces.iter().map(|one| &one.router).collect();
+        for_neighbours(&files, &routers).map_err(|what| unknown(&what))?
+    } else {
+        String::new()
+    };
     keep(&mut files, &open).map_err(|what| unknown(&what))?;
+    if let Some(router) = files.get_mut(ROUTER) {
+        router.push_str(&whole);
+    }
     let tools = plan
         .operations
         .iter()
@@ -105,7 +125,7 @@ pub fn join(plan: &Plan, service: Service) -> Result<Files, Failure> {
         ("calls.rs", ways(plan, &calls, &tools)),
         (
             "defaults.rs",
-            defaults(document, &code, &calls, &mut report),
+            defaults(document, &code, &calls, plan.neighbours, &mut report),
         ),
         ("contract.rs", contract(plan, &calls)),
         (
@@ -114,6 +134,7 @@ pub fn join(plan: &Plan, service: Service) -> Result<Files, Failure> {
                 (document, &plan.marks),
                 &code,
                 &calls,
+                true,
                 &mut files,
                 &mut report,
             )
@@ -136,6 +157,12 @@ pub fn join(plan: &Plan, service: Service) -> Result<Files, Failure> {
     for (path, text) in FIXED {
         all.insert(path.to_owned(), text.to_owned());
     }
+    if plan.neighbours {
+        all.insert(NEIGHBOURS.0.to_owned(), NEIGHBOURS.1.to_owned());
+        if let Some(module) = all.get_mut("mod.rs") {
+            module.push_str("\n#[rustfmt::skip]\nmod neighbours;\n");
+        }
+    }
     for (path, tokens) in written {
         all.insert(path.to_owned(), format!("{OWN}{}", printed(path, &tokens)?));
     }
@@ -144,7 +171,7 @@ pub fn join(plan: &Plan, service: Service) -> Result<Files, Failure> {
 }
 
 /// Tells of schemas whose types have the name of something else.
-fn twice(code: &Code, report: &mut Report) {
+pub fn twice(code: &Code, report: &mut Report) {
     for name in &code.twice {
         let place = code
             .types
@@ -159,7 +186,7 @@ fn twice(code: &Code, report: &mut Report) {
 }
 
 /// Tells of types that Rust would not end to read.
-fn endless(code: &Code, report: &mut Report) {
+pub fn endless(code: &Code, report: &mut Report) {
     for (name, shape) in code.endless() {
         report.add(
             shape.place.as_deref().unwrap_or("/components/schemas"),
@@ -170,7 +197,7 @@ fn endless(code: &Code, report: &mut Report) {
 }
 
 /// Tells of values that would be one variant of an enum.
-fn one_name(code: &Code, report: &mut Report) {
+pub fn one_name(code: &Code, report: &mut Report) {
     for shape in code.types.values() {
         let Form::Texts(texts) = &shape.form else {
             continue;
@@ -189,7 +216,7 @@ fn one_name(code: &Code, report: &mut Report) {
 }
 
 /// Tells of addresses that a request could not tell apart. axum stops the program on them.
-fn apart_from_each_other(calls: &[Call<'_>], report: &mut Report) {
+fn apart_from_each_other(calls: &[Call<'_>], neighbours: bool, report: &mut Report) {
     // The address with nothing in place of the names of its parameters.
     let form = |address: &str| {
         let parts = address.split('/');
@@ -199,7 +226,7 @@ fn apart_from_each_other(calls: &[Call<'_>], report: &mut Report) {
     let mut seen: BTreeMap<String, &Call<'_>> = BTreeMap::new();
     for call in calls
         .iter()
-        .filter(|call| call.operation.called.over_http())
+        .filter(|call| neighbours || call.operation.called.over_http())
     {
         let other = seen.entry(form(&call.route.address)).or_insert(call);
         if other.route.address != call.route.address {
@@ -214,10 +241,11 @@ fn apart_from_each_other(calls: &[Call<'_>], report: &mut Report) {
 }
 
 /// The text of a module, and a comment on it.
-fn printed(path: &str, tokens: &TokenStream) -> Result<String, String> {
+pub fn printed(path: &str, tokens: &TokenStream) -> Result<String, String> {
     let words = match path {
         "calls.rs" => " The way from the arguments of each tool to the logic.",
         "defaults.rs" => " The defaults of the contract.",
+        "client.rs" => " The calls of the contract.",
         "contract.rs" => " What the contract says of each operation.",
         _ => " What is printed of the types that hold a secret.",
     };

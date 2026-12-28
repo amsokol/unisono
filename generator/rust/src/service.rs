@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{env, fs, process};
@@ -151,10 +151,16 @@ pub fn unknown(what: &str) -> String {
 }
 
 /// A folder that is gone when it is no longer needed.
-struct Temporary(PathBuf);
+#[derive(Debug)]
+pub struct Temporary(PathBuf);
 
 impl Temporary {
-    fn new(name: &str) -> io::Result<Self> {
+    /// Makes a folder that only this user can read, with nothing in it.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be made.
+    pub fn new(name: &str) -> io::Result<Self> {
         let path = env::temp_dir().join(format!("openapi-mcp-rust-{}-{name}", process::id()));
         let builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -166,6 +172,12 @@ impl Temporary {
         // Not that of somebody else: a folder that is there already is an error.
         builder.create(&path)?;
         Ok(Self(path))
+    }
+
+    /// Where it is.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.0
     }
 }
 

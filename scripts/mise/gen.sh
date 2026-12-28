@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Writes the generated files. Run it as `mise run gen`.
-#   examples/<name>/openapi.json: the whole OpenAPI document of the contract there.
+#   generator/examples/<name>/openapi.json: the whole OpenAPI document of the contract there.
 #   generator/marks/tests/carried/: what `smithy build` alone gives for the contract
 #   there, from which the tests go on.
-#   examples/<name>/rust/src/api/: the code that openapi-mcp-rust writes for the example.
+#   generator/examples/<name>/rust/src/api/: the code that openapi-mcp-rust writes for the example.
+#   example/<component>/: the document, the code and the clients of each component of the example,
+#   all by the command unisono.
 # Another folder for the first two may be given, which `mise run gen:check` does: the
 # third knows by itself whether its code is out of date.
 set -euo pipefail
@@ -21,7 +23,7 @@ build() {
   openapi=$(echo "$built/$1"/server/openapi/*.openapi.json)
 }
 
-for settings in examples/*/smithy-build.json; do
+for settings in generator/examples/*/smithy-build.json; do
   folder=$(dirname "$settings")
   build "$folder"
   mkdir -p "$into/$folder"
@@ -39,7 +41,8 @@ cp "$model" "$into/$folder/model.json"
 cp "$openapi" "$into/$folder/openapi.json"
 
 if [[ $# == 0 ]]; then
-  for settings in examples/*/rust/openapi-mcp-rust.toml; do
+  for settings in generator/examples/*/rust/openapi-mcp-rust.toml; do
     cargo run --quiet --locked --package openapi-mcp-rust -- generate --settings "$settings"
   done
+  cargo run --quiet --locked --package unisono-generator -- generate example
 fi

@@ -34,7 +34,7 @@ type Hidden = Option<Fields>;
 type Beside = (&'static str, Ident, Fields);
 
 /// Writes the module `secrets`, and changes the files of the service so that nothing
-/// else prints the types in it.
+/// else prints the types in it. `whole` says whether all files are kept, or only the types.
 ///
 /// # Errors
 ///
@@ -43,6 +43,7 @@ pub fn secrets(
     (document, marks): (&Document, &Marks),
     code: &Code,
     calls: &[Call<'_>],
+    whole: bool,
     files: &mut Files,
     report: &mut Report,
 ) -> Result<TokenStream, Unknown> {
@@ -53,7 +54,8 @@ pub fn secrets(
         underive(files, shape.file, &name, "Debug")?;
         printed.push(debug(&quote!(service::#name), &name, hidden));
     }
-    for (path, name, fields) in secrets.beside(calls, files)? {
+    let beside = secrets.beside(calls, files)?;
+    for (path, name, fields) in beside.into_iter().filter(|_| whole) {
         underive(files, path, &name, "Debug")?;
         printed.push(debug(&quote!(service::#name), &name, Some(fields)));
     }

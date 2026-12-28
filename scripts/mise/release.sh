@@ -38,12 +38,12 @@ sed -i.old "s/^version = \".*\"\$/version = \"$version\"/" "$manifest"
 rm "$manifest.old"
 cargo update --quiet --workspace --offline
 # The README says which version to install.
-sed -i.old "/version_prefix = \"$program-v\"/{n;s/\".*\"/\"$version\"/;}" README.md
-rm README.md.old
+sed -i.old "/version_prefix = \"$program-v\"/{n;s/\".*\"/\"$version\"/;}" generator/README.md
+rm generator/README.md.old
 mise run changelog
 
 echo
-grep -q "version_prefix = \"$program-v\"" README.md || echo "README.md does not say yet how to install $program: write it."
+grep -q "version_prefix = \"$program-v\"" generator/README.md || echo "generator/README.md does not say yet how to install $program: write it."
 cat <<EOF
 $program $version is ready to be committed. When the commit is on main, rehearse the release:
   gh workflow run release.yml --field program=$program

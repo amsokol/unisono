@@ -55,7 +55,7 @@ told=$("$built" --version)
 # writes is held against the right document by its tests: here it only has to do its work.
 case "$program" in
   openapi-mcp-rust)
-    for settings in examples/*/rust/openapi-mcp-rust.toml; do
+    for settings in generator/examples/*/rust/openapi-mcp-rust.toml; do
       "$built" check --settings "$settings"
     done
     ;;

@@ -1,5 +1,5 @@
 openapi-mcp-rust.toml:5:20
   The settings cannot be read: unknown variant `web`, expected one of `everywhere`, `http`, `mcp`, `inside`.
-  What to do: correct them, ARCHITECTURE.md of https://github.com/amsokol/openapi-mcp-gen names every setting.
+  What to do: correct them, generator/ARCHITECTURE.md of https://github.com/amsokol/unisono names every setting.
 
 refused: 1 problem

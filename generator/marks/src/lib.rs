@@ -44,7 +44,7 @@ pub fn complete(
     )?;
     whole.write().map_err(|error| {
         let what = format!("The document cannot be written: {error}.");
-        let remedy = "open an issue at https://github.com/amsokol/openapi-mcp-gen/issues.";
+        let remedy = "open an issue at https://github.com/amsokol/unisono/issues.";
         vec![Problem::new(openapi.name, what, remedy)].into()
     })
 }

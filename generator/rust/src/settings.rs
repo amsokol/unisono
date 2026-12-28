@@ -4,7 +4,7 @@ use openapi_mcp_contract::{Actions, Problem, Source};
 use serde::Deserialize;
 
 const TOML: &str = "correct them, https://toml.io says how the file is written.";
-const SETTINGS: &str = "correct them, ARCHITECTURE.md of https://github.com/amsokol/openapi-mcp-gen names every setting.";
+const SETTINGS: &str = "correct them, generator/ARCHITECTURE.md of https://github.com/amsokol/unisono names every setting.";
 
 /// What the user says of the code that is to be written.
 #[derive(Clone, Debug, Deserialize)]
@@ -14,6 +14,10 @@ pub struct Settings {
     pub document: String,
     /// The folder for the code, which is a module of its own.
     pub output: String,
+    /// Whether the code also has the routes for neighbours, which are programs of one's own:
+    /// they lead to every operation, also to one that is not open over HTTP.
+    #[serde(default)]
+    pub neighbours: bool,
     /// What is done with each mark of the document.
     #[serde(default)]
     pub marks: Actions,

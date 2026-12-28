@@ -4,7 +4,8 @@
 
 use std::ops::Range;
 
-use syn::{Expr, ExprLit, ExprMethodCall, Item, Lit, Path, Stmt};
+use quote::format_ident;
+use syn::{Expr, ExprLit, ExprMethodCall, Ident, Item, Lit, Path, Stmt, spanned::Spanned as _};
 
 use crate::code::{Files, ROUTER, Unknown, bare, parsed};
 
@@ -90,6 +91,42 @@ fn route(text: &str, call: &ExprMethodCall) -> Option<Route> {
 fn last(path: &Path) -> Option<String> {
     let name = &path.segments.last()?.ident;
     Some(bare(name))
+}
+
+/// The name of the function that makes the routes for neighbours, beside the one that makes
+/// those for everybody.
+pub fn to_neighbours(router: &Ident) -> Ident {
+    format_ident!("{router}_to_neighbours")
+}
+
+/// The functions that make the routes for neighbours: those of these names, as they stand in
+/// the file before any route is taken out.
+///
+/// # Errors
+///
+/// What is written otherwise than this program knows.
+pub fn for_neighbours(files: &Files, routers: &[&Ident]) -> Result<String, Unknown> {
+    let text = files.get(ROUTER).map_or("", String::as_str);
+    let mut functions = String::new();
+    for item in parsed(files, ROUTER)?.items {
+        let Item::Fn(function) = item else { continue };
+        let name = &function.sig.ident;
+        if !routers.contains(&name) {
+            continue;
+        }
+        let from = function.vis.span().byte_range().start;
+        let (before, after) = (name.span().byte_range(), function.block.span().byte_range());
+        let (Some(head), Some(rest)) = (
+            text.get(from..before.start),
+            text.get(before.end..after.end),
+        ) else {
+            return Err(format!("{ROUTER} cannot be cut at `{name}`"));
+        };
+        let name = to_neighbours(name).to_string();
+        functions.push_str("/// The same for neighbours: every operation has its route.\n");
+        functions.extend([head, name.as_str(), rest, "\n"]);
+    }
+    Ok(functions)
 }
 
 /// Takes the routes to all other functions than these out of the file.

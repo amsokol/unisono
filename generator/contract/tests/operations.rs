@@ -1,5 +1,5 @@
 //! What is read of an operation and what a client of MCP is told of it, by the rules that
-//! the documents of `examples/` do not show.
+//! the documents of `generator/examples/` do not show.
 
 use openapi_mcp_contract::{Actions, Document, Marks, Operation, Refusal, operations};
 use serde_json::{Value, json};

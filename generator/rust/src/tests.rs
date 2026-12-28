@@ -1,5 +1,7 @@
 //! What is written, or refused, for code of openapi-to-rust that a test holds as a text, so
-//! that the tests need no other tool. What it really writes stands in `examples/`.
+//! that the tests need no other tool. What it really writes stands in `generator/examples/`.
+
+mod client;
 
 use openapi_mcp_contract::Source;
 use serde_json::{Value, json};
@@ -66,12 +68,34 @@ fn document(schemas: &Value) -> Value {
 /// What is written when openapi-to-rust writes these methods and these types. A line of a
 /// type that begins with `/// at` names the place of its schema below `components/schemas`.
 fn written(document: &Value, methods: &str, types: &str) -> Result<Files, String> {
+    written_as(SETTINGS, document, methods, types)
+}
+
+/// The same with other settings.
+fn written_as(
+    settings: &str,
+    document: &Value,
+    methods: &str,
+    types: &str,
+) -> Result<Files, String> {
     let whole = document.to_string();
     let source = |name, text| Source { name, text };
-    let settings = source("openapi-mcp-rust.toml", SETTINGS);
+    let settings = source("openapi-mcp-rust.toml", settings);
     let plan = Plan::read(settings, source("openapi.json", &whole));
     let plan = plan.map_err(|refusal| refusal.to_string())?;
+    let service = service(&plan, methods, types)?;
+    join(&plan, service).map_err(said)
+}
 
+fn said(failure: Failure) -> String {
+    match failure {
+        Failure::Refused(refusal) => refusal.to_string(),
+        Failure::Broken(what) => what,
+    }
+}
+
+/// What openapi-to-rust would have written.
+fn service(plan: &Plan, methods: &str, types: &str) -> Result<Service, String> {
     let numbered = Numbered::new(&plan.joined.document);
     let lines = types
         .lines()
@@ -129,10 +153,7 @@ fn written(document: &Value, methods: &str, types: &str) -> Result<Files, String
         .map(|(path, text)| (path.to_owned(), text))
         .collect();
     let code = Code::read(&files, &numbered)?;
-    join(&plan, Service { files, code }).map_err(|failure| match failure {
-        Failure::Refused(refusal) => refusal.to_string(),
-        Failure::Broken(what) => what,
-    })
+    Ok(Service { files, code })
 }
 
 const ADD: &str = "
@@ -942,6 +963,50 @@ fn addresses_that_a_request_cannot_tell_apart_are_refused() {
     let files = written(&document, methods, "").unwrap();
     let router = files.get("service/server/router.rs").unwrap();
     assert!(!router.contains("get_book_handler"), "{router}");
+    assert!(!files.contains_key("neighbours.rs"));
+
+    // A neighbour can ask for it, so there it is, and there the addresses have to differ.
+    let settings = format!("neighbours = true\n{SETTINGS}");
+    let said = written_as(&settings, &document, methods, "").unwrap_err();
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn neighbours_have_routes_of_their_own_to_every_operation() {
+    let answers = json!({ "204": { "description": "Done." } });
+    let mut document = document(&json!({}));
+    let paths = json!({
+        "/books": { "get": { "operationId": "countBooks", "responses": answers } },
+        "/shelf": { "get": {
+            "operationId": "clearShelf", "responses": answers, "x-called": "inside",
+        } },
+    });
+    document
+        .as_object_mut()
+        .unwrap()
+        .insert("paths".to_owned(), paths);
+    let methods = "
+        /// `GET /books`
+        async fn count_books(&self) -> CountBooksResponse;
+        /// `GET /shelf`
+        async fn clear_shelf(&self) -> ClearShelfResponse;
+    ";
+    let settings = format!("neighbours = true\n{SETTINGS}");
+    let files = written_as(&settings, &document, methods, "").unwrap();
+    let router = files.get("service/server/router.rs").unwrap();
+    let (outside, neighbours) = router
+        .split_once("pub fn server_api_router_to_neighbours<T>(api: T)")
+        .unwrap();
+    assert!(outside.contains("count_books_handler::<T>"), "{outside}");
+    assert!(!outside.contains("clear_shelf_handler::<T>"), "{outside}");
+    assert!(neighbours.contains("count_books_handler::<T>"));
+    assert!(neighbours.contains("clear_shelf_handler::<T>"));
+
+    let defaults = files.get("defaults.rs").unwrap();
+    assert!(defaults.contains("service::server_api_router_to_neighbours("));
+    assert!(files.contains_key("neighbours.rs"));
+    let whole = files.get("mod.rs").unwrap();
+    assert!(whole.contains("mod neighbours;"), "{whole}");
 }
 
 #[test]

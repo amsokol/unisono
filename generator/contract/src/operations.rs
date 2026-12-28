@@ -407,8 +407,9 @@ fn passed_over(name: &str) -> bool {
     ["accept", "authorization", "content-type"].contains(&name.to_ascii_lowercase().as_str())
 }
 
-/// The place of the JSON of an answer or a body.
-pub(crate) fn json_schema(document: &Document, holder: &str) -> Option<String> {
+/// The place of the schema of an answer or a body, when that is JSON.
+#[must_use]
+pub fn json_schema(document: &Document, holder: &str) -> Option<String> {
     let media = json(document, &below(holder, "content"))?;
     Some(below(&media, "schema"))
 }

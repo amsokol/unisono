@@ -1,0 +1,4 @@
+project: framework
+kind: Added
+body: Extensions stand around every call, received or sent. Sign-in by OAuth 2 and OpenID Connect comes with the framework, and an application adds its own without a change in it.
+time: 2026-12-28T15:18:54.353966842+01:00

@@ -44,16 +44,16 @@ run = "bash scripts/mise/gen-check.sh"
 description = "Format the Rust code in place"
 run = [
   "cargo fmt --all",
-  "find generator/rust/parts -name '*.rs' ! -name mod.rs -exec rustfmt --edition 2024 {} +",
+  "find generator/rust/parts -name '*.rs' ! -name mod.rs ! -name client.rs -exec rustfmt --edition 2024 {} +",
 ]
 
 [tasks."fmt:rust"]
 description = "Fail on Rust code that rustfmt would change"
-# The parts of the written code are in no crate, so Cargo does not find them. mod.rs is left out: it
-# speaks of modules that stand only in what is written.
+# The parts of the written code are in no crate, so Cargo does not find them. mod.rs and client.rs
+# are left out: they speak of modules that stand only in what is written.
 run = [
   "cargo fmt --all --check",
-  "find generator/rust/parts -name '*.rs' ! -name mod.rs -exec rustfmt --edition 2024 --check {} +",
+  "find generator/rust/parts -name '*.rs' ! -name mod.rs ! -name client.rs -exec rustfmt --edition 2024 --check {} +",
 ]
 
 [tasks."lint:rust"]
@@ -63,6 +63,12 @@ run = "cargo clippy --workspace --all-targets --locked"
 [tasks."test:rust"]
 description = "Run the Rust tests"
 run = "cargo test --workspace --locked"
+
+[tasks.cost]
+description = "Measure what the call of a neighbour costs, in one program and between two"
+run = "cargo test --release --locked --package unisono --lib -- --ignored --nocapture cost"
+# Quicker to build than what is given out. A program of the framework goes on after a panic.
+env = { CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16", CARGO_PROFILE_RELEASE_LTO = "off", CARGO_PROFILE_RELEASE_PANIC = "unwind" }
 
 [tasks."deny:rust"]
 description = "Check the crates: vulnerabilities, licences, duplicates, sources (deny.toml)"
@@ -75,6 +81,10 @@ run = "rumdl check ."
 [tasks."lint:sh"]
 description = "Check the shell scripts"
 run = "find scripts -name '*.sh' -exec shellcheck {} +"
+
+[tasks."lint:words"]
+description = "Fail on words that must not stand in the repository, in its history or in the logic"
+run = "bash scripts/mise/words.sh"
 
 [tasks."lint:ci"]
 description = "Check the workflows of GitHub Actions"
@@ -124,6 +134,7 @@ depends = [
   "lint:md",
   "lint:rust",
   "lint:sh",
+  "lint:words",
   "secrets",
   "test:rust",
 ]
