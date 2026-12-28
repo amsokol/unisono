@@ -37,7 +37,7 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 - [ ] _Decide:_ how a service for neighbours only stays closed to others when the components live in two programs. Now everyone who is signed in can call it.
 - [ ] An address by which a system that runs programs sees that one is alive and ready.
 - [ ] A call that waits for a neighbour of a neighbour has one time for all of it. Now each waits up to 30 seconds by itself.
-- [ ] TLS to a neighbour in another program. Now only `http://` is taken.
+- [ ] TLS to a neighbour in another program, with the certificates that the system trusts. Now only `http://` is taken.
 - [ ] Sign-in takes other algorithms than RS256, when an issuer needs one.
 
 ## 4. Go

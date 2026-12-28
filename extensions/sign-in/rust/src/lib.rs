@@ -26,6 +26,7 @@ use unisono::{Extension, Method, Open};
 
 use crate::{
     generated::{__buffa::ext::CALLERS, Callers},
+    keys::whole,
     token::{Refusal, Tokens},
 };
 
@@ -122,8 +123,9 @@ pub struct SignIn {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SettingsError {
-    /// The client for the issuer cannot be made.
-    #[error("The client for the issuer: {0}")]
+    /// The client for the issuer cannot be made. It checks certificates as the system does, so
+    /// this is also what comes where the system has none, such as in a bare image of a container.
+    #[error("The client for the issuer: {}", whole(.0))]
     Client(#[from] reqwest::Error),
     /// The address of callers cannot stand in a header.
     #[error("The public address cannot stand in a header: {0}")]
@@ -230,5 +232,18 @@ impl Interceptor for SignIn {
             Err(Refusal::NoToken) if is_open => Ok(()),
             Err(refusal) => Err(self.refuse(&refusal)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_that_cannot_be_made_says_why() {
+        // Such as where the system has no certificates. This one fails on every system.
+        let error = reqwest::Client::builder().user_agent("\n").build();
+        let said = SettingsError::from(error.unwrap_err()).to_string();
+        assert!(said.contains("header value"), "{said}");
     }
 }

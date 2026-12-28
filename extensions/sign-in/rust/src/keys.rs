@@ -1,6 +1,6 @@
 //! The public keys with which the issuer signs its tokens.
 
-use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
+use std::{collections::HashMap, error::Error, fmt, iter, sync::Arc, time::Duration};
 
 use jsonwebtoken::{
     DecodingKey,
@@ -13,6 +13,14 @@ use tokio::{
     time::Instant,
 };
 use tracing::warn;
+
+/// What an error says, with all that has led to it. By itself one of reqwest only says at what it
+/// failed, and not that a certificate was not good.
+pub(crate) fn whole(error: &(dyn Error + 'static)) -> String {
+    let causes = iter::successors(Some(error), |&error| error.source());
+    let texts: Vec<_> = causes.map(ToString::to_string).collect();
+    texts.join(": ")
+}
 
 /// How long keys are used.
 #[derive(Clone, Copy, Debug)]
@@ -151,7 +159,7 @@ impl KeySet {
                 known.read_at = Some(Instant::now());
             }
             Err(error) => {
-                let why = error.to_string();
+                let why = whole(&error);
                 warn!(why, "the keys of the issuer cannot be read");
             }
         }

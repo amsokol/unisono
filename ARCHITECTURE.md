@@ -78,7 +78,7 @@ It is the logic behind one or more services: a type with the interface that conn
 | `open`          | opens the components that it names, over every protocol, and gives the routes   |
 | `serve`         | answers until the program is told to stop, and lets the calls that have begun finish |
 
-Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy.
+Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy. There is one exception: on Linux `SSL_CERT_FILE` and `SSL_CERT_DIR` say where the certificates of the system lie, as they do for other programs.
 
 ### The addresses
 
@@ -104,7 +104,7 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 
 The first extension of a program stands outside of all others. Between the two functions of Connect a call is read, and one that is too large or breaks off there comes to no extension. Three come with the framework, and the [journal](example/journal) belongs to the example:
 
-- **Sign-in** checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. What a caller may do is not its affair.
+- **Sign-in** checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair.
 - **`log::Calls`** writes a line for each call and gives it a number, `traceparent` of W3C Trace Context, which goes along to the neighbours. The log never holds what a call says: rmcp, hyper and others print whole calls when they are asked for details, so `log::start` keeps them quiet at every level.
 - **Problems** lets only those names of errors out that the method declares, and adds of which service they are. Every program has it.
 

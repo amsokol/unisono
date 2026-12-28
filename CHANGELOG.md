@@ -37,6 +37,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - An example: a library that lends books, with two components and an extension of its own. Its tests call it from outside over every protocol, as one program and as two.
 - Everything has one version. A release brings our plugins of protoc and buf and the protos with our options, in an archive for Linux and Windows on x64 and ARM and for macOS on ARM, which mise installs. The crates and MCP for Go are taken by the tag of git.
 - A contract marks with `(unisono.mcp.v1.tool)` the methods that are tools for an agent, and no other method is one. A program calls them all, over MCP too.
+- Sign-in checks the certificate of the issuer with what the system trusts, never with a list that is built in, and says why when the issuer cannot be asked.
 
 ### Internal
 
