@@ -32,7 +32,7 @@ flowchart TD
 
 Yellow is generated, green is what you write.
 
-**Status: early.** What was built when is in [ROADMAP.md](ROADMAP.md), how it works and why in [ARCHITECTURE.md](ARCHITECTURE.md). The releases so far are those of `openapi-mcp-gen`, the repository where the programs come from.
+**Status: early.** What was built when is in [ROADMAP.md](ROADMAP.md), how it works and why in [ARCHITECTURE.md](ARCHITECTURE.md). Older releases than those of this repository are in [openapi-mcp-gen](https://github.com/amsokol/openapi-mcp-gen), where the programs come from.
 
 ## What you get
 
@@ -54,7 +54,7 @@ You need Rust and an [OpenAPI 3.1 document in JSON](ARCHITECTURE.md#what-is-not-
 
    ```toml
    [tool_alias]
-   openapi-mcp-rust = "github:amsokol/openapi-mcp-gen"
+   openapi-mcp-rust = "github:amsokol/unisono"
 
    [tools]
    rust = "latest"
@@ -65,7 +65,7 @@ You need Rust and an [OpenAPI 3.1 document in JSON](ARCHITECTURE.md#what-is-not-
    version = "0.3.0"
    ```
 
-   Without mise take the file for your system from the [releases](https://github.com/amsokol/openapi-mcp-gen/releases), and run `cargo install --locked openapi-to-rust@0.26.0`. On macOS fetch the file with `curl`: one that a browser has fetched is held back, since it is not signed.
+   Without mise take the file for your system from the [releases](https://github.com/amsokol/unisono/releases), and run `cargo install --locked openapi-to-rust@0.26.0`. On macOS fetch the file with `curl`: one that a browser has fetched is held back, since it is not signed.
 
 2. Write `openapi-mcp-rust.toml` beside your `Cargo.toml`. Every key of the document that begins with `x-` has to be named, or the program stops: [what can be done with one](ARCHITECTURE.md#the-settings).
 
@@ -122,7 +122,7 @@ This part is an extra. You do not need it when you write OpenAPI yourself.
 
    ```toml
    [tool_alias]
-   smithy-openapi-marks = "github:amsokol/openapi-mcp-gen"
+   smithy-openapi-marks = "github:amsokol/unisono"
 
    [tools]
    smithy = "latest"

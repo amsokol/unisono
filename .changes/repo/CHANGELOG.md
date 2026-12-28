@@ -37,6 +37,7 @@ Every change of one part of `unisono`, newest first: of the framework in `librar
 
 - The example of the library has a `Host` with rights and a journal, errors with constant codes, and refusals in the form of its contract.
 - The `CHANGELOG.md` at the root leads to the changelog of each program. That of the repository itself lies in `.changes/repo/`.
+- The programs of the generator are released from this repository. What to change: the address in `mise.toml`, `github:amsokol/unisono`.
 
 ### Internal
 
