@@ -25,7 +25,7 @@ defaults:
 
 jobs:
   gate:
-    name: Gate
+    name: Gate on linux-x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -44,10 +44,11 @@ jobs:
           # The commits after this one need a record of their change. A pull request is
           # checked out as its merge, whose first parent is the branch it goes to.
           CHANGES_SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
-        run: mise run gate
+        # Every check tells what is wrong, and not only the one that fails first.
+        run: mise run --continue-on-error gate
 
   systems:
-    name: Tests on ${{ matrix.system }}
+    name: Tests on ${{ matrix.name }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
     strategy:
@@ -55,7 +56,11 @@ jobs:
       fail-fast: false
       matrix:
         # The gate runs on the fifth, Linux on x64.
-        system: [ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
+        include:
+          - { name: linux-arm64, system: ubuntu-24.04-arm }
+          - { name: macos-arm64, system: macos-15 }
+          - { name: windows-x64, system: windows-2025 }
+          - { name: windows-arm64, system: windows-11-arm }
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,5 +76,5 @@ jobs:
 
       - name: Look whether the generated files come out the same
         # Two of the plugins for Rust are not made for Windows on ARM: mise.toml.
-        if: ${{ !cancelled() && matrix.system != 'windows-11-arm' }}
+        if: ${{ !cancelled() && matrix.name != 'windows-arm64' }}
         run: mise run gen:check

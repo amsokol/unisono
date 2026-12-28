@@ -2,6 +2,9 @@ module github.com/amsokol/unisono
 
 go 1.27.5
 
+// Cargo works there, and its files come and go while Go looks.
+ignore ./target
+
 require (
 	buf.build/go/bufplugin v0.11.1
 	connectrpc.com/connect/v2 v2.2.0
