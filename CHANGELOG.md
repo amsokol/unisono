@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- The README says how mise brings the protos for buf in an application, with nothing copied by hand.
+
 ## 0.1.0 - 2026-12-28
 
 ### Added

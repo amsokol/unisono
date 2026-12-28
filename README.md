@@ -13,7 +13,7 @@ flowchart LR
     end
 ```
 
-**Status: early.** It works for Rust and has no release yet. For Go there is only MCP so far, and the rest comes later: [ROADMAP.md](ROADMAP.md).
+**Status: early.** It works for Rust. For Go there is only MCP so far, and the rest comes later: [ROADMAP.md](ROADMAP.md).
 
 ## What it is made of
 
@@ -69,19 +69,31 @@ The tests start the programs in every form and call them from outside, over ever
 
 Everything has one version, and the [changelog](CHANGELOG.md) says what is in it.
 
-- **The plugins and the protos with our options** come in an archive for Linux and Windows on x64 and ARM, and for macOS on ARM. [mise](https://mise.jdx.dev/) brings it:
+- **The plugins and the protos with our options** come in an archive for Linux and Windows on x64 and ARM, and for macOS on ARM. [mise](https://mise.jdx.dev/) brings it. buf reads only what lies in the project, so a task puts the protos where it finds them, before every `mise run gen`. Nothing is copied by hand:
 
   ```toml
   [tools]
+  buf = "latest"
   "github:amsokol/unisono" = "<version>"
+  "http:protovalidate" = { version = "1.3.0", url = "https://github.com/bufbuild/protovalidate/releases/download/v{{ version }}/protovalidate-{{ version }}.tar.gz" }
+
+  [tasks.protos]
+  description = "Put the protos of others into .cache/proto, where buf and editors find them"
+  shell = "bash -euc"
+  run = '''
+  rm -rf .cache/proto
+  mkdir -p .cache/proto/buf/validate
+  cp -R "$(mise where github:amsokol/unisono)"/proto/* .cache/proto/
+  cp "$(mise where http:protovalidate)"/proto/protovalidate/buf/validate/*.proto .cache/proto/buf/validate/
+  '''
+
+  [tasks.gen]
+  description = "Write the descriptions and the code of the contracts"
+  depends = ["protos"]
+  run = "buf generate"
   ```
 
-  buf reads only what lies in your project, so copy the protos there and name the folder among the modules of your `buf.yaml`:
-
-  ```bash
-  mkdir -p .cache/proto
-  cp -R "$(mise where github:amsokol/unisono)/proto/." .cache/proto/
-  ```
+  In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it.
 
 - **The crates** `unisono`, `unisono-sign-in` and `connectrpc-mcp` come by the tag:
 
