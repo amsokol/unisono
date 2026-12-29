@@ -57,6 +57,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The README says why the framework is made: for agents that write one program side by side, what holds their borders, and what has not been measured yet.
 - The roadmap has a stage for agents that work side by side, and it comes next: names of errors that the compiler knows, a stand-in for a neighbour that is not written yet, changes of a contract that break its callers, and a measurement of what the framework is good for.
 - ARCHITECTURE.md says that no component waits for another to start, and where an extension belongs that has to stand inside of another.
+- The tests compile on Windows again: one of them named, for every system, what it needs only on Unix.
 
 ## 0.2.0 - 2026-12-29
 

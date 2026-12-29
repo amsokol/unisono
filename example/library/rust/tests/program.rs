@@ -41,7 +41,7 @@ mod program {
     };
     use unisono::{
         CancellationToken, Component, Extension, InputCheck, Method, Neighbour, Open, Program,
-        StartError, log, problem::problem, told_to_stop,
+        StartError, log, problem::problem,
     };
     use unisono_sign_in::{
         Caller, Settings, SignIn,
@@ -1445,7 +1445,7 @@ mod program {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_program_hears_that_it_is_stopped_before_it_answers() {
-        let stop = told_to_stop();
+        let stop = unisono::told_to_stop();
         let told = process::Command::new("sh")
             .args(["-c", "kill -TERM $PPID"])
             .status();
