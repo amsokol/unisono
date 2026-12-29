@@ -1,3 +1,0 @@
-kind: Added
-body: 'In Rust a caller tells the errors of a neighbour apart with `TakeCopy::of(&error)`, which also looks whose error it is. In a `match` without `_` the compiler says when the method has one more.'
-time: 2026-12-29T11:25:55.042004793+01:00
