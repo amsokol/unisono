@@ -1,14 +1,9 @@
 openapi: "3.1.0"
 info:
   title: "library.books"
-  description: "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: its reason is the name."
+  description: "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: its reason is the name. The names are in the schema `<service>.<method>Error`."
   version: "v1"
 components:
-  securitySchemes:
-    "bearer":
-      type: "http"
-      scheme: "bearer"
-      bearerFormat: "JWT"
   schemas:
     connect-protocol-version:
       type: number
@@ -112,6 +107,17 @@ components:
         - genre
       additionalProperties: false
       description: A book of the library.
+    "library.books.v1.BooksService.GetBookError":
+      type: "string"
+      enum:
+        - "BOOK_NOT_FOUND"
+      description: "The errors that GetBook names. A newer service may know more of them."
+    "library.books.v1.CopiesService.TakeCopyError":
+      type: "string"
+      enum:
+        - "BOOK_NOT_FOUND"
+        - "NO_COPY_LEFT"
+      description: "The errors that TakeCopy names. A newer service may know more of them."
     library.books.v1.FindBooksRequest:
       type: object
       properties:
@@ -197,16 +203,21 @@ components:
       required:
         - book
       additionalProperties: false
+  securitySchemes:
+    "bearer":
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
 paths:
   /library.books.v1.BooksService/FindBooks:
     post:
       tags:
-        - library.books.v1.BooksService
+        - BooksService
       summary: FindBooks
       description: |-
         Finds books by a part of their title, by their genre, or by both. Without them it gives all
         books. Nobody has to sign in for it.
-      operationId: library.books.v1.BooksService.FindBooks
+      operationId: BooksService_FindBooks
       parameters:
         - name: Connect-Protocol-Version
           in: header
@@ -242,13 +253,13 @@ paths:
   /library.books.v1.BooksService/GetBook:
     post:
       tags:
-        - library.books.v1.BooksService
+        - BooksService
       summary: GetBook
       description: |-
         Gives one book by its number.
 
         Errors: BOOK_NOT_FOUND
-      operationId: library.books.v1.BooksService.GetBook
+      operationId: BooksService_GetBook
       parameters:
         - name: Connect-Protocol-Version
           in: header
@@ -286,13 +297,13 @@ paths:
   /library.books.v1.CopiesService/TakeCopy:
     post:
       tags:
-        - library.books.v1.CopiesService
+        - CopiesService
       summary: TakeCopy
       description: |-
         Takes a copy of the book off the shelf.
 
         Errors: BOOK_NOT_FOUND, NO_COPY_LEFT
-      operationId: library.books.v1.CopiesService.TakeCopy
+      operationId: CopiesService_TakeCopy
       parameters:
         - name: Connect-Protocol-Version
           in: header
@@ -329,9 +340,9 @@ paths:
         - bearer: []
 security: []
 tags:
-  - name: library.books.v1.BooksService
+  - name: BooksService
     description: The books of the library, and how many copies of each stand on the shelf.
-  - name: library.books.v1.CopiesService
+  - name: CopiesService
     description: |-
       The copies on the shelf, for those who lend them. It is a service of its own, so that a program
        can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,

@@ -172,6 +172,86 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
 What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and all that `buf lint` looks at in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
 
+## How to call it from another language
+
+Nothing of unisono is needed for it. Every method is a `POST` with JSON, whoever calls signs in with `Authorization: Bearer <token>`, and `<name>.openapi.yaml` says the rest, so a generator that reads OpenAPI 3.1 writes the client. At the same address answers gRPC, for which the client is made from the `.proto`.
+
+**In Java with Spring Boot 4** the [OpenAPI Generator](https://openapi-generator.tech/docs/generators/java) does it, tried with 7.29.0 on the books of the example. It makes a client over `RestClient`, which needs `spring-boot-starter-restclient`, and for the names of the errors `com.google.api.grpc:proto-google-common-protos`:
+
+```xml
+<plugin>
+  <groupId>org.openapitools</groupId>
+  <artifactId>openapi-generator-maven-plugin</artifactId>
+  <version>7.29.0</version>
+  <executions>
+    <execution>
+      <goals><goal>generate</goal></goals>
+      <configuration>
+        <inputSpec>${project.basedir}/books.openapi.yaml</inputSpec>
+        <generatorName>java</generatorName>
+        <library>restclient</library>
+        <invokerPackage>example.books</invokerPackage>
+        <apiPackage>example.books.api</apiPackage>
+        <modelPackage>example.books.model</modelPackage>
+        <generateApiTests>false</generateApiTests>
+        <generateModelTests>false</generateModelTests>
+        <!-- takeCopy, and not copiesServiceTakeCopy. -->
+        <removeOperationIdPrefix>true</removeOperationIdPrefix>
+        <configOptions>
+          <useSpringBoot4>true</useSpringBoot4>
+          <useJackson3>true</useJackson3>
+          <openApiNullable>false</openApiNullable>
+          <!-- Without it the client breaks at the first value that is newer than itself. -->
+          <enumUnknownDefaultCase>true</enumUnknownDefaultCase>
+        </configOptions>
+      </configuration>
+    </execution>
+  </executions>
+</plugin>
+```
+
+The errors that the contract names for a method are an enum, and the answer has the name of the one that happened. Connect puts it into a detail, as a message of protobuf:
+
+```java
+var client = new ApiClient().setBasePath("http://books.internal:8080");
+client.setBearerToken(() -> token);
+var copies = new CopiesServiceApi(client);
+try {
+  copies.takeCopy(new LibraryBooksV1TakeCopyRequest().id("dracula"), null, null);
+} catch (RestClientResponseException e) {
+  switch (LibraryBooksV1CopiesServiceTakeCopyError.fromValue(name(e))) {
+    case BOOK_NOT_FOUND -> …
+    case NO_COPY_LEFT -> …
+    // It has no name, or one that this client does not know: only its status tells what it is.
+    case UNKNOWN_DEFAULT_OPEN_API -> throw e;
+  }
+}
+
+static String name(RestClientResponseException e) {
+  try {
+    for (var detail : new JsonMapper().readTree(e.getResponseBodyAsString()).path("details")) {
+      if (detail.path("type").asString().equals("google.rpc.ErrorInfo")) {
+        var info = Base64.getDecoder().decode(detail.path("value").asString());
+        return ErrorInfo.parseFrom(info).getReason();
+      }
+    }
+  } catch (JacksonException | InvalidProtocolBufferException other) {
+    // The answer of something in between, such as a gateway, is no error of Connect.
+  }
+  return "";
+}
+```
+
+What to know of it:
+
+- **A new description is taken when the caller needs what is new,** and not at every build, or the same code would build today and not tomorrow. The caller keeps the file, or names the release that it comes from. It may wait as long as it likes: methods and fields are only added, and what would break a caller goes into [a new version of the package](ARCHITECTURE.md#when-it-changes), `v2` beside `v1`.
+- **The last two arguments** are the version of the protocol, which may be left out, and how long the caller waits, in milliseconds.
+- **`debug`,** which stands beside `value` in a detail, has the same as JSON, but it is there for people: Connect forbids a client to depend on it.
+- **`ConnectError`,** the class for the whole error, needs one more setting: Connect writes the `value` of a detail in Base64 without padding, and Jackson refuses that. A mapper with `defaultBase64Variant(Base64Variants.MIME_NO_LINEFEEDS.withReadPadding(PaddingReadBehaviour.PADDING_ALLOWED))` reads it, and `ApiClient` takes one.
+- **A `oneof` of proto** becomes a field for each choice, of which one is set. Java does not check that it is only one; the component does.
+- **Nothing refers to the enums of the errors** in the description. A generator that leaves such schemas out has to be told to keep them; this one does by itself.
+- **To try it,** start `books` of the example. The program `library` keeps `CopiesService` to itself.
+
 ## Read on
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how to write a contract, a component and an extension, and why it is made so.

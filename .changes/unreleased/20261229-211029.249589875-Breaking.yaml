@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'The description for OpenAPI calls services and methods by their short names, the tag `CopiesService` and the operation `CopiesService_TakeCopy` in place of `library.books.v1.CopiesService.TakeCopy`, so that a generated client has `CopiesServiceApi`. Addresses and schemas stay. What to do: write the client again, and take the new names.'
+time: 2026-12-29T21:10:29.249589875+01:00

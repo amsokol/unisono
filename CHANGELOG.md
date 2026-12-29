@@ -27,9 +27,18 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Breaking
+
+- The description for OpenAPI calls services and methods by their short names, the tag `CopiesService` and the operation `CopiesService_TakeCopy` in place of `library.books.v1.CopiesService.TakeCopy`, so that a generated client has `CopiesServiceApi`. Addresses and schemas stay. What to do: write the client again, and take the new names.
+
+### Added
+
+- The description for OpenAPI has the errors of each method as an enumeration, `<service>.<method>Error`, so that a generator can make constants of them.
+
 ### Internal
 
 - The scripts behind the tasks are in Python, not in the shell, so that they do the same on Linux, macOS and Windows. mise brings Python, and `ruff` and `ty` check them.
+- The README says how a component is called from a language that unisono knows nothing of, with a recipe for Java and Spring Boot 4.
 
 ## 0.4.1 - 2026-12-29
 

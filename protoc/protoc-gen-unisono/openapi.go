@@ -27,8 +27,18 @@ func openAPI(c *contract.Contract) ([]byte, error) {
 		return nil, err
 	}
 	var services []string
+	type object = map[string]any
+	names := object{}
 	operations := map[protoreflect.FullName]*openapiv3.Operation{}
 	for _, method := range methods {
+		if problems := contract.Problems(method); len(problems) > 0 {
+			// Nothing refers to it: an error can also be one that this description does not know yet.
+			names[string(method.FullName())+"Error"] = object{
+				"type":        "string",
+				"enum":        problems,
+				"description": "The errors that " + string(method.Name()) + " names. A newer service may know more of them.",
+			}
+		}
 		services = append(services, string(method.Parent().FullName()))
 		operations[method.FullName()] = operation(method)
 	}
@@ -36,7 +46,6 @@ func openAPI(c *contract.Contract) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	type object = map[string]any
 	base, err := json.Marshal(object{
 		"openapi": "3.1.0",
 		"info": object{
@@ -44,11 +53,15 @@ func openAPI(c *contract.Contract) ([]byte, error) {
 			// A package ends in it, which buf lint looks after.
 			"version": string(in.Name()),
 			"description": "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: " +
-				"its reason is the name.",
+				"its reason is the name. " +
+				"The names are in the schema `<service>.<method>Error`.",
 		},
-		"components": object{"securitySchemes": object{
-			bearer: object{"type": "http", "scheme": "bearer", "bearerFormat": "JWT"},
-		}},
+		"components": object{
+			"schemas": names,
+			"securitySchemes": object{
+				bearer: object{"type": "http", "scheme": "bearer", "bearerFormat": "JWT"},
+			},
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -59,6 +72,10 @@ func openAPI(c *contract.Contract) ([]byte, error) {
 		converter.WithContentTypes("json"),
 		converter.WithServicePatterns(services),
 		converter.WithTrimUnusedTypes(true),
+		// The document is one package, and whoever makes code of it names types and methods after these:
+		// CopiesService and takeCopy.
+		converter.WithShortServiceTags(true),
+		converter.WithShortOperationIds(true),
 	)
 }
 
