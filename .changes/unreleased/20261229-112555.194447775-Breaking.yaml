@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'The plugins refuse a name of an error that is not written like `BOOK_NOT_FOUND`, in 3 to 63 characters, and one that a method declares twice. What to do: give the error another name, or declare it once.'
+time: 2026-12-29T11:25:55.194447775+01:00

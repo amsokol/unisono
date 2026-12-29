@@ -15,6 +15,7 @@ mod panic;
 mod places;
 pub mod problem;
 mod program;
+mod rpc;
 mod serve;
 mod work;
 
@@ -23,5 +24,6 @@ pub use extension::Extension;
 pub use limits::{InputCheck, Limits};
 pub use neighbour::Neighbour;
 pub use program::{Component, Program, StartError};
+pub use rpc::Rpc;
 pub use serve::told_to_stop;
 pub use tokio_util::sync::CancellationToken;

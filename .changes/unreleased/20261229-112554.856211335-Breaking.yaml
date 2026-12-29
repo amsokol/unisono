@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'In Rust the names of errors are code that is made from the contract. Each service has a module and each method a type in it, with its errors: `copies_service::TakeCopy::NO_COPY_LEFT.with(error)` in place of `problem("NO_COPY_LEFT", error)`, which is gone. So a wrong name does not compile. What to do: generate the code again and take the names from the crate of the contract; an extension writes a type for errors of its own, with the trait `unisono::problem::Problem`.'
+time: 2026-12-29T11:25:54.856211335+01:00

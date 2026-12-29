@@ -25,6 +25,17 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Breaking
+
+- In Rust the names of errors are code that is made from the contract. Each service has a module and each method a type in it, with its errors: `copies_service::TakeCopy::NO_COPY_LEFT.with(error)` in place of `problem("NO_COPY_LEFT", error)`, which is gone. So a wrong name does not compile. What to do: generate the code again and take the names from the crate of the contract; an extension writes a type for errors of its own, with the trait `unisono::problem::Problem`.
+- The plugins refuse a name of an error that is not written like `BOOK_NOT_FOUND`, in 3 to 63 characters, and one that a method declares twice. What to do: give the error another name, or declare it once.
+
+### Added
+
+- In Rust a caller tells the errors of a neighbour apart with `TakeCopy::of(&error)`, which also looks whose error it is. In a `match` without `_` the compiler says when the method has one more.
+
 ## 0.3.0 - 2026-12-29
 
 ### Breaking

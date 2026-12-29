@@ -1,7 +1,8 @@
 // protoc-gen-unisono-rust writes what makes a crate of a contract:
 //
 //   - <package>.contract.rs, the constant with which a program takes the contract: what the contract
-//     says of its methods, its tools of MCP and the limits of each method;
+//     says of its methods, its tools of MCP and the limits of each method; and beside it a module for
+//     each service, with a type for each method and its errors;
 //   - lib.rs, the crate: it takes in what the other plugins write beside it, a file for each package:
 //     protoc-gen-buffa with `file_per_package`, protoc-gen-connect-rust, and
 //     protoc-gen-protovalidate-buffa with `file_per_package` and `packaging=false`.
@@ -23,6 +24,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/amsokol/unisono/protoc/contract"
 	"github.com/amsokol/unisono/protoc/version"
@@ -112,16 +116,103 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
     tools: include_str!(%q),
     limits: &[
 `, root, says.tools)
+	var services []protoreflect.ServiceDescriptor
 	for _, method := range methods {
 		if method.IsStreamingClient() || method.IsStreamingServer() {
 			return nil, fmt.Errorf("%s streams, and the framework cannot do it yet", method.FullName())
 		}
-		fmt.Fprintf(&out, "        ::unisono::Limits::of::<\n            %s::%s,\n            %s::%s,\n        >(%q),\n",
-			root, method.Input().Name(), root, method.Output().Name(), contract.Path(method))
+		service, _ := method.Parent().(protoreflect.ServiceDescriptor)
+		if !slices.Contains(services, service) {
+			services = append(services, service)
+		}
+		fmt.Fprintf(&out, "        ::unisono::Limits::of::<%s::%s>(),\n", moduleOf(service.Name()), typeOf(method))
 	}
 	out.WriteString("    ],\n};\n")
+	out.WriteString(typesOf(services, root))
 	files[string(name)+contractFile] = out.String()
 	return files, nil
+}
+
+// typesOf writes a module for each service, with a type for each method: its variants are the errors
+// that the method declares. Whoever carries the method out gives them by it, and whoever calls it
+// tells them apart, so the compiler sees a wrong name, and a caller who has left one out. A test puts a
+// stand-in in the place of the method by the same type.
+//
+// The names of the errors stay as the contract has them, as those of an enum of proto do.
+func typesOf(services []protoreflect.ServiceDescriptor, root string) string {
+	var out strings.Builder
+	for _, service := range services {
+		fmt.Fprintf(&out, "\n/// The methods of `%s`, a type for each.\n#[allow(missing_docs, non_camel_case_types)]\npub mod %s {", service.FullName(), moduleOf(service.Name()))
+		for i := range service.Methods().Len() {
+			method := service.Methods().Get(i)
+			var variants, all, names strings.Builder
+			problems := contract.Problems(method)
+			for _, name := range problems {
+				fmt.Fprintf(&variants, "\n        %s,", name)
+				fmt.Fprintf(&all, "Self::%s, ", name)
+				fmt.Fprintf(&names, "\n                Self::%[1]s => %[1]q,", name)
+			}
+			if len(problems) > 0 {
+				variants.WriteString("\n    ")
+				names.WriteString("\n            ")
+			}
+			fmt.Fprintf(&out, `
+    /// `+"`%[1]s`"+` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum %[2]s {%[3]s}
+
+    impl ::unisono::problem::Problem for %[2]s {
+        const ALL: &'static [Self] = &[%[4]s];
+        const SERVICE: &'static str = %[5]q;
+
+        fn name(self) -> &'static str {
+            match self {%[6]s}
+        }
+    }
+
+    impl ::unisono::Rpc for %[2]s {
+        type Input = %[7]s::%[8]s;
+        type Answer = %[7]s::%[9]s;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            %[1]q,
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::%[10]s);
+    }
+`, contract.Path(method), typeOf(method), variants.String(), strings.TrimSuffix(all.String(), ", "), service.FullName(),
+				names.String(), root, method.Input().Name(), method.Output().Name(), repeated(method))
+		}
+		out.WriteString("}\n")
+	}
+	return out.String()
+}
+
+// moduleOf gives BooksService as books_service. No message has a module of this name: it would have
+// the name of the service.
+func moduleOf(service protoreflect.Name) string {
+	name := isBorder.ReplaceAllString(string(service), "${1}${3}_${2}${4}")
+	return modules(strings.ToLower(name), ".")[0]
+}
+
+// Where a word ends in a name such as HTTPBooksService: before a large letter after a small one, and
+// before the last of several large ones.
+var isBorder = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)
+
+func typeOf(method protoreflect.MethodDescriptor) string {
+	return modules(string(method.Name()), ".")[0]
+}
+
+// repeated says what a second call with the same input does, as connect-rust names it.
+func repeated(method protoreflect.MethodDescriptor) string {
+	options, _ := method.Options().(*descriptorpb.MethodOptions)
+	switch options.GetIdempotencyLevel() {
+	case descriptorpb.MethodOptions_NO_SIDE_EFFECTS:
+		return "NoSideEffects"
+	case descriptorpb.MethodOptions_IDEMPOTENT:
+		return "Idempotent"
+	case descriptorpb.MethodOptions_IDEMPOTENCY_UNKNOWN:
+	}
+	return "Unknown"
 }
 
 // The end of the name of the file with the contract. The other plugins put the package before it too.

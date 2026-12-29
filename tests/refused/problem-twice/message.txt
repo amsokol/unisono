@@ -1,0 +1,1 @@
+library.members.v1.MembersService.Join: the error IS_MEMBER is declared twice

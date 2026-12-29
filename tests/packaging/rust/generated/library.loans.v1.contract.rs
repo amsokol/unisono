@@ -5,13 +5,61 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
     descriptors: crate::messages::library::loans::v1::FILE_DESCRIPTOR_SET_BYTES,
     tools: include_str!("../../../../example/loans/api/generated/loans.mcp.json"),
     limits: &[
-        ::unisono::Limits::of::<
-            crate::messages::library::loans::v1::LendBookRequest,
-            crate::messages::library::loans::v1::LendBookResponse,
-        >("/library.loans.v1.LoansService/LendBook"),
-        ::unisono::Limits::of::<
-            crate::messages::library::loans::v1::ListLoansRequest,
-            crate::messages::library::loans::v1::ListLoansResponse,
-        >("/library.loans.v1.LoansService/ListLoans"),
+        ::unisono::Limits::of::<loans_service::LendBook>(),
+        ::unisono::Limits::of::<loans_service::ListLoans>(),
     ],
 };
+
+/// The methods of `library.loans.v1.LoansService`, a type for each.
+#[allow(missing_docs, non_camel_case_types)]
+pub mod loans_service {
+    /// `/library.loans.v1.LoansService/LendBook` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum LendBook {
+        BOOK_NOT_THERE,
+    }
+
+    impl ::unisono::problem::Problem for LendBook {
+        const ALL: &'static [Self] = &[Self::BOOK_NOT_THERE];
+        const SERVICE: &'static str = "library.loans.v1.LoansService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::BOOK_NOT_THERE => "BOOK_NOT_THERE",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for LendBook {
+        type Input = crate::messages::library::loans::v1::LendBookRequest;
+        type Answer = crate::messages::library::loans::v1::LendBookResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.loans.v1.LoansService/LendBook",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+    }
+
+    /// `/library.loans.v1.LoansService/ListLoans` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ListLoans {}
+
+    impl ::unisono::problem::Problem for ListLoans {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.loans.v1.LoansService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for ListLoans {
+        type Input = crate::messages::library::loans::v1::ListLoansRequest;
+        type Answer = crate::messages::library::loans::v1::ListLoansResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.loans.v1.LoansService/ListLoans",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+}

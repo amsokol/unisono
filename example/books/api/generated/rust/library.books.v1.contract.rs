@@ -5,17 +5,95 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
     descriptors: crate::proto::library::books::v1::FILE_DESCRIPTOR_SET_BYTES,
     tools: include_str!("../books.mcp.json"),
     limits: &[
-        ::unisono::Limits::of::<
-            crate::proto::library::books::v1::FindBooksRequest,
-            crate::proto::library::books::v1::FindBooksResponse,
-        >("/library.books.v1.BooksService/FindBooks"),
-        ::unisono::Limits::of::<
-            crate::proto::library::books::v1::GetBookRequest,
-            crate::proto::library::books::v1::GetBookResponse,
-        >("/library.books.v1.BooksService/GetBook"),
-        ::unisono::Limits::of::<
-            crate::proto::library::books::v1::TakeCopyRequest,
-            crate::proto::library::books::v1::TakeCopyResponse,
-        >("/library.books.v1.CopiesService/TakeCopy"),
+        ::unisono::Limits::of::<books_service::FindBooks>(),
+        ::unisono::Limits::of::<books_service::GetBook>(),
+        ::unisono::Limits::of::<copies_service::TakeCopy>(),
     ],
 };
+
+/// The methods of `library.books.v1.BooksService`, a type for each.
+#[allow(missing_docs, non_camel_case_types)]
+pub mod books_service {
+    /// `/library.books.v1.BooksService/FindBooks` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum FindBooks {}
+
+    impl ::unisono::problem::Problem for FindBooks {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.books.v1.BooksService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for FindBooks {
+        type Input = crate::proto::library::books::v1::FindBooksRequest;
+        type Answer = crate::proto::library::books::v1::FindBooksResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.BooksService/FindBooks",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    /// `/library.books.v1.BooksService/GetBook` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum GetBook {
+        BOOK_NOT_FOUND,
+    }
+
+    impl ::unisono::problem::Problem for GetBook {
+        const ALL: &'static [Self] = &[Self::BOOK_NOT_FOUND];
+        const SERVICE: &'static str = "library.books.v1.BooksService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::BOOK_NOT_FOUND => "BOOK_NOT_FOUND",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for GetBook {
+        type Input = crate::proto::library::books::v1::GetBookRequest;
+        type Answer = crate::proto::library::books::v1::GetBookResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.BooksService/GetBook",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+}
+
+/// The methods of `library.books.v1.CopiesService`, a type for each.
+#[allow(missing_docs, non_camel_case_types)]
+pub mod copies_service {
+    /// `/library.books.v1.CopiesService/TakeCopy` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum TakeCopy {
+        BOOK_NOT_FOUND,
+        NO_COPY_LEFT,
+    }
+
+    impl ::unisono::problem::Problem for TakeCopy {
+        const ALL: &'static [Self] = &[Self::BOOK_NOT_FOUND, Self::NO_COPY_LEFT];
+        const SERVICE: &'static str = "library.books.v1.CopiesService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::BOOK_NOT_FOUND => "BOOK_NOT_FOUND",
+                Self::NO_COPY_LEFT => "NO_COPY_LEFT",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for TakeCopy {
+        type Input = crate::proto::library::books::v1::TakeCopyRequest;
+        type Answer = crate::proto::library::books::v1::TakeCopyResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.CopiesService/TakeCopy",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+    }
+}

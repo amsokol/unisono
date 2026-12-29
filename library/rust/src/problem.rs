@@ -26,24 +26,62 @@ mod generated {
 
 use generated::__buffa::ext::PROBLEMS;
 
-/// Gives the error the name under which the contract declares it. Of an error of a neighbour the
-/// code and the words stay, and nothing else.
-#[must_use]
-pub fn problem(name: &str, mut error: ConnectError) -> ConnectError {
-    if neighbour::has_made(&error) {
-        error = ConnectError::new(error.code, error.message.unwrap_or_default());
+/// The errors that a method declares. The type for each method is made from its contract, such as
+/// `copies_service::TakeCopy`: the method gives its errors by it, and whoever calls it tells them
+/// apart.
+///
+/// An extension writes such a type for errors of its own, without a service. When it refuses a call
+/// itself, the error goes out by its name, which no contract lists, because any call can end with it.
+/// When the logic gets one from a function of the extension and gives it on, it is an error of the
+/// method, and the contract declares the name as any other.
+pub trait Problem: Copy + Send + Sync + 'static {
+    /// All that the method declares.
+    const ALL: &'static [Self];
+
+    /// The service whose contract names them: `library.books.v1.CopiesService`. The errors of an
+    /// extension have none.
+    const SERVICE: &'static str = "";
+
+    /// The name in the contract, such as `NO_COPY_LEFT`.
+    fn name(self) -> &'static str;
+
+    /// Gives the error this name in place of any that it has. Of an error of a neighbour the code and
+    /// the words stay, and nothing else.
+    #[must_use]
+    fn with(self, mut error: ConnectError) -> ConnectError {
+        if neighbour::has_made(&error) {
+            error = ConnectError::new(error.code, error.message.unwrap_or_default());
+        }
+        error.details.retain(|detail| !is_name(detail));
+        let info = ErrorInfo {
+            reason: self.name().to_owned(),
+            domain: Self::SERVICE.to_owned(),
+            ..ErrorInfo::default()
+        };
+        error.with_detail(detail(&info))
     }
-    let info = ErrorInfo {
-        reason: name.to_owned(),
-        ..ErrorInfo::default()
-    };
-    error.with_detail(detail(&info))
+
+    /// Which of them the error of a neighbour is. It is none when the neighbour is away, when it has
+    /// broken, when the error is one of another service, or when the neighbour is newer than this
+    /// program and has learned another name.
+    #[must_use]
+    fn of(error: &ConnectError) -> Option<Self> {
+        let (_, info) = find(error)?;
+        let is_it = |one: &Self| Self::SERVICE == info.domain && one.name() == info.reason;
+        Self::ALL.iter().copied().find(is_it)
+    }
 }
 
-/// The name under which a contract declares the error, when it has one.
+/// The name of an error, whoever has given it: for an extension that writes the errors of all methods
+/// down. Whoever calls a neighbour asks the type of its method, with [`Problem::of`].
 #[must_use]
 pub fn name(error: &ConnectError) -> Option<String> {
     find(error).map(|(_, info)| info.reason)
+}
+
+/// Over gRPC the type has a prefix.
+fn is_name(detail: &ErrorDetail) -> bool {
+    detail.type_url.ends_with(ErrorInfo::FULL_NAME)
 }
 
 fn detail(info: &ErrorInfo) -> ErrorDetail {
@@ -58,8 +96,7 @@ fn detail(info: &ErrorInfo) -> ErrorDetail {
 fn find(error: &ConnectError) -> Option<(usize, ErrorInfo)> {
     let mut details = error.details.iter().enumerate();
     details.find_map(|(place, detail)| {
-        // Over gRPC the type has a prefix.
-        if !detail.type_url.ends_with(ErrorInfo::FULL_NAME) {
+        if !is_name(detail) {
             return None;
         }
         let value = detail.value.as_deref()?.trim_end_matches('=');
@@ -68,9 +105,11 @@ fn find(error: &ConnectError) -> Option<(usize, ErrorInfo)> {
     })
 }
 
-/// Lets only those names out that the method declares, and says of which service they are. An error
-/// of a neighbour that the logic gives on goes out in other words: what it says, its details and its
-/// headers, such as where to sign in, are for the program that has called the neighbour.
+/// Lets only those names out that the method declares, and says of which service they are, also when
+/// the logic has one from an extension.
+///
+/// An error of a neighbour that the logic gives on goes out in other words: what it says, its details
+/// and its headers, such as where to sign in, are for the program that has called the neighbour.
 pub(crate) struct Problems;
 
 impl Extension for Problems {
@@ -107,9 +146,9 @@ impl Interceptor for Problems {
         let Some((place, mut info)) = find(error) else {
             return answer;
         };
-        // One that names a service already has come from it.
         let own = method.filter(|method| {
-            info.domain.is_empty() && method.option(&PROBLEMS).contains(&info.reason)
+            ["", method.service()].contains(&&*info.domain)
+                && method.option(&PROBLEMS).contains(&info.reason)
         });
         let Some(method) = own else {
             error!(
@@ -124,5 +163,70 @@ impl Interceptor for Problems {
         method.service().clone_into(&mut info.domain);
         error.details[place] = detail(&info);
         answer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum TakeCopy {
+        BookNotFound,
+        NoCopyLeft,
+    }
+
+    impl Problem for TakeCopy {
+        const ALL: &'static [Self] = &[Self::BookNotFound, Self::NoCopyLeft];
+        const SERVICE: &'static str = "library.books.v1.CopiesService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::BookNotFound => "BOOK_NOT_FOUND",
+                Self::NoCopyLeft => "NO_COPY_LEFT",
+            }
+        }
+    }
+
+    /// An error with this name, of this service.
+    fn named(reason: &str, domain: &str) -> ConnectError {
+        let info = ErrorInfo {
+            reason: reason.to_owned(),
+            domain: domain.to_owned(),
+            ..ErrorInfo::default()
+        };
+        ConnectError::not_found("It is gone.").with_detail(detail(&info))
+    }
+
+    #[test]
+    fn an_error_is_told_by_its_name_and_its_service() {
+        for one in TakeCopy::ALL {
+            let error = one.with(ConnectError::not_found("It is gone."));
+            assert_eq!(TakeCopy::of(&error), Some(*one));
+            assert_eq!(name(&error).as_deref(), Some(one.name()));
+        }
+        for (reason, domain) in [
+            ("BOOK_IS_LENT", TakeCopy::SERVICE),
+            ("NO_COPY_LEFT", "library.other.v1.OtherService"),
+            ("NO_COPY_LEFT", ""),
+        ] {
+            assert_eq!(
+                TakeCopy::of(&named(reason, domain)),
+                None,
+                "{reason} of {domain:?}"
+            );
+        }
+        assert_eq!(
+            TakeCopy::of(&ConnectError::unavailable("Nobody is there.")),
+            None
+        );
+    }
+
+    #[test]
+    fn an_error_has_the_last_name_that_it_was_given() {
+        let error = named("BOOK_IS_LENT", "library.other.v1.OtherService");
+        let error = TakeCopy::NoCopyLeft.with(TakeCopy::BookNotFound.with(error));
+        assert_eq!(TakeCopy::of(&error), Some(TakeCopy::NoCopyLeft));
+        assert_eq!(error.details.len(), 1);
     }
 }

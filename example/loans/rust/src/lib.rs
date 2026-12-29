@@ -11,18 +11,15 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use books_api::{CopiesServiceClient, TakeCopyRequest};
+use books_api::{CopiesServiceClient, TakeCopyRequest, copies_service::TakeCopy};
 use buffa_types::google::protobuf;
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
 use jiff::{SignedDuration, Timestamp};
 use loans_api::{
     LendBookRequest, LendBookResponse, ListLoansRequest, ListLoansResponse, Loan, LoansService,
-    LoansServiceExt,
+    LoansServiceExt, loans_service::LendBook,
 };
-use unisono::{
-    Neighbour,
-    problem::{self, problem},
-};
+use unisono::{Neighbour, problem::Problem as _};
 use unisono_sign_in::Caller;
 
 /// For how many days a book is lent when whoever calls does not say it. The contract tells of it.
@@ -65,12 +62,13 @@ impl LoansService for Desk {
         let days = request.days.unwrap_or(USUALLY);
         let wanted = TakeCopyRequest::default().with_id(request.book_id.unwrap_or_default());
         let taken = self.copies.take_copy(wanted).await.map_err(|error| {
-            match problem::name(&error).as_deref() {
-                Some("BOOK_NOT_FOUND" | "NO_COPY_LEFT") => {
+            // Without `_`, so that the compiler tells of one more when the books learn it.
+            match TakeCopy::of(&error) {
+                Some(TakeCopy::BOOK_NOT_FOUND | TakeCopy::NO_COPY_LEFT) => {
                     let text = "The library does not have this book now.";
-                    problem("BOOK_NOT_THERE", ConnectError::failed_precondition(text))
+                    LendBook::BOOK_NOT_THERE.with(ConnectError::failed_precondition(text))
                 }
-                _ => error,
+                None => error,
             }
         })?;
         let book = taken.into_owned().book.into_option().unwrap_or_default();

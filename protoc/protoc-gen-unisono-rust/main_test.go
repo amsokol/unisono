@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/pluginpb"
 
 	"github.com/amsokol/unisono/protoc/contract"
@@ -64,7 +65,8 @@ func TestWhatIsWritten(t *testing.T) {
 	elsewhere := written(t, "tools=../desk.mcp.json,packaging=false,proto_module=crate::gen::buffa", true)
 	for _, line := range []string{
 		"descriptors: crate::r#gen::buffa::library::desk::v1::FILE_DESCRIPTOR_SET_BYTES,",
-		"crate::r#gen::buffa::library::desk::v1::AskRequest,",
+		"type Input = crate::r#gen::buffa::library::desk::v1::AskRequest;",
+		"type Answer = crate::r#gen::buffa::library::desk::v1::AskResponse;",
 	} {
 		if !strings.Contains(elsewhere[taken], line) {
 			t.Errorf("%s stands not in\n%s", line, elsewhere[taken])
@@ -152,4 +154,18 @@ func ask(t *testing.T, parameter string, hasMethods bool) *pluginpb.CodeGenerato
 		t.Fatal(err)
 	}
 	return answer
+}
+
+func TestTheModuleOfAService(t *testing.T) {
+	t.Parallel()
+	for service, module := range map[protoreflect.Name]string{
+		"BooksService":     "books_service",
+		"HTTPBooksService": "http_books_service",
+		"Desk2Service":     "desk2_service",
+		"Match":            "r#match",
+	} {
+		if got := moduleOf(service); got != module {
+			t.Errorf("%s has the module %s, and not %s", service, got, module)
+		}
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -13,6 +14,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
+
+	"github.com/amsokol/unisono/protoc/options"
 )
 
 // A Contract is what a plugin is given: the files of the contract itself and all that they import.
@@ -100,7 +103,9 @@ func (c *Contract) Methods() ([]protoreflect.MethodDescriptor, error) {
 			service := file.Services().Get(i)
 			for j := range service.Methods().Len() {
 				method := service.Methods().Get(j)
-				if err := errors.Join(stands(method, "takes", method.Input()), stands(method, "gives", method.Output())); err != nil {
+				if err := errors.Join(
+					stands(method, "takes", method.Input()), stands(method, "gives", method.Output()), named(method),
+				); err != nil {
 					return nil, err
 				}
 				methods = append(methods, method)
@@ -117,6 +122,29 @@ func stands(method protoreflect.MethodDescriptor, how string, message protorefle
 	}
 	return fmt.Errorf("%s %s %s: what a method takes and gives stands at the top of a file of its own contract",
 		method.FullName(), how, message.FullName())
+}
+
+// Problems gives the names of the errors that the method declares.
+func Problems(method protoreflect.MethodDescriptor) []string {
+	return options.Texts(method, options.Problems)
+}
+
+// As google.rpc.ErrorInfo wants the reason of an error to be written.
+var isName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,61}[A-Z0-9]$`)
+
+// named refuses a name of an error that nobody could give or tell from another.
+func named(method protoreflect.MethodDescriptor) error {
+	names := Problems(method)
+	for i, name := range names {
+		if !isName.MatchString(name) {
+			return fmt.Errorf("%s: the name of an error is written like BOOK_NOT_FOUND, in 3 to 63 characters, and not %q",
+				method.FullName(), name)
+		}
+		if slices.Contains(names[:i], name) {
+			return fmt.Errorf("%s: the error %s is declared twice", method.FullName(), name)
+		}
+	}
+	return nil
 }
 
 // refuseAny refuses fields that may hold any message.

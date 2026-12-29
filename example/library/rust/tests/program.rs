@@ -20,7 +20,8 @@ mod program {
     use books_api::{
         Book, BooksService, BooksServiceClient, BooksServiceExt, CopiesService,
         CopiesServiceClient, CopiesServiceExt, FindBooksRequest, FindBooksResponse, Genre,
-        GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse,
+        GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse, books_service::GetBook,
+        copies_service::TakeCopy,
     };
     use buffa::MessageName as _;
     use connectrpc::{
@@ -41,7 +42,7 @@ mod program {
     };
     use unisono::{
         CancellationToken, Component, Extension, InputCheck, Method, Neighbour, Open, Program,
-        StartError, log, problem::problem,
+        StartError, log, problem::Problem,
     };
     use unisono_sign_in::{
         Caller, Settings, SignIn,
@@ -91,12 +92,14 @@ mod program {
                     return Err(error);
                 }
                 "nowhere" => {
-                    return Err(problem("BOOK_NOT_FOUND", ConnectError::not_found(PRIVATE)));
+                    let error = ConnectError::not_found(PRIVATE);
+                    return Err(GetBook::BOOK_NOT_FOUND.with(error));
                 }
                 "gone" => return Err(ConnectError::unavailable(PRIVATE)),
+                // Another method declares it, and this one does not.
                 "not-declared" => {
                     let error = ConnectError::not_found(PRIVATE);
-                    return Err(problem("SOMETHING_ELSE", error));
+                    return Err(TakeCopy::NO_COPY_LEFT.with(error));
                 }
                 // As if it came from a neighbour whose contract has the same name.
                 "neighbour" => {
@@ -146,7 +149,7 @@ mod program {
             let asked = GetBookRequest::default().with_id(named.unwrap_or(id));
             match self.0.get_book(asked).await {
                 Ok(answer) => Response::ok(answer.into_owned()),
-                Err(error) if named.is_some() => Err(problem("BOOK_NOT_FOUND", error)),
+                Err(error) if named.is_some() => Err(GetBook::BOOK_NOT_FOUND.with(error)),
                 Err(error) => Err(error),
             }
         }
@@ -340,12 +343,24 @@ mod program {
     /// Lets nobody in.
     struct Refuses;
 
+    /// Its error, of which no contract knows.
+    #[derive(Clone, Copy)]
+    struct TooManyCalls;
+
+    impl Problem for TooManyCalls {
+        const ALL: &'static [Self] = &[Self];
+
+        fn name(self) -> &'static str {
+            "TOO_MANY_CALLS"
+        }
+    }
+
     impl Extension for Refuses {}
 
     #[async_trait]
     impl Interceptor for Refuses {
         async fn intercept_head(&self, _: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-            Err(ConnectError::resource_exhausted("Wait."))
+            Err(TooManyCalls.with(ConnectError::resource_exhausted("Wait.")))
         }
     }
 
@@ -759,7 +774,7 @@ mod program {
         // Windows writes a path with `\\`, and JSON writes that twice.
         let place = file!().replace('\\', r"\\");
         assert!(said.contains(&place), "the place is missing: {said}");
-        assert!(said.contains("SOMETHING_ELSE"), "{said}");
+        assert!(said.contains("NO_COPY_LEFT"), "{said}");
         assert!(!said.contains(PRIVATE), "{said}");
     }
 
@@ -796,6 +811,16 @@ mod program {
             "{said}"
         );
         assert!(!said.contains("Somebody"), "{said}");
+    }
+
+    #[tokio::test]
+    async fn an_error_of_an_extension_goes_out_by_its_name() {
+        let running = Running::start_with(vec![Arc::new(Refuses)]).await;
+        let (status, said) = running.get_book("good").await;
+        assert_eq!(status, 429);
+        assert_eq!(said["details"][0]["debug"]["reason"], "TOO_MANY_CALLS");
+        let refused = running.grpc().get_book(GetBookRequest::default()).await;
+        assert!(TooManyCalls::of(&refused.unwrap_err()).is_some());
     }
 
     #[tokio::test]

@@ -15,9 +15,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use books_api::{
     Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceExt, FindBooksRequest,
     FindBooksResponse, Genre, GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse,
+    books_service::GetBook, copies_service::TakeCopy,
 };
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
-use unisono::problem::problem;
+use unisono::problem::Problem;
 
 /// The shelf with the books.
 pub struct Shelf(Mutex<Vec<Book>>);
@@ -66,9 +67,10 @@ impl Shelf {
     }
 }
 
-fn not_found() -> ConnectError {
+/// Each method that asks for a book gives it the name from its own contract.
+fn not_found(problem: impl Problem) -> ConnectError {
     let text = "The library has no book with this number. FindBooks gives those it has.";
-    problem("BOOK_NOT_FOUND", ConnectError::not_found(text))
+    problem.with(ConnectError::not_found(text))
 }
 
 impl BooksService for Shelf {
@@ -96,8 +98,9 @@ impl BooksService for Shelf {
     ) -> ServiceResult<GetBookResponse> {
         let books = self.all();
         let book = books.iter().find(|book| book.id.as_deref() == request.id);
+        let book = book.ok_or_else(|| not_found(GetBook::BOOK_NOT_FOUND))?;
         Response::ok(GetBookResponse {
-            book: book.cloned().ok_or_else(not_found)?.into(),
+            book: book.clone().into(),
             ..GetBookResponse::default()
         })
     }
@@ -113,11 +116,11 @@ impl CopiesService for Shelf {
         let book = books
             .iter_mut()
             .find(|book| book.id.as_deref() == request.id);
-        let book = book.ok_or_else(not_found)?;
+        let book = book.ok_or_else(|| not_found(TakeCopy::BOOK_NOT_FOUND))?;
         let left = book.copies.unwrap_or_default();
         if left == 0 {
             let error = ConnectError::failed_precondition("All copies are lent.");
-            return Err(problem("NO_COPY_LEFT", error));
+            return Err(TakeCopy::NO_COPY_LEFT.with(error));
         }
         book.copies = Some(left - 1);
         Response::ok(TakeCopyResponse {

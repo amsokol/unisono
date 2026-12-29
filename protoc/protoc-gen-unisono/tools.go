@@ -105,7 +105,7 @@ func tools(c *contract.Contract) ([]byte, error) {
 
 // describe gives what the contract tells of a method: its comment, and the names of its errors.
 func describe(method protoreflect.MethodDescriptor) string {
-	names := options.Texts(method, options.Problems)
+	names := contract.Problems(method)
 	if len(names) == 0 {
 		return comment(method)
 	}

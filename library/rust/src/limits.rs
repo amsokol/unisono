@@ -18,7 +18,7 @@ use protovalidate_buffa::{
 };
 use tracing::error;
 
-use crate::{Extension, Method};
+use crate::{Extension, Method, Rpc};
 
 /// The limits of a method: those of its input and those of its answer.
 #[derive(Clone, Copy)]
@@ -37,21 +37,23 @@ enum Broken {
 }
 
 impl Limits {
-    /// The limits of a method that takes and gives these messages.
+    /// The limits of this method.
     #[must_use]
-    pub const fn of<Input, Answer>(path: &'static str) -> Self
+    pub const fn of<Method: Rpc>() -> Self
     where
-        Input: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
-        Input::View<'static>: ViewReborrow,
-        for<'a> <Input::View<'static> as ViewReborrow>::Reborrowed<'a>: Validate,
-        Answer: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
-        Answer::View<'static>: ViewReborrow,
-        for<'a> <Answer::View<'static> as ViewReborrow>::Reborrowed<'a>: Validate,
+        Method::Input: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
+        <Method::Input as HasMessageView>::View<'static>: ViewReborrow,
+        for<'a> <<Method::Input as HasMessageView>::View<'static> as ViewReborrow>::Reborrowed<'a>:
+            Validate,
+        Method::Answer: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
+        <Method::Answer as HasMessageView>::View<'static>: ViewReborrow,
+        for<'a> <<Method::Answer as HasMessageView>::View<'static> as ViewReborrow>::Reborrowed<'a>:
+            Validate,
     {
         Self {
-            path,
-            input: check::<Input>,
-            answer: check::<Answer>,
+            path: Method::SPEC.procedure,
+            input: check::<Method::Input>,
+            answer: check::<Method::Answer>,
         }
     }
 }
