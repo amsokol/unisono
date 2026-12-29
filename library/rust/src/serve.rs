@@ -1,21 +1,12 @@
 //! How a program answers, until it is told to stop.
 
-use std::{future, io, net::SocketAddr, pin::pin, time::Duration};
+use std::{future, io, time::Duration};
 
 use axum::middleware;
-use connectrpc::server::{ConnectionConfig, ConnectionInfo, serve_connection};
-use tokio::{
-    net::{TcpListener, TcpStream},
-    task::JoinSet,
-    time::{sleep, timeout},
-};
-use tokio_util::{io::InspectWriter, sync::CancellationToken};
+use tokio::{net::TcpListener, time::timeout};
 use tracing::{info, warn};
 
-use crate::{
-    Program,
-    moves::{Moves, seen},
-};
+use crate::{Program, connections::Connections, moves::seen};
 
 /// How long an answer may take when whoever calls does not say it.
 pub(crate) const USUALLY: Duration = Duration::from_secs(30);
@@ -36,7 +27,7 @@ impl Program {
     /// waited for: a connection without a call at work ends when nothing moves on it for a second.
     ///
     /// When the system gives no connection, such as when the program has too many open files, the log
-    /// says so, and the program tries again a second later.
+    /// says so, one is closed as [`Self::with_connections_at_once`] has it, and the program tries again.
     ///
     /// # Errors
     ///
@@ -49,77 +40,22 @@ impl Program {
     ) -> io::Result<()> {
         info!(address = %listener.local_addr()?, "the program answers");
         let routes = routes.layer(middleware::from_fn(seen));
-        let stopped = CancellationToken::new();
-        let mut connections = JoinSet::new();
-        let mut stop = pin!(stop);
-        loop {
-            tokio::select! {
-                biased;
-                () = &mut stop => break,
-                // How it has ended is of interest to nobody: connect-rust answers for a panic.
-                Some(_) = connections.join_next() => {}
-                (stream, address) = next(&listener) => {
-                    let answers = answer(stream, address, routes.clone(), stopped.clone());
-                    connections.spawn(answers);
-                }
-            }
+        let mut connections = Connections::new(self.connections, routes);
+        tokio::select! {
+            biased;
+            () = stop => {}
+            () = connections.take_all(&listener) => {}
         }
         info!("the program stops");
         drop(listener);
-        stopped.cancel();
         let finished = async {
-            while connections.join_next().await.is_some() {}
+            connections.end().await;
             self.places.all_done().await;
         };
         if timeout(TO_FINISH, finished).await.is_err() {
             warn!("calls did not finish in time");
         }
         Ok(())
-    }
-}
-
-/// The next connection.
-async fn next(listener: &TcpListener) -> (TcpStream, SocketAddr) {
-    loop {
-        let error = match listener.accept().await {
-            Ok(connection) => return connection,
-            Err(error) => error,
-        };
-        // Whoever wanted this one has left already, and the next one may be there.
-        if !matches!(
-            error.kind(),
-            io::ErrorKind::ConnectionAborted
-                | io::ErrorKind::ConnectionReset
-                | io::ErrorKind::Interrupted
-        ) {
-            warn!(%error, "the system gives no connection, and the program tries again");
-            sleep(Duration::from_secs(1)).await;
-        }
-    }
-}
-
-/// Answers all that comes over one connection, until it ends or is let go.
-async fn answer(
-    stream: TcpStream,
-    address: SocketAddr,
-    routes: axum::Router,
-    stopped: CancellationToken,
-) {
-    // Otherwise the small frames of HTTP/2 wait for each other. Without it all works, but later.
-    let _ = stream.set_nodelay(true);
-    let settings = ConnectionConfig::new()
-        .with_header_read_timeout(IDLE)
-        .with_max_connection_idle(IDLE)
-        .with_http2_keepalive_interval(Duration::from_secs(30));
-    let moves = Moves::new();
-    let mut known = ConnectionInfo::new().with_peer_addr(address);
-    known.extensions_mut().insert(moves.clone());
-    let sees = moves.clone();
-    let stream = InspectWriter::new(stream, move |_: &[u8]| sees.sent());
-    let told = stopped.clone().cancelled_owned();
-    tokio::select! {
-        _ = serve_connection(stream, known, routes, settings, told) => {}
-        () = moves.stand_still(&stopped) => {}
     }
 }
 

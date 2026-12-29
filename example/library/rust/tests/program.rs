@@ -39,9 +39,9 @@ mod program {
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
-        net::{TcpListener, TcpStream},
+        net::{TcpListener, TcpSocket, TcpStream},
         sync::{Notify, oneshot},
-        task::JoinHandle,
+        task::{JoinHandle, JoinSet},
         time::{self, sleep},
     };
     use unisono::{
@@ -53,7 +53,12 @@ mod program {
         test_support::{Issuer, Key, PERSON},
     };
 
-    use crate::strangers::{half_of_a_call, strangers};
+    use crate::strangers::{
+        DATA, SETTINGS, frame, greeting, half_of_a_call, head_of_a_call, strangers,
+    };
+
+    /// More than the system takes at once from the one side for the other.
+    const MUCH: usize = 24 << 20;
 
     /// What a caller sent, as an error or a panic would quote it.
     const PRIVATE: &str = "somebody@example.test";
@@ -197,6 +202,7 @@ mod program {
                     pending::<()>().await;
                 }
                 Some("for-ever") => pending::<()>().await,
+                Some("three-seconds") => sleep(Duration::from_secs(3)).await,
                 Some("five-seconds") => sleep(Duration::from_secs(5)).await,
                 _ => sleep(Duration::from_millis(300)).await,
             }
@@ -437,20 +443,41 @@ mod program {
             let books = logic(&program).unwrap();
             let program = after(program);
             let routes = program.open(&[books]).unwrap();
-            Self::answer(program, routes, sees).await
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            Self::answer(listener, program, routes, sees)
         }
 
         /// Beside the methods there are addresses of the application itself.
         async fn start_beside(more: axum::Router) -> Self {
-            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
-            let program = program.unwrap();
-            let books = program.component(Arc::new(Logic).register(Router::new()));
-            let routes = program.open(&[books.unwrap()]).unwrap().merge(more);
-            Self::answer(program, routes, Sees::default()).await
+            Self::start_set_beside(as_it_is, more).await
         }
 
-        async fn answer(program: Program, routes: axum::Router, sees: Sees) -> Self {
+        async fn start_set_beside(
+            set: impl FnOnce(Program) -> Program,
+            more: axum::Router,
+        ) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            Self::start_at(listener, set, more)
+        }
+
+        fn start_at(
+            listener: TcpListener,
+            set: impl FnOnce(Program) -> Program,
+            more: axum::Router,
+        ) -> Self {
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
+            let program = set(program.unwrap());
+            let books = program.component(Arc::new(Logic).register(Router::new()));
+            let routes = program.open(&[books.unwrap()]).unwrap().merge(more);
+            Self::answer(listener, program, routes, Sees::default())
+        }
+
+        fn answer(
+            listener: TcpListener,
+            program: Program,
+            routes: axum::Router,
+            sees: Sees,
+        ) -> Self {
             let address = listener.local_addr().unwrap();
             let (stop, stopped) = oneshot::channel::<()>();
             let stopped = async { stopped.await.unwrap_or_default() };
@@ -577,9 +604,10 @@ mod program {
     #[tokio::test]
     async fn an_error_of_a_neighbour_goes_no_further_with_its_words() {
         let inside = Running::start().await;
-        let nobody = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // It listens to nobody, and no other test is given its port meanwhile.
+        let nobody = TcpSocket::new_v4().unwrap();
+        nobody.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let nobody_there = nobody.local_addr().unwrap();
-        drop(nobody);
         let at = |program: &Program, address: SocketAddr| {
             program.at(format!("http://{address}").parse().unwrap())
         };
@@ -1269,7 +1297,10 @@ mod program {
         }
         sleep(Duration::from_millis(200)).await;
         time::pause();
-        let until = time::Instant::now() + Duration::from_mins(4);
+        sleep(Duration::from_mins(4)).await;
+        // The network has not gone faster than usual.
+        time::resume();
+        let until = time::Instant::now() + Duration::from_secs(5);
         let mut stay = Vec::new();
         for (who, there) in there {
             match time::timeout_at(until, there).await {
@@ -1295,9 +1326,7 @@ mod program {
     /// Whoever takes it slowly would not know what has become of their call.
     #[tokio::test]
     async fn an_answer_that_is_on_its_way_arrives_whole_though_the_program_stops() {
-        // More than the system takes at once from the one side for the other.
-        const LENGTH: usize = 24 << 20;
-        let much = || async { "x".repeat(LENGTH) };
+        let much = || async { "x".repeat(MUCH) };
         let much = axum::Router::new().route("/much", axum::routing::get(much));
         let running = Running::start_beside(much).await;
         let mut call = TcpStream::connect(running.address).await.unwrap();
@@ -1312,8 +1341,492 @@ mod program {
         }
         assert!(!running.ends.is_finished(), "it waits");
         arrived += call.read_to_end(&mut Vec::new()).await.expect("the rest");
-        assert!(arrived > LENGTH, "{arrived}");
+        assert!(arrived > MUCH, "{arrived}");
         running.ends.await.unwrap().expect("a good end");
+    }
+
+    /// The program has given all of it away already, and the network has not taken it yet.
+    #[tokio::test]
+    async fn a_small_answer_arrives_whole_over_a_slow_network_though_the_program_stops() {
+        const SOME: usize = 200_000;
+        let [here, there] = [(); 2].map(|()| TcpSocket::new_v4().unwrap());
+        here.set_send_buffer_size(4096).unwrap();
+        there.set_recv_buffer_size(4096).unwrap();
+        here.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let some = axum::routing::get(async || "x".repeat(SOME));
+        let some = axum::Router::new().route("/some", some);
+        let running = Running::start_at(here.listen(8).unwrap(), as_it_is, some);
+        let mut call = there.connect(running.address).await.unwrap();
+        let get = b"GET /some HTTP/1.1\r\nhost: x\r\n\r\n";
+        call.write_all(get).await.unwrap();
+        sleep(Duration::from_millis(100)).await;
+        running.stop.send(()).unwrap();
+        let (mut arrived, mut part) = (0, vec![0; SOME / 25]);
+        while arrived < SOME {
+            sleep(Duration::from_millis(100)).await;
+            let some = call.read(&mut part).await.unwrap_or_default();
+            assert_ne!(some, 0, "{arrived}");
+            arrived += some;
+        }
+    }
+
+    /// The system takes little from the program at once, so whoever takes an answer slowly moves often.
+    fn with_small_buffers() -> TcpListener {
+        let listener = TcpSocket::new_v4().unwrap();
+        listener.set_send_buffer_size(1 << 16).unwrap();
+        listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        listener.listen(1024).unwrap()
+    }
+
+    fn connections(most: u32) -> impl FnOnce(Program) -> Program {
+        move |program| program.with_connections_at_once(NonZeroU32::new(most).unwrap())
+    }
+
+    /// A caller who keeps the connection for the next call.
+    struct Keeps(TcpStream);
+
+    impl Keeps {
+        async fn come(running: &Running) -> Self {
+            let connection = TcpStream::connect(running.address).await.unwrap();
+            // So the next one comes later.
+            sleep(Duration::from_millis(20)).await;
+            Self(connection)
+        }
+
+        async fn ask(&mut self, path: &str, id: &str) {
+            self.try_to_ask(path, id).await.unwrap();
+        }
+
+        async fn try_to_ask(&mut self, path: &str, id: &str) -> io::Result<()> {
+            let input = json!({ "id": id }).to_string();
+            let length = input.len();
+            let call = format!(
+                "POST {path} HTTP/1.1\r\nhost: library.test\r\ncontent-type: application/json\r\n\
+                 content-length: {length}\r\n\r\n{input}"
+            );
+            self.0.write_all(call.as_bytes()).await
+        }
+
+        /// The answer has to come, and it is a good one.
+        async fn hears(&mut self) {
+            let mut answer = [0; 4096];
+            let read = time::timeout(Duration::from_mins(1), self.0.read(&mut answer));
+            let length = read.await.expect("an answer").unwrap();
+            let said = String::from_utf8_lossy(&answer[..length]).into_owned();
+            assert!(said.starts_with("HTTP/1.1 200 "), "{said}");
+            sleep(Duration::from_millis(20)).await;
+        }
+
+        async fn is_let_go(&mut self) -> bool {
+            let read = async { self.0.read(&mut [0; 4096]).await };
+            let read = time::timeout(Duration::from_millis(100), read).await;
+            read.is_ok_and(|read| matches!(read, Ok(0) | Err(_)))
+        }
+    }
+
+    /// Nobody has to sign in for a connection, and the system does not have many.
+    #[tokio::test]
+    async fn there_are_no_more_connections_than_the_program_says() {
+        let running = Running::start_set_beside(connections(3), axum::Router::new()).await;
+        let mut there = Vec::new();
+        for _ in 0..8 {
+            there.push(Keeps::come(&running).await);
+        }
+        // Whoever has just come has some time to say something.
+        sleep(Duration::from_millis(500)).await;
+        let mut open = Vec::new();
+        for one in &mut there {
+            open.push(!one.is_let_go().await);
+        }
+        let last = [false, false, false, false, false, true, true, true];
+        assert_eq!(open, last, "those who came last are there");
+    }
+
+    /// Nobody has to go for one who has left already, also when the next one comes at that moment.
+    #[tokio::test]
+    async fn a_connection_that_has_ended_takes_no_room() {
+        let turn = |_| async {
+            let running = Running::start_set_beside(connections(2), axum::Router::new()).await;
+            let mut stays = Keeps::come(&running).await;
+            let mut leaves = Keeps::come(&running).await;
+            for one in [&mut stays, &mut leaves] {
+                one.ask(GET_BOOK, "good").await;
+                one.hears().await;
+            }
+            // After it the first one would go at once.
+            sleep(Duration::from_millis(1200)).await;
+            // The program sees both at once, and this one first.
+            drop(leaves.0.into_std());
+            std::thread::sleep(Duration::from_millis(5));
+            let _next = std::net::TcpStream::connect(running.address).unwrap();
+            sleep(Duration::from_millis(20)).await;
+            !stays.is_let_go().await
+        };
+        let turns: JoinSet<bool> = (0..10).map(turn).collect();
+        assert_eq!(turns.join_all().await, [true; 10]);
+    }
+
+    /// Whoever runs the program asks at the same address whether it is well.
+    #[tokio::test]
+    async fn whoever_only_connects_keeps_nobody_out() {
+        let health = axum::Router::new().route("/health/live", unisono::health::live());
+        let running = Running::start_set_beside(connections(4), health).await;
+        for over in PROTOCOLS {
+            let mut there = Vec::new();
+            for stranger in strangers() {
+                there.push(stranger.come(running.address).await);
+            }
+            let call = running.call(over, GET_BOOK, "good");
+            let answered = time::timeout(Duration::from_secs(5), call).await;
+            answered.expect("room").unwrap();
+            let health = reqwest::get(format!("http://{}/health/live", running.address));
+            let health = time::timeout(Duration::from_secs(5), health).await;
+            assert_eq!(health.expect("room").unwrap().status(), 200, "{over:?}");
+        }
+    }
+
+    /// Says something, and then again and again a little, until it is let go.
+    fn moves_a_little(mut one: Keeps, first: &str, then: &str) -> JoinHandle<()> {
+        let (first, then) = (first.to_owned(), then.to_owned());
+        tokio::spawn(async move {
+            one.0.write_all(first.as_bytes()).await.unwrap();
+            while !one.is_let_go().await {
+                // It may have been let go just now.
+                let _ = one.0.write_all(then.as_bytes()).await;
+            }
+        })
+    }
+
+    const NOTHING: &str = "GET /nothing HTTP/1.1\r\nhost: x\r\n\r\n";
+    const HALF: &str = "POST /half HTTP/1.1\r\nhost: x\r\ncontent-length: 1000\r\n\r\n";
+
+    /// To move a little costs them as little as to be silent.
+    #[tokio::test]
+    async fn whoever_moves_a_little_keeps_nobody_out() {
+        for (first, then) in [(NOTHING, NOTHING), (HALF, " ")] {
+            let health = axum::Router::new()
+                .route("/health/live", unisono::health::live())
+                .route("/half", axum::routing::post(async |_: String| "whole"));
+            let running = Running::start_set_beside(connections(3), health).await;
+            let mut there = Vec::new();
+            for _ in 0..3 {
+                there.push(moves_a_little(Keeps::come(&running).await, first, then));
+            }
+            sleep(Duration::from_millis(500)).await;
+            let health = reqwest::get(format!("http://{}/health/live", running.address));
+            let health = time::timeout(Duration::from_secs(5), health).await;
+            assert_eq!(health.expect("room").unwrap().status(), 200, "{then:?}");
+            // Another one would be let go by then too.
+            sleep(Duration::from_millis(1500)).await;
+            let gone = there.iter().filter(|one| one.is_finished()).count();
+            assert_eq!(gone, 1, "{then:?}: one makes room for one");
+        }
+    }
+
+    /// All others are there for a good reason too, and nobody holds anybody up.
+    #[tokio::test]
+    async fn many_who_come_at_once_are_all_answered() {
+        let running = Running::start_set_beside(connections(20), axum::Router::new()).await;
+        let mut there = Vec::new();
+        for _ in 0..20 {
+            there.push(moves_a_little(
+                Keeps::come(&running).await,
+                NOTHING,
+                NOTHING,
+            ));
+        }
+        for _ in 0..3 {
+            let calls = (0..60).map(|_| running.call(Over::Connect, GET_BOOK, "good"));
+            let calls: Vec<_> = calls.collect();
+            let begun = time::Instant::now();
+            for call in calls {
+                call.await.expect("an answer");
+            }
+            assert!(
+                begun.elapsed() < Duration::from_secs(2),
+                "nobody waits long"
+            );
+        }
+    }
+
+    /// Whoever is let go takes the place of the next one as soon as there is one.
+    #[tokio::test]
+    async fn whoever_comes_again_and_again_keeps_nobody_out() {
+        let health = axum::Router::new()
+            .route("/health/live", unisono::health::live())
+            .route("/half", axum::routing::post(async |_: String| "whole"));
+        let running = Running::start_set_beside(connections(10), health).await;
+        let address = running.address;
+        for number in 0..40 {
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(number * 12)).await;
+                loop {
+                    let one = Keeps(TcpStream::connect(address).await.unwrap());
+                    let _ = moves_a_little(one, HALF, " ").await;
+                }
+            });
+        }
+        sleep(Duration::from_secs(1)).await;
+        for _ in 0..3 {
+            let health = reqwest::get(format!("http://{address}/health/live"));
+            let health = time::timeout(Duration::from_secs(5), health).await;
+            assert_eq!(health.expect("room").unwrap().status(), 200);
+        }
+    }
+
+    /// Whoever has begun a call and says no more of it, or takes nothing of the answer, comes after nobody.
+    #[tokio::test]
+    async fn one_who_rests_goes_before_one_who_calls_now_and_then() {
+        for (rests, path) in [("half of a call", "/half"), ("takes no answer", "/much")] {
+            let more = axum::Router::new()
+                .route("/half", axum::routing::post(async |_: String| "whole"))
+                .route("/much", axum::routing::post(async || "x".repeat(MUCH)));
+            let running = Running::start_set_beside(connections(2), more).await;
+            let calls = moves_a_little(Keeps::come(&running).await, NOTHING, NOTHING);
+            let mut one = Keeps::come(&running).await;
+            let head = format!("POST {path} HTTP/1.1\r\nhost: x\r\ncontent-length: 9\r\n\r\n");
+            one.0.write_all(head.as_bytes()).await.unwrap();
+            sleep(Duration::from_millis(1200)).await;
+            let _next = Keeps::come(&running).await;
+            sleep(Duration::from_millis(1500)).await;
+            assert!(!calls.is_finished(), "{rests}");
+            let mut arrived = Vec::new();
+            let read = one.0.read_to_end(&mut arrived);
+            let read = time::timeout(Duration::from_secs(5), read).await;
+            assert!(read.is_ok(), "{rests}: it is still there");
+            assert!(arrived.len() < MUCH, "{rests}");
+        }
+    }
+
+    /// It has begun to come before the other one, and the network may bring it in two parts.
+    #[tokio::test]
+    async fn a_call_that_is_just_coming_may_arrive_before_another_connection() {
+        let running = Running::start_set_beside(connections(1), axum::Router::new()).await;
+        let mut first = Keeps::come(&running).await;
+        // It has been there for so long that it would go at once.
+        sleep(Duration::from_millis(500)).await;
+        let (begins, ends) = NOTHING.split_at(10);
+        first.0.write_all(begins.as_bytes()).await.unwrap();
+        sleep(Duration::from_millis(10)).await;
+        let next = running.call(Over::Connect, GET_BOOK, "good");
+        sleep(Duration::from_millis(40)).await;
+        first.0.write_all(ends.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        first.0.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
+        next.await.unwrap();
+    }
+
+    /// Not the one that is there for the longest time, nor one that waits for its answer.
+    #[tokio::test]
+    async fn the_connection_goes_whose_last_call_is_the_longest_ago() {
+        let slow = Slow::default();
+        let running = slow.start_set(connections(4)).await;
+        let mut at_work = Keeps::come(&running).await;
+        at_work.ask(TAKE_COPY, "for-ever").await;
+        slow.0.begun.notified().await;
+        let mut there = Vec::new();
+        for _ in 0..3 {
+            there.push(Keeps::come(&running).await);
+        }
+        for number in [2, 0, 1] {
+            there[number].ask(GET_BOOK, "a-book").await;
+            there[number].hears().await;
+        }
+        // Their answers have had their time to arrive.
+        sleep(Duration::from_secs(1)).await;
+        for goes in [2, 0, 1] {
+            assert!(!there[goes].is_let_go().await, "{goes} goes too early");
+            there.push(Keeps::come(&running).await);
+            assert!(there[goes].is_let_go().await, "{goes} stays");
+        }
+        assert!(!at_work.is_let_go().await, "a call is at work");
+    }
+
+    /// The connections stay when the calls are done, and make room all the same.
+    #[tokio::test]
+    async fn a_connection_waits_while_calls_are_at_work_on_all_others() {
+        for over in PROTOCOLS {
+            let slow = Slow::default();
+            let running = slow.start_set(connections(2)).await;
+            let mut at_work = Vec::new();
+            for _ in 0..2 {
+                let mut one = Keeps::come(&running).await;
+                one.ask(TAKE_COPY, "three-seconds").await;
+                slow.0.begun.notified().await;
+                at_work.push(one);
+            }
+            let waits = running.call(over, GET_BOOK, "a-book");
+            sleep(Duration::from_secs(2)).await;
+            assert_eq!(slow.0.counts(), (0, 0), "{over:?}");
+            assert!(!waits.is_finished(), "{over:?}: it waits");
+            for one in &mut at_work {
+                one.hears().await;
+            }
+            let answered = time::timeout(Duration::from_secs(3), waits).await;
+            answered.expect("room").unwrap();
+            assert_eq!(slow.0.counts(), (3, 0), "{over:?}");
+            let stays = [!at_work[0].is_let_go().await, !at_work[1].is_let_go().await];
+            assert_ne!(stays[0], stays[1], "{over:?}: one makes room for one");
+        }
+    }
+
+    /// Calls what is at this path, and lets the program send as much of the answer as the system takes.
+    fn over_http2(path: &str) -> Vec<u8> {
+        const WINDOW_UPDATE: u8 = 8;
+        let most = i32::MAX.to_be_bytes();
+        let for_a_call = frame(SETTINGS, 0, 0, &[&[0, 4], &most[..]].concat());
+        // All calls together have 65535 already, and more than the most is an error.
+        let for_all = frame(WINDOW_UPDATE, 0, 0, &(i32::MAX - 65535).to_be_bytes());
+        let call = [head_of_a_call(path), frame(DATA, 1, 1, b"{}")].concat();
+        greeting(&[for_a_call, for_all, call].concat())
+    }
+
+    /// Whoever takes it over a slow network takes some of it all the time.
+    #[tokio::test]
+    async fn an_answer_that_is_taken_is_not_cut_off_for_those_who_only_connect() {
+        let http1 = b"POST /much HTTP/1.1\r\nhost: x\r\ncontent-length: 0\r\n\r\n".to_vec();
+        for call in [http1, over_http2("/much")] {
+            let much = axum::routing::post(async || "x".repeat(MUCH));
+            let much = axum::Router::new().route("/much", much);
+            let running = Running::start_at(with_small_buffers(), connections(2), much);
+            let mut takes = Keeps::come(&running).await;
+            takes.0.write_all(&call).await.unwrap();
+            let (mut there, mut arrived) = (Vec::new(), 0);
+            let mut part = vec![0; MUCH / 100];
+            while arrived < MUCH {
+                there.push(Keeps::come(&running).await);
+                sleep(Duration::from_millis(20)).await;
+                let some = takes.0.read(&mut part).await.unwrap_or_default();
+                assert_ne!(some, 0, "{arrived}");
+                arrived += some;
+            }
+        }
+    }
+
+    /// Whoever has their answer already can ask again on another connection.
+    #[tokio::test]
+    async fn an_answer_that_is_taken_is_not_cut_off_for_one_between_two_calls() {
+        let much = axum::routing::post(async || "x".repeat(MUCH));
+        let much = axum::Router::new().route("/much", much);
+        let running = Running::start_at(with_small_buffers(), connections(2), much);
+        let mut takes = Keeps::come(&running).await;
+        takes.ask("/much", "a-book").await;
+        let (mut arrived, mut others) = (0, Vec::new());
+        let mut part = vec![0; MUCH / 100];
+        while arrived < MUCH {
+            if others.iter().all(JoinHandle::is_finished) {
+                others.push(moves_a_little(
+                    Keeps::come(&running).await,
+                    NOTHING,
+                    NOTHING,
+                ));
+                sleep(Duration::from_millis(200)).await;
+                others.push(moves_a_little(
+                    Keeps::come(&running).await,
+                    NOTHING,
+                    NOTHING,
+                ));
+            }
+            sleep(Duration::from_millis(20)).await;
+            let some = takes.0.read(&mut part).await.unwrap_or_default();
+            assert_ne!(some, 0, "{arrived}");
+            arrived += some;
+        }
+    }
+
+    /// When all others are at work or take their answers too, one of them has a second for the rest.
+    #[tokio::test]
+    async fn an_answer_has_time_to_get_out_before_another_connection_takes_its_place() {
+        let much = axum::routing::post(async || "x".repeat(MUCH));
+        let much = axum::Router::new().route("/much", much);
+        let running = Running::start_set_beside(connections(1), much).await;
+        let mut first = Keeps::come(&running).await;
+        first.ask("/much", "a-book").await;
+        sleep(Duration::from_millis(100)).await;
+        let next = running.call(Over::Connect, GET_BOOK, "good");
+        sleep(Duration::from_millis(100)).await;
+        let mut arrived = Vec::new();
+        // The connection ends when all is there, because the next one waits for its place.
+        let read = first.0.read_to_end(&mut arrived);
+        let read = time::timeout(Duration::from_secs(10), read).await;
+        assert!(arrived.len() > MUCH, "{}: {read:?}", arrived.len());
+        let answered = time::timeout(Duration::from_secs(5), next).await;
+        answered.expect("room").unwrap();
+    }
+
+    /// Otherwise a few who take a little of it all the time would have all the places.
+    #[tokio::test]
+    async fn an_answer_has_no_more_than_some_time_to_get_out() {
+        let much = axum::routing::post(async || "x".repeat(MUCH));
+        let much = axum::Router::new().route("/much", much);
+        let running = Running::start_set_beside(connections(1), much).await;
+        let mut takes = Keeps::come(&running).await;
+        takes.ask("/much", "a-book").await;
+        let _next = Keeps::come(&running).await;
+        // With this it would need ten seconds for all of it.
+        let (mut arrived, mut part) = (0, vec![0; MUCH / 200]);
+        while let Ok(some @ 1..) = takes.0.read(&mut part).await {
+            arrived += some;
+            sleep(Duration::from_millis(50)).await;
+        }
+        assert!(arrived < MUCH, "{arrived}");
+    }
+
+    /// The change would be made, and whoever has asked for it would not hear of it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn no_call_is_lost_that_begins_when_its_connection_has_to_go() {
+        const MANY: u32 = 100;
+        let slow = Slow::default();
+        let running = slow.start_set(connections(MANY)).await;
+        let address = running.address;
+        for turn in 1..=4 {
+            let mut there = Vec::new();
+            for _ in 0..MANY {
+                there.push(Keeps(TcpStream::connect(address).await.unwrap()));
+            }
+            // Nothing moves for so long that each of them would go at once.
+            sleep(Duration::from_millis(1200)).await;
+            let others: Vec<_> = (0..MANY)
+                .map(|_| tokio::spawn(TcpStream::connect(address)))
+                .collect();
+            let calls = there.into_iter().map(|mut one| {
+                tokio::spawn(async move {
+                    let sent = one.try_to_ask(TAKE_COPY, "a-book").await;
+                    sent.is_ok() && matches!(one.0.read(&mut [0; 4096]).await, Ok(1..))
+                })
+            });
+            let calls: Vec<_> = calls.collect();
+            let before = slow.0.counts().0;
+            let mut heard = 0;
+            for one in calls {
+                heard += usize::from(one.await.unwrap());
+            }
+            sleep(Duration::from_millis(500)).await;
+            assert_eq!(slow.0.counts().0 - before, heard, "{turn}");
+            for one in others {
+                drop(one.await);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn whoever_waits_for_room_does_not_hold_up_the_end() {
+        let slow = Slow::default();
+        let running = slow.start_set(connections(1)).await;
+        let mut at_work = Keeps::come(&running).await;
+        at_work.ask(TAKE_COPY, "five-seconds").await;
+        slow.0.begun.notified().await;
+        let mut waits = Keeps::come(&running).await;
+        assert!(!waits.is_let_go().await);
+        running.stop.send(()).unwrap();
+        sleep(Duration::from_millis(50)).await;
+        assert!(waits.is_let_go().await, "there will be no room");
+        time::pause();
+        let begun = time::Instant::now();
+        running.ends.await.unwrap().expect("a good end");
+        assert!(begun.elapsed() < Duration::from_secs(6));
+        at_work.hears().await;
     }
 
     fn at_once(most: u32) -> impl FnOnce(Program) -> Program {

@@ -26,7 +26,7 @@ use tower::ServiceExt as _;
 use tracing::Instrument as _;
 
 use crate::{
-    Contract, Extension, Method, Neighbour, Open,
+    Contract, Extension, Method, Neighbour, Open, connections,
     contract::{Methods, read},
     follow::{Along, End, Followed, Followers, refusal},
     limits::AnswerCheck,
@@ -90,6 +90,7 @@ pub struct Program {
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
     mcp: Arc<str>,
     pub(crate) places: Places,
+    pub(crate) connections: usize,
 }
 
 /// A component that is ready to answer.
@@ -134,6 +135,7 @@ impl Program {
             extensions: extensions.into(),
             mcp: MCP.into(),
             places: Places::default(),
+            connections: connections::USUALLY,
         })
     }
 
@@ -158,6 +160,21 @@ impl Program {
     pub fn with_calls_at_once(self, most: NonZeroU32) -> Self {
         let places = self.places.with(most);
         Self { places, ..self }
+    }
+
+    /// Lets at most so many connections stay at once instead of 500, each time that [`Self::serve`] is
+    /// called. When there are as many and another one comes, that one has to go which was answered the
+    /// longest time ago; without any answer it counts from when it came. Up to a tenth more may be there
+    /// while others go, which takes a second at most. Whoever is taking an answer goes only when there
+    /// is no other, and has a second for the rest. While calls are at work on all, the new one waits.
+    ///
+    /// Each connection is an open file for the system. When it lets the program have fewer of them, often
+    /// 1024 on Linux, a larger number here is of no use alone. What an application has made something else
+    /// of, such as a WebSocket, is its own and not counted.
+    #[must_use]
+    pub fn with_connections_at_once(mut self, most: NonZeroU32) -> Self {
+        self.connections = most.get() as usize;
+        self
     }
 
     /// A component: its services, registered as connect-rust has it.

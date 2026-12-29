@@ -20,12 +20,14 @@ It comes first, because it takes no sign-in to do it, and a program that strange
 
 - [x] **A connection on which nothing moves is let go.** A caller who never reads the answer keeps the connection for as long as they like. When the program stops, one of them holds it up for the whole 20 seconds, though no call is at work any more. So does one that has sent half a request, and a client of HTTP/2 that has gone without a word. connect-rust 0.10 has times for the head of a request, for a connection without calls and for the pings of HTTP/2, and none for an answer that nobody takes.
   **Done when** a test with each of these callers sees the connection end by itself, and a program without a call at work stops at once.
-- [ ] **How many connections there are is limited.** Now ARCHITECTURE.md leaves that to a gateway. The checks of health come to the same address, so say to the owner what becomes of them when all connections are taken. A second port is no answer.
+- [x] **How many connections there are is limited.** Now ARCHITECTURE.md leaves that to a gateway. The checks of health come to the same address, so say to the owner what becomes of them when all connections are taken. A second port is no answer.
   **Done when** callers who only open connections do not keep out one who calls.
 - [ ] **The times and sizes of a program can be set.** _Show first._ They are constants: how long a call may take, waits for its place and may still finish when the program stops, how long a connection may be idle, how large a message may be. They become values in code beside `with_calls_at_once`, and those of today stay for whoever sets none.
   **Done when** a program can set every such number that ARCHITECTURE.md names.
 - [ ] **Answers that nobody takes hold no more memory than calls may.** A call gives its place back when its work is done, and its answer then waits for whoever calls, for up to 100 seconds. Over HTTP/2 one connection can leave 200 of them, each as large as the method makes it.
   **Done when** a caller who leaves all answers cannot make the program hold more of them than it has places.
+- [ ] **An answer that is taken slowly but steadily is never cut off.** _Decide._ The program sees that it moves only when the system takes the next part of it, and Linux takes up to 4 MB at once. So whoever takes 500 KB in a second seems to rest for two of them, and loses the end of an answer of many megabytes when the program stops or another connection needs the place. The system can be told to take less at once, `TCP_NOTSENT_LOWAT`, and for that `socket2` becomes a dependency of the library; tokio brings it already.
+  **Done when** an answer of 8 MB arrives whole at 500 KB in a second, though the program is told to stop meanwhile, or another connection comes when there are as many as may be.
 
 ### 2. One time for a whole chain of calls
 

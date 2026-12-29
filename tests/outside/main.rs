@@ -317,6 +317,30 @@ async fn strangers_do_not_hold_up_the_end() {
     assert!(held_up.is_empty(), "{held_up:?}");
 }
 
+/// Nobody has told the program how many may come. Elsewhere a test has often not enough files itself.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn strangers_who_only_connect_keep_nobody_out() {
+    let library = Library::open(Form::Together).await;
+    let (stay, log) = library.with_silent_ones(600).await;
+    // One is that of whoever has called.
+    assert_eq!(stay, 499);
+    let told = log.matches("there are as many connections as may be");
+    assert_eq!(told.count(), 1, "{log}");
+}
+
+/// Each connection is a file, and the system may give the program fewer than it would take.
+#[cfg(unix)]
+#[tokio::test]
+async fn strangers_who_use_up_all_files_keep_nobody_out() {
+    let mut library = Library::open(Form::Together).await;
+    library.start_with_files("library", 64).await;
+    let (stay, log) = library.with_silent_ones(100).await;
+    assert!(stay < 64, "{stay}");
+    let told = log.matches("the system gives no connection");
+    assert_eq!(told.count(), 1, "{log}");
+}
+
 #[test]
 fn a_program_that_cannot_call_its_neighbour_does_not_start() {
     let address = free().to_string();

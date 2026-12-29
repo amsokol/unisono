@@ -4,6 +4,7 @@
 //! What a contract says beyond proto itself, extensions carry out: each is an interceptor of
 //! Connect with options of its own.
 
+mod connections;
 mod contract;
 mod current;
 mod extension;

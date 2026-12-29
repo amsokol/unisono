@@ -1,0 +1,3 @@
+kind: Added
+body: 'A program says how many connections it takes at once, `Program::with_connections_at_once`, and takes 500 when it does not say it. Before there was no such limit, so anybody could use up the open files of a program without signing in. When one more comes, or the system has no file left, the one that was answered the longest time ago is closed, and never one with a call at work. A program that needs more than 500 at once says so, and its system has to give it as many files.'
+time: 2026-12-29T22:59:37.320550642+01:00

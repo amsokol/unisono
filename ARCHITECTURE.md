@@ -103,21 +103,24 @@ It is the logic behind one or more services: a type with the interface that conn
 
 `Program` takes the contracts of all components and of all their neighbours, and the extensions. Then:
 
-| Function        | What it does                                                                    |
-| --------------- | ------------------------------------------------------------------------------- |
-| `with_mcp_at`   | answers MCP at another address than `/mcp`                                      |
-| `with_calls_at_once` | says how many calls it answers at once: 100, when it is not said           |
-| `component`     | puts the extensions and the check of the answer around services                 |
-| `nearby`        | the way to a component of this program, through memory                          |
-| `at`            | the way to one in another program, over Connect; `.over_mcp("/mcp")` takes MCP instead |
-| `open`          | opens the components that it names, over every protocol, and gives the routes   |
-| `serve`         | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds. Without a call at work it stops at once. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
+| Function                   | What it does                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------- |
+| `with_mcp_at`              | answers MCP at another address than `/mcp`                                      |
+| `with_calls_at_once`       | says how many calls it answers at once: 100, when it is not said                |
+| `with_connections_at_once` | says how many connections it takes at once: 500, when it is not said            |
+| `component`                | puts the extensions and the check of the answer around services                 |
+| `nearby`                   | the way to a component of this program, through memory                          |
+| `at`                       | the way to one in another program, over Connect; `.over_mcp("/mcp")` takes MCP instead |
+| `open`                     | opens the components that it names, over every protocol, and gives the routes   |
+| `serve`                    | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds. Without a call at work it stops at once. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
 
 **A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing. A neighbour in the same program needs no place of its own.
 
-**A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. How many connections there may be, the program does not say; a gateway in front of it does. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
+**A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
 
-**A connection on which nothing moves is let go,** after 100 to 200 seconds: one without a call, and one with a call where only whoever calls could go on, by sending the rest of it or by taking the answer. While the program is at work for one of its calls, or one of them moves, all of them stay: behind a gateway they may be those of different people. When the program stops, one second without a move is enough. So an answer that is taken slowly still arrives whole, and whoever moves on purpose holds up the end too, but for no longer than a call may, 20 seconds.
+**Whoever only connects keeps nobody out.** Each connection is an open file, and a system often lets a program have no more than 1024 of them. When there are as many connections as the program says and one more comes, that one has to go which was answered the longest time ago; without any answer it counts from when it came. The next one does not wait for that: up to a tenth more may be there while others go, which takes a second at most. Whoever is taking an answer goes only when there is no other, and has a second for the rest. A call at work is never cut off: while there is one on every connection, the next one waits. So a check of health, which comes to the same address, gets in too. When the system has no file left before that, one goes in the same way; but then the program has none for its own calls either, so the system has to be told how many it needs. Against thousands of new connections in a second only a gateway helps.
+
+**A connection on which nothing moves is let go,** after 100 to 200 seconds: one without a call, and one with a call where only whoever calls could go on, by sending the rest of it or by taking the answer. While the program is at work for one of its calls, or one of them moves, all of them stay: behind a gateway they may be those of different people. When the program stops, one second without a move is enough. So an answer that is taken slowly still arrives whole, as long as the system takes a part of it from the program in each second: Linux takes up to 4 MB at once, so a larger answer may lose its end when it is taken more slowly than about 1 MB in a second. Whoever moves on purpose holds up the end too, but for no longer than a call may, 20 seconds.
 
 **Nothing waits for another to start.** A component starts when its neighbour is not there, and a call then ends with "unavailable", as at any other time. So nobody calls a neighbour while the program is put together, and a check whether it is ready asks only for what is its own, such as its database: if it asked for neighbours, one that is away would take all others with it. What one part needs of another it is given when it is made, so the code itself has the order, and a circle cannot be written.
 
@@ -131,7 +134,8 @@ The library writes a few lines by itself, and none of them holds what a call say
 
 | Part | What it writes |
 | --- | --- |
-| `unisono::serve` | the program answers, it stops, calls did not finish in time; the system gives no connection, such as when too many files are open |
+| `unisono::serve` | the program answers, it stops, calls did not finish in time |
+| `unisono::connections` | there are as many connections as the program takes, and more come; the system gives none, such as when too many files are open. Each of them once a minute |
 | `unisono::places` | a call waits, because the program answers as many as it can |
 | `unisono::limits` | an answer breaks the contract: its fields and the rules; an input cannot be checked, because a rule of the contract is wrong |
 | `unisono::problem` | the logic gives on an error of a neighbour, or one that its contract does not declare: the code and the name |

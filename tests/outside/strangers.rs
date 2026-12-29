@@ -12,9 +12,9 @@ use tokio::{
 const FIND_BOOKS: &str = "/library.books.v1.BooksService/FindBooks";
 
 /// The frames of HTTP/2 that are needed here.
-const DATA: u8 = 0;
+pub const DATA: u8 = 0;
 const HEADERS: u8 = 1;
-const SETTINGS: u8 = 4;
+pub const SETTINGS: u8 = 4;
 const PING: u8 = 6;
 
 pub struct Stranger {
@@ -30,7 +30,7 @@ pub struct Stranger {
 pub fn strangers() -> [Stranger; 6] {
     // Of an answer they take 0 bytes.
     let nothing_is_taken = frame(SETTINGS, 0, 0, &[0, 4, 0, 0, 0, 0]);
-    let whole = [head_of_a_call(), frame(DATA, 1, 1, b"{}")].concat();
+    let whole = [head_of_a_call(FIND_BOOKS), frame(DATA, 1, 1, b"{}")].concat();
     let silent = |who, says: Vec<u8>| Stranger {
         who,
         says,
@@ -47,7 +47,10 @@ pub fn strangers() -> [Stranger; 6] {
         silent("no more than a greeting", greeting(&[])),
         Stranger {
             answers_pings: true,
-            ..silent("half of a call over HTTP/2", greeting(&head_of_a_call()))
+            ..silent(
+                "half of a call over HTTP/2",
+                greeting(&head_of_a_call(FIND_BOOKS)),
+            )
         },
         Stranger {
             answers_pings: true,
@@ -123,21 +126,21 @@ impl Staying {
 }
 
 /// How a client of HTTP/2 begins, and what it says after that.
-fn greeting(then: &[u8]) -> Vec<u8> {
+pub fn greeting(then: &[u8]) -> Vec<u8> {
     let begin = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     [begin, &*frame(SETTINGS, 0, 0, &[]), then].concat()
 }
 
-fn frame(kind: u8, flags: u8, stream: u32, said: &[u8]) -> Vec<u8> {
+pub fn frame(kind: u8, flags: u8, stream: u32, said: &[u8]) -> Vec<u8> {
     let length = u32::try_from(said.len()).unwrap().to_be_bytes();
     let head = [length[1], length[2], length[3], kind, flags];
     [&head, &stream.to_be_bytes()[..], said].concat()
 }
 
-/// `POST` to the method, with JSON. The names stand in the table that HTTP/2 has for them.
-fn head_of_a_call() -> Vec<u8> {
+/// `POST` to this path, with JSON. The names stand in the table that HTTP/2 has for them.
+pub fn head_of_a_call(path: &str) -> Vec<u8> {
     let text = |text: &str| [&[u8::try_from(text.len()).unwrap()], text.as_bytes()].concat();
-    let (path, form) = (text(FIND_BOOKS), text("application/json"));
+    let (path, form) = (text(path), text("application/json"));
     let fields: [&[u8]; 6] = [
         &[0x83, 0x86, 0x04],
         &path,

@@ -27,9 +27,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Added
+
+- A program says how many connections it takes at once, `Program::with_connections_at_once`, and takes 500 when it does not say it. Before there was no such limit, so anybody could use up the open files of a program without signing in. When one more comes, or the system has no file left, the one that was answered the longest time ago is closed, and never one with a call at work. A program that needs more than 500 at once says so, and its system has to give it as many files.
+
 ### Security
 
-- Nobody holds a connection or the end of a program for as long as they like any more. A caller who never sends the rest of a call, or never takes the answer, is let go when nothing has moved for 100 seconds; before, one over HTTP/2 stayed for ever. When the program is told to stop, it waits for calls at work alone, up to 20 seconds as before: half a request, an answer that nobody takes or a client that has gone without a word no longer hold it up for all of them. When the system gives no connection, the log of `unisono::serve` says so and the program tries again, where some such errors ended it before.
+- Nobody holds a connection or the end of a program for as long as they like any more. A caller who never sends the rest of a call, or never takes the answer, is let go when nothing has moved for 100 seconds; before, one over HTTP/2 stayed for ever. When the program is told to stop, it waits for calls at work alone, up to 20 seconds as before: half a request, an answer that nobody takes or a client that has gone without a word no longer hold it up for all of them. When the system gives no connection, the log of `unisono::connections` says so and the program tries again, where some such errors ended it before.
 
 ### Internal
 
