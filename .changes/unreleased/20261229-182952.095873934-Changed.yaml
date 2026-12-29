@@ -1,3 +1,0 @@
-kind: Changed
-body: '`traceparent` goes on to a neighbour with the step that came, when no extension makes one of its own. Until now each call went out with a number for a step that nobody had made.'
-time: 2026-12-29T18:29:52.095873934+01:00

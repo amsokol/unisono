@@ -1,3 +1,0 @@
-kind: Changed
-body: '`log::Calls` writes one line for every call, also for one that breaks off before its work, and says `answered` or `stopped`. A call that an extension refuses before it is read was `refused`, and is now `answered` with the code of the error. An extension of your own that stands around `log::Calls` has to pass `follow` on too.'
-time: 2026-12-29T18:29:51.98215137+01:00

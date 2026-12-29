@@ -1,3 +1,0 @@
-kind: Added
-body: '`unisono-otel`, a package of its own: every call is a step in one chain through all programs, over every protocol and in memory, and each line of the log belongs to the step in which it was written. Both go to a collector of OpenTelemetry at the one address that the program names. Whoever does not take the package gets none of its dependencies, and none of what it sends holds what a call says.'
-time: 2026-12-29T18:29:51.279157581+01:00
