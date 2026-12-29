@@ -299,17 +299,29 @@ func TestAnAgentIsToldTheNameOfAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = session.Close() }()
+	told := func(input map[string]any) string {
+		answer, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "GetBook", Arguments: input})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := answer.Content[0].(*mcp.TextContent)
+		return text.Text
+	}
 	for id, expected := range map[string]string{
 		"unknown": "not_found (BOOK_NOT_FOUND): No such book.",
 		"library": "unknown",
 	} {
-		answer, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "GetBook", Arguments: map[string]any{"id": id}})
-		if err != nil {
-			t.Fatal(err)
+		if text := told(map[string]any{"id": id}); text != expected {
+			t.Errorf("%s: %s", id, text)
 		}
-		if text, isText := answer.Content[0].(*mcp.TextContent); !isText || text.Text != expected {
-			t.Errorf("%s: %v", id, answer.Content[0])
-		}
+	}
+	// The schema says that there are no other fields.
+	if text := told(map[string]any{"id": "a", "number": "b"}); !strings.HasPrefix(text, "invalid_argument: ") ||
+		!strings.Contains(text, `"number"`) {
+		t.Errorf("a field that is not there: %s", text)
+	}
+	if text := told(map[string]any{strings.Repeat("ä", 200_000): 1}); len(text) > 1000 {
+		t.Errorf("a long name is told again with %d bytes", len(text))
 	}
 }
 

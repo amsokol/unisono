@@ -37,6 +37,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 - In Rust a caller tells the errors of a neighbour apart with `TakeCopy::of(&error)`, which also looks whose error it is. In a `match` without `_` the compiler says when the method has one more.
 - In Rust a test puts a stand-in in the place of a neighbour, also of one that is not written yet: `unisono::test_support::stand_in::<TakeCopy>(|wanted| …)`, behind the feature `test_support`. It needs only the methods that the test calls, and the program holds it to the contract as it holds the neighbour.
 
+### Changed
+
+- MCP for Rust and for Go: an agent that names a field which the tool does not have is told so, and the method is not called; in Rust it also hears which fields there are. Before, the field was passed over and the answer was one to another question. For a program that calls over MCP nothing changes, as over Connect.
+
 ## 0.3.0 - 2026-12-29
 
 ### Breaking

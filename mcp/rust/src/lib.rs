@@ -7,6 +7,7 @@
 //! `protoc-gen-unisono` writes of a contract.
 
 mod client;
+mod input;
 mod server;
 
 pub use client::McpTransport;

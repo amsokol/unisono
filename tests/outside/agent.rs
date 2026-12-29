@@ -136,6 +136,31 @@ async fn a_tool_gives_the_answer_of_its_method() {
     }
 }
 
+/// The schema says that there are no other fields. An agent that is not told of its mistake gets an
+/// answer to another question. A program over Connect may be newer than this one, so there it is
+/// passed over.
+#[tokio::test]
+async fn an_agent_hears_that_a_field_is_not_there() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let anna = library.token("anna");
+        let loans = Agent::connect(&library.loans, Some(&anna)).await;
+        let input = json!({ "bookId": NOVEL, "day": 3 });
+        let refused = loans.call("LendBook", &input).await.unwrap_err();
+        assert!(refused.starts_with("invalid_argument: "), "{refused}");
+        assert!(refused.contains("\"day\""), "{refused}");
+        // Whoever looks at each call has seen this one too, and no book was lent.
+        assert_eq!(library.times("BOOK_LENT"), 1, "{form:?}");
+        let mine = loans.call("ListLoans", &json!({})).await.unwrap();
+        assert_eq!(mine, json!({}), "{form:?}");
+        // Proto has two names for a field, and both are good.
+        let input = json!({ "book_id": NOVEL, "days": 3 });
+        loans.call("LendBook", &input).await.unwrap();
+        let input = json!({ "bookId": NOVEL, "day": 3 });
+        library.call(LEND_BOOK, Some(&anna), &input).await.good();
+    }
+}
+
 /// Without a token an agent may use what is open to everybody, and as soon as it wants more it is
 /// told where to sign in, in the answer of HTTP: there a client of MCP looks for it.
 #[tokio::test]
@@ -151,17 +176,22 @@ async fn a_strange_agent_is_told_where_to_sign_in() {
         let request = request.header(ACCEPT, "application/json, text/event-stream");
         Reply::read(request.send().await.unwrap()).await
     };
-    let call = |tool: &str| {
+    let call = |tool: &str, input: Value| {
         json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": tool, "arguments": { "id": NOVEL } },
+            "params": { "name": tool, "arguments": input },
         })
     };
     let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
     // The program with the loans has nothing for strangers, so it does not even name its tools.
     for (program, message) in [
-        (&library.books, call("GetBook")),
-        (&library.loans, call("ListLoans")),
+        (&library.books, call("GetBook", json!({ "id": NOVEL }))),
+        // What is wrong with its input it hears when it has signed in.
+        (
+            &library.books,
+            call("GetBook", json!({ "id": NOVEL, "wrong": 1 })),
+        ),
+        (&library.loans, call("ListLoans", json!({}))),
         (&library.loans, list),
     ] {
         let refused = ask(program, &message).await;

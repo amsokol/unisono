@@ -59,7 +59,7 @@ func (c *clientStream) CloseSend() error   { return nil }
 func (c *clientStream) Close() error       { return nil }
 
 func (c *clientStream) Send(message any) error {
-	return codec.MarshalWrite(c.ctx, &c.input, message)
+	return ofProgram.MarshalWrite(c.ctx, &c.input, message)
 }
 
 func (c *clientStream) Receive(message any) error {
@@ -98,7 +98,7 @@ func (c *clientStream) Receive(message any) error {
 	if err != nil {
 		return err
 	}
-	return codec.UnmarshalRead(c.ctx, bytes.NewReader(output), message)
+	return ofProgram.UnmarshalRead(c.ctx, bytes.NewReader(output), message)
 }
 
 // fromEvents gives the answer among the events of a stream. Others may come before it, such as one

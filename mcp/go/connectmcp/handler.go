@@ -58,7 +58,7 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 			}
 			name, named := asked.Params.Meta[methodKey].(string)
 			if spec, found := has[name]; found && spec.StreamType == connect.StreamTypeUnary {
-				return call(server, spec)(ctx, asked)
+				return call(server, spec, ofProgram)(ctx, asked)
 			}
 			if named {
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "There is no such method."}
@@ -91,7 +91,7 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 				OutputSchema: tool.OutputSchema,
 				Annotations:  tool.Annotations,
 				Meta:         tool.Meta,
-			}, call(server, spec)); err != nil {
+			}, call(server, spec, ofAgent)); err != nil {
 				return nil, err
 			}
 		}
@@ -213,8 +213,8 @@ func (h *heldResponse) send(w http.ResponseWriter) {
 	_, _ = h.body.WriteTo(w)
 }
 
-// call makes a tool of a method.
-func call(server *connect.Server, spec connect.Spec) mcp.ToolHandler {
+// call makes a tool of a method. The codec reads the input.
+func call(server *connect.Server, spec connect.Spec, codec *connectproto.JSONCodec) mcp.ToolHandler {
 	return func(ctx context.Context, asked *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		info := &connect.CallInfo{Spec: spec, Protocol: Protocol, Codec: connect.CodecNameJSON}
 		info.PeerAddr, _ = ctx.Value(peerKey{}).(string)
@@ -223,7 +223,7 @@ func call(server *connect.Server, spec connect.Spec) mcp.ToolHandler {
 				info.RequestHeader().SetValues(name, values)
 			}
 		}
-		stream := &serverStream{ctx: ctx, input: asked.Params.Arguments}
+		stream := &serverStream{ctx: ctx, codec: codec, input: asked.Params.Arguments}
 		if err := answer(ctx, server, info, stream); err != nil {
 			said := told(err)
 			if refused, held := ctx.Value(refusalKey{}).(*refusal); held && said.Code() == connect.CodeUnauthenticated {
@@ -282,12 +282,21 @@ func text(err *connect.Error) string {
 	return told
 }
 
-// The codec is the one of Connect, so an answer is the same.
-var codec = connectproto.NewJSONCodec()
+// The codecs are the one of Connect, so an answer is the same. It passes over a field that the
+// contract does not have, because whoever sent it may be a newer program. An agent has just read the
+// schema, so for it the field is a mistake, and the answer would be one to another question.
+var ofProgram, ofAgent = connectproto.NewJSONCodec(), strict()
+
+func strict() *connectproto.JSONCodec {
+	codec := connectproto.NewJSONCodec()
+	codec.UnmarshalOptions.DiscardUnknown = false
+	return codec
+}
 
 // A serverStream is one call of a tool: one message in, one out.
 type serverStream struct {
 	ctx    context.Context //nolint:containedctx // A stream lives as long as its call.
+	codec  *connectproto.JSONCodec
 	input  json.RawMessage
 	read   bool
 	output bytes.Buffer
@@ -301,14 +310,24 @@ func (s *serverStream) Receive(message any) error {
 	if len(s.input) == 0 {
 		s.input = json.RawMessage("{}")
 	}
-	if err := codec.UnmarshalRead(s.ctx, bytes.NewReader(s.input), message); err != nil {
-		return connect.Errorf(connect.CodeInvalidArgument, "The input cannot be read: %v", err)
+	if err := s.codec.UnmarshalRead(s.ctx, bytes.NewReader(s.input), message); err != nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "The input cannot be read: %s", shortened(err.Error()))
 	}
 	return nil
+}
+
+// The error names what the caller has sent, which can be as long as they like.
+const longestReason = 500
+
+func shortened(reason string) string {
+	if len(reason) <= longestReason {
+		return reason
+	}
+	return strings.ToValidUTF8(reason[:longestReason], "") + "…"
 }
 
 func (s *serverStream) SendHeaders() error { return nil }
 
 func (s *serverStream) Send(message any) error {
-	return codec.MarshalWrite(s.ctx, &s.output, message)
+	return s.codec.MarshalWrite(s.ctx, &s.output, message)
 }

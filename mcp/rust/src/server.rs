@@ -36,10 +36,10 @@ use rmcp::{
     },
 };
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
-use crate::{ERROR, METHOD};
+use crate::{ERROR, METHOD, input::unknown_field};
 
 /// The most that a message may bring. It is read into JSON values, and those take about a hundred
 /// times the memory of a text such as `[0,0,…]`. What is larger goes over Connect.
@@ -231,8 +231,17 @@ impl ServerHandler for Handler {
         let Some((path, service)) = found else {
             return Err(ErrorData::invalid_params("There is no such tool.", None));
         };
+        let input = call.arguments.unwrap_or_default();
+        // Only an agent calls by the name of the tool.
+        let tool = self.0.tools.iter().find(|tool| tool.name == call.name);
+        let tool = tool.filter(|_| named.is_none());
+        let wrong = tool.and_then(|tool| unknown_field(&tool.input_schema, &input));
+        let input = match wrong {
+            Some(_) => UNREADABLE.to_owned(),
+            None => Value::Object(input).to_string(),
+        };
         let asked = context.extensions.get::<Parts>();
-        let answer = answer(service, path, call.arguments.unwrap_or_default(), asked);
+        let answer = answer(service, path, input, asked);
         let hung_up = async {
             let version = context.protocol_version();
             if version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28) {
@@ -245,9 +254,12 @@ impl ServerHandler for Handler {
             // Nobody reads what is said now.
             () = hung_up => Err(ConnectError::canceled("The caller has hung up.")),
         };
-        match answer {
-            Ok(answer) => Ok(CallToolResult::structured(answer).into()),
-            Err(error) => {
+        match (answer, wrong) {
+            (Ok(answer), _) => Ok(CallToolResult::structured(answer).into()),
+            (Err(error), Some(wrong)) if error.code == ErrorCode::InvalidArgument => {
+                Ok(told(&ConnectError::invalid_argument(wrong)).into())
+            }
+            (Err(error), _) => {
                 if error.code == ErrorCode::Unauthenticated
                     && let Some(refused) = asked.and_then(|asked| asked.extensions.get::<Refused>())
                 {
@@ -259,19 +271,24 @@ impl ServerHandler for Handler {
     }
 }
 
+/// Goes to the method in place of an input with a field that is not there. No method runs with it, but
+/// the call passes all that stands around the method, as it does with any other input that cannot be
+/// read: whoever has to sign in hears that first, and the log has its line.
+const UNREADABLE: &str = "[";
+
 /// Calls the method as a client of Connect would. What layers have put into the extensions of the
 /// request goes along, as it does over the other protocols.
 async fn answer(
     service: &Methods,
     path: &str,
-    input: Map<String, Value>,
+    input: String,
     asked: Option<&Parts>,
 ) -> Result<Value, ConnectError> {
     let broken = |error: serde_json::Error| {
         ConnectError::internal("The answer of the method cannot be read.").with_source(error)
     };
     let mut request = http::Request::post(path)
-        .body(Body::from(Value::Object(input).to_string()))
+        .body(Body::from(input))
         .map_err(|error| {
             ConnectError::internal("The method cannot be called.").with_source(error)
         })?;
