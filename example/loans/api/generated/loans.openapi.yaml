@@ -108,7 +108,6 @@ components:
       title: LendBookResponse
       required:
         - loan
-      additionalProperties: false
     library.loans.v1.ListLoansRequest:
       type: object
       title: ListLoansRequest
@@ -123,7 +122,6 @@ components:
           title: loans
           description: The loans, the oldest first.
       title: ListLoansResponse
-      additionalProperties: false
     library.loans.v1.Loan:
       type: object
       properties:
@@ -144,7 +142,6 @@ components:
         - bookId
         - title
         - due
-      additionalProperties: false
       description: A book that is lent.
     "library.loans.v1.LoansService.LendBookError":
       type: "string"

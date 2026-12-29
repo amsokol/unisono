@@ -49,6 +49,14 @@ They do not say that a value in an answer may be longer or larger now, or one th
 
 One more error breaks nobody: a `match` without `_` stops compiling, and that is how a caller in the same repository hears of it. To any other caller it is an error without a name that they know.
 
+**One more field, or one more value of an enum, needs no new version.** In answers the two descriptions leave room for it: an enum is a string there, with the values that are known in its description, and other fields are not forbidden. So a client that is made from them goes on working. For an input they stay strict, because whoever calls knows what they send. A message that an input and an answer share is open in both in OpenAPI, which has one schema for it. Three things stay as the contract has them:
+
+- `in` or `const` at an enum in an answer is a promise that nothing else comes, and the descriptions keep it;
+- whoever checks answers against the contract themselves refuses with `defined_only` what is newer than their copy of it;
+- a component that hands on an enum of a neighbour in an answer of its own is checked in the same way, so it learns the new value first.
+
+To take a value out breaks, as buf says.
+
 **A change that breaks goes into a new version of the package,** `v2` beside `v1`. When it is known that nobody is hurt, `ignore_only` in `buf.yaml` names the rule and the file with the method. There the rule is silent for the whole file, so it goes out again with the next release. A package that is still tried out is called `v1alpha1`, and `ignore_unstable_packages: true` leaves it alone.
 
 ### What is made of it
@@ -156,7 +164,7 @@ All of them are at the one address of the program:
 
 | Address                                      | What it is                                                  | Opened by                           |
 | -------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
-| `/<package>.<Service>/<Method>`              | a method, over Connect, gRPC and gRPC-Web                   | `open`                              |
+| `/<package>.<Service>/<Method>`              | a method, over Connect, gRPC and gRPC-Web; one that only reads also with `GET`, as Connect has it | `open`                              |
 | `/mcp`, or what `with_mcp_at` says           | the same methods over MCP                                   | `open`                              |
 | `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())` |
 | any that the application says, such as `/health/live` and `/health/ready` | whether the program runs, and whether it can work: `{"status":"UP"}`, or 503 and `DOWN`. What it needs for its work, the application checks; however many ask at once, one check is at work | the application, `.route("/health/ready", health::ready(check))` |
@@ -213,7 +221,7 @@ An error arrives as a text for an agent and whole, with its code and details, fo
 
 ## Several languages
 
-Common to all are the contracts, what the rules of buf say, the two descriptions and [the tests that look from outside](tests/outside). For each language there are the library, the code of the extensions and the package for MCP. Components in one program are in one language; any other pair calls over the network. A program in a language that unisono knows nothing of [calls a component](README.md#how-to-call-it-from-another-language) all the same.
+Common to all are the contracts, what the rules of buf say, the two descriptions and [the tests that look from outside](tests/outside). For each language there are the library, the code of the extensions and the package for MCP. Components in one program are in one language; any other pair calls over the network. A program in a language that unisono knows nothing of [calls a component](README.md#how-to-call-a-component-over-the-network) all the same.
 
 **A language is ready when its example passes the same tests:** they start the programs `library`, `books` and `loans` from the folder that `PROGRAMS` names and know nothing of what is inside. They themselves are written in Rust.
 

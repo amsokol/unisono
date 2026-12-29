@@ -42,7 +42,11 @@ func openAPI(c *contract.Contract) ([]byte, error) {
 		services = append(services, string(method.Parent().FullName()))
 		operations[method.FullName()] = operation(method)
 	}
-	files, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: withOperations(c.Files, operations)})
+	answers, err := openAnswers(methods)
+	if err != nil {
+		return nil, err
+	}
+	files, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: withNotes(c.Files, operations, answers)})
 	if err != nil {
 		return nil, err
 	}
@@ -90,10 +94,11 @@ func operation(method protoreflect.MethodDescriptor) *openapiv3.Operation {
 	return says
 }
 
-// withOperations gives the files with one thing more: each method has its operation in the option of
-// OpenAPI, which the converter reads.
-func withOperations(
-	contract []*descriptorpb.FileDescriptorProto, operations map[protoreflect.FullName]*openapiv3.Operation,
+// withNotes gives the files with what the converter cannot know of methods, messages and fields. It
+// reads it in the options of OpenAPI and in the comments.
+func withNotes(
+	contract []*descriptorpb.FileDescriptorProto,
+	operations map[protoreflect.FullName]*openapiv3.Operation, answers answerNotes,
 ) []*descriptorpb.FileDescriptorProto {
 	var files []*descriptorpb.FileDescriptorProto
 	for _, file := range contract {
@@ -109,6 +114,7 @@ func withOperations(
 				}
 			}
 		}
+		answers.on(file)
 		files = append(files, file)
 	}
 	return files

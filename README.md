@@ -172,11 +172,43 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
 What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and all that `buf lint` looks at in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
 
-## How to call it from another language
+## How to call a component over the network
 
-Nothing of unisono is needed for it. Every method is a `POST` with JSON, whoever calls signs in with `Authorization: Bearer <token>`, and `<name>.openapi.yaml` says the rest, so a generator that reads OpenAPI 3.1 writes the client. At the same address answers gRPC, for which the client is made from the `.proto`.
+Nothing of unisono is needed for it. A program answers in all these ways at once, at one address, and whoever calls takes the first one that fits:
 
-**In Java with Spring Boot 4** the [OpenAPI Generator](https://openapi-generator.tech/docs/generators/java) does it, tried with 7.29.0 on the books of the example. It makes a client over `RestClient`, which needs `spring-boot-starter-restclient`, and for the names of the errors `com.google.api.grpc:proto-google-common-protos`:
+| Who calls | What they take | How the call goes | HTTP |
+| --- | --- | --- | --- |
+| A program in a language that has [Connect](https://connectrpc.com/docs/introduction/): Go, Rust, TypeScript, JavaScript, Python, Kotlin, Swift or Dart | the `.proto`; the plugin of Connect writes the client | Connect: a `POST`, in the binary form of proto or in JSON. Told to, the same client speaks gRPC or gRPC-Web, and in a browser all but gRPC | 1.1 or 2; for gRPC 2 |
+| A program in a language that has only gRPC, such as Java | the `.proto`; the plugin of gRPC writes the client | gRPC | 2, all the way |
+| A program that wants nothing to do with proto | `<name>.openapi.yaml`; a generator that reads OpenAPI 3.1 writes the client, or nobody does: `curl` is enough | the same `POST`, in JSON | 1.1 or 2 |
+| An agent | nothing: it asks for the list of tools, those methods that the contract marks | MCP, at `/mcp` | 1.1 or 2 |
+
+A call without any client:
+
+```bash
+curl http://books.internal:8080/library.books.v1.BooksService/FindBooks \
+  --header 'Content-Type: application/json' --data '{"title": "dra"}'
+```
+
+- **Who calls** is said in the same way in all of them: `Authorization: Bearer <token>`.
+- **The `.proto` alone is not enough:** it imports the options, ours and those of protovalidate. `buf export <folder of the contract> --output <folder>`, run where the contract lies and after `mise run protos`, puts it there with all that it needs. It is in edition 2024: `protoc` reads that from version 32 on, and the plugin for the language has to know it too.
+- **A program speaks without TLS.** What stands in front of it adds that, and for gRPC it has to speak HTTP/2 with the program too.
+
+Tried so far are clients in Rust and Go for the first row, in Rust for the second and in Java for the third, and Claude Code for the last.
+
+### When a component is newer than its caller
+
+A contract grows without a new version: a method, a field, a value of an enum. An older client goes on working. What is left to whoever writes the caller:
+
+- **Every enum has a branch for a value that the caller does not know,** and it does something sensible: shows the name as it is, or passes the item over. By OpenAPI and MCP an enum in an answer is a string, and its description names the values that were known. In the code that is made from proto such a value is there as its number, `Unknown(9)` in Rust.
+- **Code that is made from proto stays with the binary form.** Connect for Go and Rust takes it by itself, and for the web it is told `useBinaryFormat: true`. In JSON a value that is not known cannot be seen any more: Go and TypeScript leave the field empty, and Rust refuses the whole answer. MCP is JSON too.
+- **The component goes first, then those who call it.** An older component does not know what is newer in a question. As a rule it refuses a value, but it passes over a field without a word.
+
+A list that grows every week is no enum but data: a string in the contract, and a method that gives the list.
+
+### In Java with Spring Boot 4
+
+The [OpenAPI Generator](https://openapi-generator.tech/docs/generators/java) does it, tried with 7.29.0 on the books of the example. It makes a client over `RestClient`, which needs `spring-boot-starter-restclient`, and for the names of the errors `com.google.api.grpc:proto-google-common-protos`:
 
 ```xml
 <plugin>
@@ -201,7 +233,7 @@ Nothing of unisono is needed for it. Every method is a `POST` with JSON, whoever
           <useSpringBoot4>true</useSpringBoot4>
           <useJackson3>true</useJackson3>
           <openApiNullable>false</openApiNullable>
-          <!-- Without it the client breaks at the first value that is newer than itself. -->
+          <!-- `fromValue` gives it for a name that is newer than the client, and does not throw. -->
           <enumUnknownDefaultCase>true</enumUnknownDefaultCase>
         </configOptions>
       </configuration>
@@ -210,11 +242,25 @@ Nothing of unisono is needed for it. Every method is a `POST` with JSON, whoever
 </plugin>
 ```
 
-The errors that the contract names for a method are an enum, and the answer has the name of the one that happened. Connect puts it into a detail, as a message of protobuf:
+An enum in an answer is a string, and beside it stands the enum with the values that this client knows:
 
 ```java
 var client = new ApiClient().setBasePath("http://books.internal:8080");
 client.setBearerToken(() -> token);
+var books = new BooksServiceApi(client);
+for (var book : books.findBooks(new LibraryBooksV1FindBooksRequest().title("dra"), null, null).getBooks()) {
+  switch (LibraryBooksV1Genre.fromValue(book.getGenre())) {
+    case GENRE_NOVEL -> …
+    case GENRE_POETRY -> …
+    // One that is newer than this client. `book.getGenre()` has its name.
+    case GENRE_UNSPECIFIED, UNKNOWN_DEFAULT_OPEN_API -> …
+  }
+}
+```
+
+The errors that the contract names for a method are an enum too, and the answer has the name of the one that happened. Connect puts it into a detail, as a message of protobuf:
+
+```java
 var copies = new CopiesServiceApi(client);
 try {
   copies.takeCopy(new LibraryBooksV1TakeCopyRequest().id("dracula"), null, null);
@@ -249,7 +295,7 @@ What to know of it:
 - **`debug`,** which stands beside `value` in a detail, has the same as JSON, but it is there for people: Connect forbids a client to depend on it.
 - **`ConnectError`,** the class for the whole error, needs one more setting: Connect writes the `value` of a detail in Base64 without padding, and Jackson refuses that. A mapper with `defaultBase64Variant(Base64Variants.MIME_NO_LINEFEEDS.withReadPadding(PaddingReadBehaviour.PADDING_ALLOWED))` reads it, and `ApiClient` takes one.
 - **A `oneof` of proto** becomes a field for each choice, of which one is set. Java does not check that it is only one; the component does.
-- **Nothing refers to the enums of the errors** in the description. A generator that leaves such schemas out has to be told to keep them; this one does by itself.
+- **Nothing refers to the enums of the errors** in the description, nor to one that only answers have. A generator that leaves such schemas out has to be told to keep them; this one does by itself.
 - **To try it,** start `books` of the example. The program `library` keeps `CopiesService` to itself.
 
 ## Read on

@@ -158,6 +158,26 @@ async fn an_enum_takes_the_names_that_it_has() {
     }
 }
 
+/// As Connect has it, for whoever wants to keep the answer for a while.
+#[tokio::test]
+async fn a_method_that_only_reads_answers_a_get_too() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let anna = library.token("anna");
+        let get = async |method: &str, message: &str| {
+            let query = format!("connect=v1&encoding=json&message={message}");
+            let address = format!("{}?{query}", library.address(method));
+            let call = library.http.get(address).bearer_auth(&anna);
+            call.send().await.unwrap()
+        };
+        let found = Reply::read(get(FIND_BOOKS, "%7B%22title%22%3A%22dra%22%7D").await).await;
+        assert_eq!(found.good()["books"][0]["id"], "dracula", "{form:?}");
+        let lent = get(LEND_BOOK, "%7B%22bookId%22%3A%22dracula%22%7D").await;
+        assert_eq!(lent.status(), 405, "{form:?}");
+        assert_eq!(library.times("BOOK_LENT"), 0, "{form:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_stranger_is_told_where_to_sign_in() {
     for form in FORMS {

@@ -47,7 +47,6 @@
         "required": [
           "loan"
         ],
-        "additionalProperties": false,
         "$defs": {
           "google.protobuf.Timestamp": {
             "type": "string",
@@ -83,7 +82,6 @@
               "title",
               "due"
             ],
-            "additionalProperties": false,
             "description": "A book that is lent."
           }
         }
@@ -117,7 +115,6 @@
           }
         },
         "title": "ListLoansResponse",
-        "additionalProperties": false,
         "$defs": {
           "google.protobuf.Timestamp": {
             "type": "string",
@@ -153,7 +150,6 @@
               "title",
               "due"
             ],
-            "additionalProperties": false,
             "description": "A book that is lent."
           }
         }

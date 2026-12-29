@@ -52,7 +52,15 @@ func tools(c *contract.Contract) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	schemas, err := schemasOf(c)
+	questions, err := schemasOf(c.Files)
+	if err != nil {
+		return nil, err
+	}
+	open, err := openAnswers(methods)
+	if err != nil {
+		return nil, err
+	}
+	answers, err := schemasOf(withNotes(c.Files, nil, open))
 	if err != nil {
 		return nil, err
 	}
@@ -74,11 +82,11 @@ func tools(c *contract.Contract) ([]byte, error) {
 		if told := comment(method.Parent()); told != "" && !slices.Contains(list.Services, service{of, told}) {
 			list.Services = append(list.Services, service{of, told})
 		}
-		input, err := schemas.of(method.Input())
+		input, err := questions.of(method.Input())
 		if err != nil {
 			return nil, err
 		}
-		output, err := schemas.of(method.Output())
+		output, err := answers.of(method.Output())
 		if err != nil {
 			return nil, err
 		}
@@ -124,13 +132,14 @@ func comment(above protoreflect.Descriptor) string {
 }
 
 // The schemas of all messages, by their full names. The same program writes them as writes the
-// ones in the description for OpenAPI, so both say the same.
+// ones in the description for OpenAPI, so both say the same. Those for questions and those for
+// answers are two: a message may be in both.
 type schemas map[string]json.RawMessage
 
 const definitions = "$defs"
 
-func schemasOf(c *contract.Contract) (schemas, error) {
-	files, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: c.Files})
+func schemasOf(contract []*descriptorpb.FileDescriptorProto) (schemas, error) {
+	files, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: contract})
 	if err != nil {
 		return nil, err
 	}

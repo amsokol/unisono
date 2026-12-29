@@ -92,12 +92,15 @@ components:
           format: int32
           description: How many copies stand on the shelf.
         genre:
+          type: string
           not:
             enum:
               - GENRE_UNSPECIFIED
           title: genre
-          description: Its genre.
-          $ref: '#/components/schemas/library.books.v1.Genre'
+          description: |-
+            Its genre.
+
+            Known values: GENRE_NOVEL, GENRE_POETRY. A newer service may give others.
       title: Book
       required:
         - id
@@ -105,7 +108,6 @@ components:
         - author
         - copies
         - genre
-      additionalProperties: false
       description: A book of the library.
     "library.books.v1.BooksService.GetBookError":
       type: "string"
@@ -146,7 +148,6 @@ components:
           title: books
           description: The books that were found, by their titles.
       title: FindBooksResponse
-      additionalProperties: false
     library.books.v1.Genre:
       type: string
       title: Genre
@@ -178,7 +179,6 @@ components:
       title: GetBookResponse
       required:
         - book
-      additionalProperties: false
     library.books.v1.TakeCopyRequest:
       type: object
       properties:
@@ -202,7 +202,6 @@ components:
       title: TakeCopyResponse
       required:
         - book
-      additionalProperties: false
   securitySchemes:
     "bearer":
       type: "http"

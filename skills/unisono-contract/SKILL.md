@@ -26,6 +26,8 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **A text, a list or a map without a longest length,** also deep inside of a message. A `pattern` alone does not count.
 - **A default that nobody tells of.** The comment of the field says it: "14, when it is not said".
 - **A field of an answer that is always there, without `required`.** Every caller then handles its absence, and nobody notices when it is gone.
+- **An enum for a list that grows all the time.** One more value breaks nobody, but every caller has to learn it. Such a list is data: a string, and a method that gives the list.
+- **`in` or `const` at an enum of an answer.** It promises that no other value ever comes. To keep out the zero, write `not_in: [0]`.
 - **Everything as a tool.** An agent gets whole tasks, not the steps of one.
 - **A method for neighbours in the service that is open.** It belongs into a service of its own.
 - **One question for each item.** The neighbour may be in another program, so a method takes the whole list.

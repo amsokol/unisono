@@ -58,7 +58,6 @@
           }
         },
         "title": "FindBooksResponse",
-        "additionalProperties": false,
         "$defs": {
           "library.books.v1.Book": {
             "type": "object",
@@ -85,14 +84,14 @@
                 "description": "How many copies stand on the shelf."
               },
               "genre": {
+                "type": "string",
                 "not": {
                   "enum": [
                     "GENRE_UNSPECIFIED"
                   ]
                 },
                 "title": "genre",
-                "description": "Its genre.",
-                "$ref": "#/$defs/library.books.v1.Genre"
+                "description": "Its genre.\n\nKnown values: GENRE_NOVEL, GENRE_POETRY. A newer service may give others."
               }
             },
             "title": "Book",
@@ -103,18 +102,7 @@
               "copies",
               "genre"
             ],
-            "additionalProperties": false,
             "description": "A book of the library."
-          },
-          "library.books.v1.Genre": {
-            "type": "string",
-            "title": "Genre",
-            "enum": [
-              "GENRE_UNSPECIFIED",
-              "GENRE_NOVEL",
-              "GENRE_POETRY"
-            ],
-            "description": "What kind of book it is."
           }
         }
       },
@@ -159,7 +147,6 @@
         "required": [
           "book"
         ],
-        "additionalProperties": false,
         "$defs": {
           "library.books.v1.Book": {
             "type": "object",
@@ -186,14 +173,14 @@
                 "description": "How many copies stand on the shelf."
               },
               "genre": {
+                "type": "string",
                 "not": {
                   "enum": [
                     "GENRE_UNSPECIFIED"
                   ]
                 },
                 "title": "genre",
-                "description": "Its genre.",
-                "$ref": "#/$defs/library.books.v1.Genre"
+                "description": "Its genre.\n\nKnown values: GENRE_NOVEL, GENRE_POETRY. A newer service may give others."
               }
             },
             "title": "Book",
@@ -204,18 +191,7 @@
               "copies",
               "genre"
             ],
-            "additionalProperties": false,
             "description": "A book of the library."
-          },
-          "library.books.v1.Genre": {
-            "type": "string",
-            "title": "Genre",
-            "enum": [
-              "GENRE_UNSPECIFIED",
-              "GENRE_NOVEL",
-              "GENRE_POETRY"
-            ],
-            "description": "What kind of book it is."
           }
         }
       },
