@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- In the example the contract of a component and all that is made of it lie in the folder `api` of the component, and all that a machine has written lies in `api/generated`, the code by its language. Which folders these are is said by `buf.gen.yaml` alone.
+
 ## 0.2.0 - 2026-12-29
 
 ### Breaking

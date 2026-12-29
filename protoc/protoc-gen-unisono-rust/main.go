@@ -8,7 +8,7 @@
 //
 // What it is told with `opt`:
 //
-//   - tools=../../books.mcp.json: where the file is that protoc-gen-unisono writes, seen from that of
+//   - tools=../books.mcp.json: where the file is that protoc-gen-unisono writes, seen from that of
 //     the contract.
 //   - packaging=false: only the contract is written, and no lib.rs. The code may then lie as anybody
 //     likes, such as in a folder for each plugin with the modules of protoc-gen-buffa-packaging.
@@ -100,7 +100,7 @@ func write(c *contract.Contract) (map[string]string, error) {
 		return files, nil
 	}
 	if says.tools == "" {
-		return nil, errors.New("say where the tools of MCP are, such as `opt: tools=../../books.mcp.json`")
+		return nil, errors.New("say where the tools of MCP are, such as `opt: tools=../books.mcp.json`")
 	}
 	root := module(strings.Join(modules(says.protoModule, "::"), "::"), string(name))
 	var out strings.Builder

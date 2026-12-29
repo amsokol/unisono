@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes the generated files. Run it as `mise run gen`.
-# Each buf.gen.yaml says what is made of one contract, and where it goes. Code lies in folders with
-# the name generated, and nothing else does.
+# Each buf.gen.yaml says what is made of one contract, and where it goes. All of it lies in folders
+# with the name generated, and nothing else does.
 # Another folder to write into may be given, which `mise run gen:check` does. Our own programs for
 # buf have to be built before: `mise run plugins`.
 set -euo pipefail

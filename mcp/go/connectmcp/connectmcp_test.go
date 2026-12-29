@@ -19,7 +19,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/proto"
 
-	booksv1 "github.com/amsokol/unisono/example/books/api/go/generated/library/books/v1"
+	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/mcp/go/connectmcp"
 )
 
@@ -105,7 +105,7 @@ func description(t *testing.T) []byte { return written(t, "books") }
 
 func written(t *testing.T, contract string) []byte {
 	t.Helper()
-	text, err := os.ReadFile("../../../example/" + contract + "/api/" + contract + ".mcp.json")
+	text, err := os.ReadFile("../../../example/" + contract + "/api/generated/" + contract + ".mcp.json")
 	if err != nil {
 		t.Fatal(err)
 	}

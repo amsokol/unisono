@@ -1,6 +1,6 @@
 [package]
-name = "loans-api"
-description = "The contract of the loans: its messages, the interface for the logic and the client"
+name = "books-api"
+description = "The contract of the books: its messages, the interface for the logic and the client"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -12,14 +12,13 @@ version.workspace = true
 workspace = true
 
 [lib]
-path = "generated/lib.rs"
+path = "generated/rust/lib.rs"
 
 [dependencies]
 unisono.workspace = true
 
 buffa.workspace = true
 buffa-descriptor.workspace = true
-buffa-types.workspace = true
 connectrpc.workspace = true
 protovalidate-buffa.workspace = true
 serde.workspace = true

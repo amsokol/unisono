@@ -3,7 +3,7 @@
 /// The contract, for the programs that carry it out or call it.
 pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
     descriptors: crate::proto::library::loans::v1::FILE_DESCRIPTOR_SET_BYTES,
-    tools: include_str!("../../loans.mcp.json"),
+    tools: include_str!("../loans.mcp.json"),
     limits: &[
         ::unisono::Limits::of::<
             crate::proto::library::loans::v1::LendBookRequest,

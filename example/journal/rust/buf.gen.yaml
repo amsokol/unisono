@@ -2,7 +2,7 @@
 version: v2
 inputs:
   - directory: .
-    paths: [example/proto/library/journal]
+    paths: [example/journal/proto/library]
 plugins:
   - local: protoc-gen-buffa
     out: example/journal/rust/src/generated

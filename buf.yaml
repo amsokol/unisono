@@ -4,8 +4,10 @@ version: v2
 modules:
   # The options of the framework.
   - path: proto
-  # The contracts of the example.
-  - path: example/proto
+  # The contracts of the example, and the option of its journal.
+  - path: example/books/api/proto
+  - path: example/journal/proto
+  - path: example/loans/api/proto
   # The protos of others, put there by `mise run protos`; not linted.
   - path: .cache/proto
 lint:

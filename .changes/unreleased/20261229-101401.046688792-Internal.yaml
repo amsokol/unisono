@@ -1,0 +1,3 @@
+kind: Internal
+body: In the example the contract of a component and all that is made of it lie in the folder `api` of the component, and all that a machine has written lies in `api/generated`, the code by its language. Which folders these are is said by `buf.gen.yaml` alone.
+time: 2026-12-29T10:14:01.046688792+01:00

@@ -10,7 +10,7 @@ trap 'rm -rf "$fresh"' EXIT
 bash scripts/mise/gen.sh "$fresh"
 
 written=$(cd "$fresh" && find . -type f | sed 's|^\./||' | sort)
-kept=$(git ls-files --cached --others --exclude-standard -- '*/generated/*' '*.openapi.yaml' '*.mcp.json' |
+kept=$(git ls-files --cached --others --exclude-standard -- '*/generated/*' |
   while read -r file; do [[ ! -e "$file" ]] || echo "$file"; done | sort)
 stale=0
 diff -u --label 'in the repository' --label 'written now' <(echo "$kept") <(echo "$written") >&2 || stale=1

@@ -1,10 +1,10 @@
 [workspace]
 members = [
-    "example/books/api/rust",
+    "example/books/api",
     "example/books/rust",
     "example/journal/rust",
     "example/library/rust",
-    "example/loans/api/rust",
+    "example/loans/api",
     "example/loans/rust",
     "extensions/sign-in/rust",
     "library/rust",
@@ -24,11 +24,11 @@ version = "0.2.0"
 # Every dependency of every crate, with its version, stands here and nowhere else.
 [workspace.dependencies]
 books = { path = "example/books/rust" }
-books-api = { path = "example/books/api/rust" }
+books-api = { path = "example/books/api" }
 connectrpc-mcp = { path = "mcp/rust" }
 journal = { path = "example/journal/rust" }
 loans = { path = "example/loans/rust" }
-loans-api = { path = "example/loans/api/rust" }
+loans-api = { path = "example/loans/api" }
 unisono = { path = "library/rust" }
 unisono-sign-in = { path = "extensions/sign-in/rust" }
 

@@ -6,4 +6,4 @@
 - **Read the difference.** What is generated is the product: a changed file is a change for every user, and may be a breaking one.
 - **What a library writes is not mended afterwards.** If a description or the code is wrong, the cause is in the contract, in our program or in the library.
 - **The same input gives the same bytes** on every machine. Nothing written depends on the time, on a path of the machine, on the order of a map or on the system.
-- **Code lies in folders with the name `generated`,** and nothing else does. In Rust it is the whole crate: `path = "generated/lib.rs"` in its `Cargo.toml`. Only `tests/packaging` has a crate around it, to show that an application may lay the code out in its own way.
+- **All that is generated lies in folders with the name `generated`,** the code by its language, and nothing else does. In Rust it is the whole crate: `path = "generated/rust/lib.rs"` in its `Cargo.toml`. Only `tests/packaging` has a crate around it, to show that an application may lay the code out in its own way.

@@ -14,7 +14,7 @@ How the framework is made, how it is used, and why it is so. What is built and w
 
 ## A contract
 
-It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/proto/library/loans/v1/loans.proto) of the example are one. What it says beyond proto:
+It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/loans/api/proto/library/loans/v1/loans.proto) of the example are one. What it says beyond proto:
 
 | Option                         | What it says                                               | Who carries it out                    |
 | ------------------------------ | ---------------------------------------------------------- | ------------------------------------- |
@@ -48,7 +48,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/p
 | `lib.rs`, `<package>.contract.rs` | Rust: the crate, and `CONTRACT`, by which a program takes the contract | `protoc-gen-unisono-rust`   |
 | `<file>.pb.go`, `<file>.connect.go` | Go: the messages, the interface of each service and its client | `protoc-gen-go`, `protoc-gen-connect-go` |
 
-The code of one language lies in one folder, `generated`, and is one crate in Rust and one package in Go. A contract is one package of proto.
+**Which folders all this lies in is said by `buf.gen.yaml` alone,** in the `out` of each plugin; the framework knows none. In the example it is `generated`, beside the contract, with a folder for each language. The code of one language is one crate in Rust and one package in Go. A contract is one package of proto.
 
 **An application may lay the code out in another way,** such as in a folder for each plugin, with the modules of `protoc-gen-buffa-packaging`. With `packaging=false` our plugin writes no `lib.rs` but the contract alone, and `proto_module=crate::messages` tells it where the messages are. A [test](tests/packaging) does it.
 

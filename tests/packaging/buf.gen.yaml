@@ -3,7 +3,7 @@
 version: v2
 inputs:
   - directory: .
-    paths: [example/proto/library/loans]
+    paths: [example/loans/api/proto/library]
 plugins:
   - local: protoc-gen-buffa
     out: tests/packaging/rust/generated/buffa
@@ -28,4 +28,4 @@ plugins:
   - local: target/plugins/protoc-gen-unisono-rust
     out: tests/packaging/rust/generated
     strategy: all
-    opt: [tools=../../../../example/loans/api/loans.mcp.json, packaging=false, proto_module=crate::messages]
+    opt: [tools=../../../../example/loans/api/generated/loans.mcp.json, packaging=false, proto_module=crate::messages]

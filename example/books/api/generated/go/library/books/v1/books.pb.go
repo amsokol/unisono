@@ -780,7 +780,7 @@ const file_library_books_v1_books_proto_rawDesc = "" +
 	"\bTakeCopy\x12!.library.books.v1.TakeCopyRequest\x1a\".library.books.v1.TakeCopyResponse\"4\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND¼\x18\fNO_COPY_LEFT\xc2\xc1\x18\n" +
 	"COPY_TAKENB\xd6\x01\n" +
 	"\x14com.library.books.v1B\n" +
-	"BooksProtoZRgithub.com/amsokol/unisono/example/books/api/go/generated/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.protoz\x1funisono/signin/v1/sign_in.proto"
+	"BooksProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.protoz\x1funisono/signin/v1/sign_in.proto"
 
 var file_library_books_v1_books_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_library_books_v1_books_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
