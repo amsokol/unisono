@@ -1,3 +1,0 @@
-kind: Added
-body: 'An application lays the code of a contract out as it likes: with `packaging=false` the plugin `protoc-gen-unisono-rust` writes the contract alone, beside the modules of `protoc-gen-buffa-packaging`, and `proto_module` says where the messages are.'
-time: 2026-12-29T03:02:26.116326005+01:00

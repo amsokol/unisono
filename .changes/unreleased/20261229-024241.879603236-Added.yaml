@@ -1,3 +1,0 @@
-kind: Added
-body: '`Program::with_mcp_at` answers MCP at another address than `/mcp`, and `Program::with_calls_at_once` says how many calls are answered at once.'
-time: 2026-12-29T02:42:41.879603236+01:00

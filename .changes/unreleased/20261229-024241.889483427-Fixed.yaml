@@ -1,3 +1,0 @@
-kind: Fixed
-body: The log has a line for a call that was stopped, with `canceled` or `deadline_exceeded`. It had none.
-time: 2026-12-29T02:42:41.889483427+01:00
