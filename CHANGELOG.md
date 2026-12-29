@@ -48,6 +48,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Internal
 
 - The example and the README show the crates that every contract needs, `buffa-types` among them.
+- The README has the setting with which agents that write an application do not read the generated code.
 
 ## 0.3.0 - 2026-12-29
 

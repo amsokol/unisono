@@ -126,6 +126,14 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
 - **MCP for connect-go:** `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
 
+- **What agents had better not read** is the generated code. All that they need of a contract stands in its `.proto`, and what is made of it is many times as long: of the two contracts of the example, 184 lines, come 13,000 lines of Rust. With this in the `.claude/settings.json` of the application, Claude Code does not open, search or change a file in any folder `generated`:
+
+  ```json
+  { "permissions": { "deny": ["Read(generated/**)"] } }
+  ```
+
+  It is there against mistakes, not against intent: a command of the shell that reads a whole tree, such as `grep -r`, still finds what is in there. A review sees each change of it with `git diff`.
+
 What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and how `buf lint` holds a contract to our rules in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
 
 ## Read on
