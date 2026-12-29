@@ -1,87 +1,76 @@
 # Roadmap
 
-What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHITECTURE.md).
+What comes next, and in which order. How the framework works is in [ARCHITECTURE.md](ARCHITECTURE.md), and what is done in the [changelog](CHANGELOG.md).
 
-- **A task is ticked in the commit that finishes it.**
-- **_Decide_ marks a choice of the owner,** made before the code.
+## How to go by it
 
-## 1. The base in Rust, on Connect RPC
+- **The list goes from top to bottom.** The next task is the first one without a tick. "Go on with the list" from the owner means: take it, bring it to its commit on the local `main`, then take the one after it. A push and a release need a word of their own; say when a release is worth it.
+- **Look first whether it is still as the task says.** The code, connect-rust and the specifications go on.
+- **_Show first_:** whoever builds on the framework will see it in their code or contract. Show the owner the interface and an example of its use, and write the rest after their yes.
+- **_Decide_** is a choice of the owner. Bring it with one recommendation.
+- **While one task waits for an answer,** the next one that does not need it is begun.
+- **What is found on the way** becomes a task of its own, here, and does not make the one at hand larger. Where it goes in the order, the owner says.
+- **A task is ticked in the commit that finishes it.** The commit of a release takes out what is ticked.
 
-**Done when** the example gives the same answers as one program and as two, over every protocol, and nothing between the contract and the logic is written by hand.
+## The list
 
-- [x] The contracts in proto, with options of our own and rules for `buf lint`.
-- [x] MCP as one more protocol, for the side that answers and for the side that calls.
-- [x] Calls between components in memory, over Connect and over MCP by one generated client.
-- [x] Extensions as interceptors. Sign-in with the framework, the journal with the example.
-- [x] The descriptions for OpenAPI and MCP from the contract.
-- [x] The names of the errors of a method, in the standard form and in both descriptions.
-- [x] The crate of a contract is generated whole, with the file that takes in the code of the other plugins.
-- [x] The name, after a look at the whole: it stays unisono.
+### 1. Nobody holds a program up from outside
 
-## 2. The first release
+It comes first, because it takes no sign-in to do it, and a program that strangers can reach waits for it.
 
-**Done when** a project outside takes the library, MCP and the plugins by one version, and builds a contract with them.
+- [ ] **A connection on which nothing moves is let go.** A caller who never reads the answer keeps the connection for as long as they like. When the program stops, one of them holds it up for the whole 20 seconds, though no call is at work any more. So does one that has sent half a request, and a client of HTTP/2 that has gone without a word. connect-rust 0.10 has times for the head of a request, for a connection without calls and for the pings of HTTP/2, and none for an answer that nobody takes.
+  **Done when** a test with each of these callers sees the connection end by itself, and a program without a call at work stops at once.
+- [ ] **How many connections there are is limited.** Now ARCHITECTURE.md leaves that to a gateway. The checks of health come to the same address, so say to the owner what becomes of them when all connections are taken. A second port is no answer.
+  **Done when** callers who only open connections do not keep out one who calls.
+- [ ] **The times and sizes of a program can be set.** _Show first._ They are constants: how long a call may take, waits for its place and may still finish when the program stops, how long a connection may be idle, how large a message may be. They become values in code beside `with_calls_at_once`, and those of today stay for whoever sets none.
+  **Done when** a program can set every such number that ARCHITECTURE.md names.
 
-- [x] One version for the whole repository: a tag of git such as `v0.1.0`, the same number in `Cargo.toml`, and each of our plugins says it with `--version`.
-- [x] An archive for each of five systems, with our plugins and protos, which an application takes through mise.
-- [x] A release is made only when the tests are green on all five: Linux and Windows on x64 and ARM, macOS on ARM.
-- [ ] _Decide:_ where the crates are given out. The tag of git is enough to take them, and crates.io can come later.
+### 2. One time for a whole chain of calls
 
-## 3. The first real application
+- [ ] **A neighbour gets no more time than the call that needs it has left.** Now each has 30 seconds by itself, or a change up to 60, so the last one may still work when the first caller has long had an error. A change is carried to its end although its caller has gone, and that stays: what counts for it is the time of its own work.
+  **Done when** a chain of three ends in the time of the first call, in memory, over Connect and over MCP. It is wanted before an application has components that call each other.
 
-**Done when** an application runs on the framework and works around nothing in it.
+### 3. Work that takes longer than a call
 
-- [x] A change whose caller hangs up is carried to its end, and the logic learns of it.
-- [x] How many calls a program answers at once can be set, and at which address it answers MCP.
-- [x] A message is not unpacked for the check of its limits: proto is checked where it lies. What it saves is [measured](ARCHITECTURE.md#the-limits), by `mise run measure`. JSON from outside is still unpacked twice, until connect-rust lets the logic have what was checked.
-- [x] The check of the input is an extension in the list of the program, so the application says where it stands, such as before a transaction. A contract with limits that nobody in the list checks stops the start. The check of the answer stays beside the logic.
-- [x] Whatever a caller sends has a longest length: a rule for `buf lint`.
-- [x] The library writes nothing into the log that nobody knows of. The check of the input is silent, `log::Calls` writes the wrong fields when it is asked to, and a program can choose among [the few lines](ARCHITECTURE.md#the-log) that the library writes by itself.
-- [x] Each of the two descriptions has a place and a name of its own: `openapi=<file>` and `mcp=<file>`.
-- [ ] A program gets a token of its own from the issuer, by the client credentials of OAuth 2, and has a new one before the old one ends. With it it calls others in its own name, when no person is behind the call. It is one half of how a program proves who it is; the other half, how the one that is called takes it, is decided below. The first application has written this part by itself, and nothing in it is its own.
-- [ ] A caller who never reads an answer is let go. Now such a connection stays open for as long as the caller likes, nobody has to sign in for one, and how many connections there are is not limited either. When the program stops, one of them holds it up for the whole 20 seconds, though no call is at work any more. So does a connection that has begun to say something and then falls silent: half a request, or a client of HTTP/2 that has gone without a word. Found on 2026-12-29 by a test of the first application.
-- [x] Every call leaves its line in the log, also one that breaks off before its work, such as while an extension still looks at its head, or while its body arrives. An extension can stay with a call from its first moment to its last.
-- [ ] The times and sizes of a program can be set.
-- [ ] _Decide:_ how a program proves to its neighbours who it is, before an application has a second program. Two things wait for it. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. And a component has to call a neighbour in its own name when no person is behind it, as a job of the night does.
-- [x] A system that runs programs sees that one is alive and ready, at the addresses that the program says.
-- [ ] A call that waits for a neighbour of a neighbour has one time for all of it. Now each has its 30 seconds, or a change up to 60, by itself.
-- [ ] TLS to a neighbour in another program, with the certificates that the system trusts. Now only `http://` is taken.
-- [ ] Sign-in takes other algorithms than RS256, when an issuer needs one.
-- [ ] Work that takes longer than a call may, or that waits for a person. A contract has two methods for it, one that begins the work and one that tells how it stands, and says that they belong together. For an agent that knows [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) they are a task of MCP; for everybody else they stay two methods. The component keeps the state, and the framework none.
-- [x] A call is seen on its way [through all programs](ARCHITECTURE.md#the-chain-of-calls), over every protocol and in memory, with the lines of the log that belong to it: `unisono-otel`, a package of its own for a collector of OpenTelemetry. Connect has such packages for Go and Python, and none was found for Rust on 2026-12-29. OpenTelemetry for Rust calls its log stable and its steps still a beta, so a new version of it may change this package, and nothing else.
+- [ ] **An agent hears by itself that long work is done, or that a person has approved it.** _Show first_ how a contract says it. The contract has two methods, one that begins the work and one that tells how it stands, and says that they belong together. For an agent that knows [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) they are a task of MCP; for everybody else they stay two methods. The component keeps the state, and the framework none. Look at the specification and at what Claude Code does with tasks before anything is written.
+  **Done when** Claude Code goes on by itself after a person has approved, and a caller that knows nothing of tasks works as before.
 
-## 4. Agents side by side
+### 4. A program has a token of its own
 
-It is [what the framework is made for](README.md#why-it-is-made), so it comes before what is still open above.
+- [ ] **A program calls others in its own name,** when no person is behind the call, such as for a job of the night. _Show first._ It gets a token from the issuer by the client credentials of OAuth 2, and has a new one before the old one ends. The first application has written this by itself, and nothing in it is its own.
+  **Done when** many calls at once ask the issuer only once, an issuer that is away for a moment stops nobody whose token still holds, the secret gets into no log, and the first application can throw its own code away.
 
-**Done when** several agents, who have nothing but the repository, write components that call each other at the same time, and it is known whether they do it better than without the framework.
+### 5. An application is set up on every system
 
-- [x] The names of the errors of a method are code that is made from the contract, `TakeCopy::NO_COPY_LEFT`. A wrong one does not compile, neither where it is given nor where a caller looks for it, and whoever handles every error of a neighbour hears from the compiler when there is one more.
-- [x] A neighbour that is not written yet has a stand-in, which a test makes with only those methods that it needs. It is held to the contract as the neighbour will be: the limits, the names of the errors, who may call.
-- [x] A change of a contract that breaks its callers is found before it is committed: `buf breaking` in the gate, against the last release, and beside it what buf does not know of, such as an error that has gone or a limit that has become narrower.
-- [x] An agent does not read generated code by mistake. Of the first real component it is 40 times as much as its logic, and an agent that opens it has little room left for its work. What an agent needs of it stands in the contract, and the README has the [setting](README.md#how-to-take-it) that keeps the rest away. Whether it helps, or an agent now guesses at names, is seen when it is measured.
-- [x] An agent hears that it has named a field which is not there. The schema of a tool says that there are no others, and such a field was passed over in silence, in Rust and in Go. So an agent that wrote `day` for `days` got the usual number of days and never learned why. Over Connect it stays as it is, because there a caller may be newer than the program. Found on 2026-12-29 by a test of the first application.
-- [x] A new contract needs nothing beside it that nobody has told of. The crate of a contract with a `Timestamp` did not build until somebody added `buffa-types` with the right features, and `cargo fmt` changed the generated code unless a `rustfmt.toml` beside it said otherwise. Now the example has what every contract needs, and `cargo fmt` leaves the generated code as it is.
-- [ ] Skills for the agent of whoever develops a service: how a contract, a component and an extension are written, and what is easily done wrong, as the first application has shown it. They come with each version and fit it, and say nothing twice that a document says. They are ready when an agent that has nothing but them makes a component that passes every check. They are [written](skills); no agent has been tried with them yet.
-- [x] The skills are given out in the archive with the plugins, and a task of mise puts them into the repository of the application. A plugin for one agent would have a version of its own, everybody would have to install it, and other agents could not use it.
-- [ ] It is measured. The same task, several components that need each other, is given to several agents at once, with the framework and without it. What counts: which tests that they have not seen pass, what a review finds, how often one breaks the work of another, how long it takes and what it costs. When there is no difference, the framework has missed what it is made for, and that is said here.
+- [ ] **The tasks that the [README](README.md#how-to-take-it) gives an application need no shell.** They are in bash, and the framework itself has left it, because it is not the same on Linux, macOS and Windows.
+  **Done when** an application on Windows without bash has the protos, the skills and the check for breaking changes.
 
-## 5. Go
+## Agents side by side
 
-**Done when** a component in Go calls one in Rust and is called by it, and its example passes the tests from outside.
+It is [what the framework is made for](README.md#why-it-is-made), and nobody knows yet whether it succeeds. What helps them is built: names of errors that the compiler knows, stand-ins for neighbours that are not written yet, a check for changes that break callers, skills. The rest can only be seen in an application, so it is not on the list.
 
-- [x] MCP as one more protocol of connect-go.
-- [ ] The library, sign-in and the example.
-- [ ] The limits of the fields are checked by an extension with protovalidate, as in Rust. MCP for connect-go only tells them to an agent.
+- [ ] **The skills are tried,** when several agents write the next components of an application. They are good when an agent that has nothing but them makes a component that passes every check. What goes wrong there comes back into the [skills](skills), or better into a check.
+- [ ] **It is measured,** only on the word of the owner, because it costs money. The same task, several components that need each other, is given to several agents at once, with the framework and without it. What counts: which tests that they have not seen pass, what a review finds, how often one breaks the work of another, how long it takes and what it costs. When there is no difference, the framework has missed what it is made for, and that is said here.
 
-## Later
+## What waits for its case
 
-- [ ] Methods that stream.
-- [ ] [Events](https://modelcontextprotocol.io/extensions/events/overview) of MCP, by which an agent hears that something has happened, when an application needs them. First those that the agent asks for: a method that tells what is new since a mark. It needs no stream.
-- [ ] Several addresses of MCP in one program, each with the components that the program names for it, when tools for different people have to stand apart, such as those of an administrator. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address.
-- [ ] The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again.
-- [ ] _Decide:_ rights as an extension, when a second application needs them. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. The kinds of callers, the roles and the rules about secrets stay with the application. With one application alone its habits would pass for the standard: it has taken from AuthZEN the form of the question and not the protocol.
-- [ ] _Decide:_ whether MCP is offered to the projects of Connect.
+Nothing here is begun before its case is there, or the owner asks for it.
+
+| What | When |
+| --- | --- |
+| _Decide:_ how a program proves to its neighbours who it is. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. The [token of its own](#4-a-program-has-a-token-of-its-own) is one half of it | before an application has a second program |
+| TLS to a neighbour, with the certificates that the system trusts. Now only `http://` is taken | a neighbour behind a network that is not trusted |
+| _Decide:_ the word for a component that another one calls, now "neighbour". A new word breaks every program, so later is dearer | before a second application |
+| In JSON a program in Rust refuses the whole answer when it holds a value of an enum that is newer than the program. In the binary form of proto it does not | a program in Rust that calls another over MCP |
+| Go: the library, sign-in and the example, and the limits of the fields, which MCP for connect-go only tells to an agent. It is done when a component in Go calls one in Rust and is called by it, and its example passes the tests from outside | an application with a program in Go |
+| Methods that stream | an application that needs one |
+| [Events](https://modelcontextprotocol.io/extensions/events/overview) of MCP, by which an agent hears that something has happened. First those that the agent asks for: a method that tells what is new since a mark. It needs no stream | an application that needs them, after tasks |
+| Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address | tools for different people that have to stand apart, such as those of an administrator |
+| _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
+| Sign-in takes other algorithms than RS256 | an issuer that needs one |
+| The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again | options that others put beside theirs |
+| _Decide:_ the crates on crates.io. The tag of git is enough to take them | somebody who cannot take them from git |
+| _Decide:_ whether MCP is offered to the projects of Connect | it has proven itself in an application |
 
 ## Where proto gets in the way
 
@@ -104,7 +93,7 @@ Claude Code is the measure for MCP: what it can take from a server, we want to g
 | The marks "only reads" and "may be repeated": it makes such calls side by side, and again when a connection breaks | yes, from `idempotency_level` in the contract | |
 | Sign-in: the server says where | yes | |
 | What the server is about, `instructions`: at the start it sees only this and the names of the tools | yes, from the comment above a service | |
-| Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | no | [with the first real application](#3-the-first-real-application) |
+| Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | no | [on the list](#3-work-that-takes-longer-than-a-call) |
 | A question to the person in the middle of a call | no | together with tasks, which ask in the same way |
 | A tool for which the person is asked every time | no | when an application needs it; an approval on a page of its own is safer |
 | Resources by `@`, prompts by `/` | no | not without a real case: methods give the same |

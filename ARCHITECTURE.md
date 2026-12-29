@@ -1,6 +1,6 @@
 # Architecture
 
-How the framework is made, how it is used, and why it is so. What is built and what comes next is in [ROADMAP.md](ROADMAP.md).
+How the framework is made, how it is used, and why it is so. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## What stays as it is
 
