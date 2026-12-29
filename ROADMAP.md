@@ -26,7 +26,6 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 - [x] An archive for each of five systems, with our plugins and protos, which an application takes through mise.
 - [x] A release is made only when the tests are green on all five: Linux and Windows on x64 and ARM, macOS on ARM.
 - [ ] _Decide:_ where the crates are given out. The tag of git is enough to take them, and crates.io can come later.
-- [ ] A change of a contract that breaks its callers is found before it is committed: `buf breaking` in the gate, against the last release.
 
 ## 3. The first real application
 
@@ -42,8 +41,6 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 - [ ] A program gets a token of its own from the issuer, by the client credentials of OAuth 2, and has a new one before the old one ends. With it it calls others in its own name, when no person is behind the call. It is one half of how a program proves who it is; the other half, how the one that is called takes it, is decided below. The first application has written this part by itself, and nothing in it is its own.
 - [ ] A caller who never reads an answer is let go. Now such a connection stays open for as long as the caller likes, nobody has to sign in for one, and how many connections there are is not limited either. When the program stops, one of them holds it up for the whole 20 seconds, though no call is at work any more. So does a connection that has begun to say something and then falls silent: half a request, or a client of HTTP/2 that has gone without a word. Found on 2026-12-29 by a test of the first application.
 - [ ] Every call leaves its line in the log, also one that breaks off before its work. Now none is written, and the extensions hear nothing, when a caller hangs up while an extension still looks at the head of the call, such as to ask another service about rights. Over Connect it is the same with a call that is let in and whose body then does not arrive, is too large or cannot be unpacked. Found on 2026-12-29 by a review of the first application.
-- [ ] An agent hears that it has named a field which is not there. The schema of a tool says that there are no others, and yet such a field is passed over in silence, in Rust and in Go. So an agent that writes `day` for `days` gets the usual number of days and never learns why. Over Connect it stays as it is, because there a caller may be newer than the program. Found on 2026-12-29 by a test of the first application.
-- [ ] A new contract needs nothing beside it that nobody has told of. Now the crate of a contract with a `Timestamp` does not build until somebody adds `buffa-types` with the right features, and `cargo fmt` changes the generated code unless a `rustfmt.toml` beside it says otherwise. Either the generator sees to it, or its message says what to add.
 - [ ] The times and sizes of a program can be set.
 - [ ] _Decide:_ how a program proves to its neighbours who it is, before an application has a second program. Two things wait for it. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. And a component has to call a neighbour in its own name when no person is behind it, as a job of the night does.
 - [x] A system that runs programs sees that one is alive and ready, at the addresses that the program says.
@@ -52,10 +49,24 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 - [ ] Sign-in takes other algorithms than RS256, when an issuer needs one.
 - [ ] Work that takes longer than a call may, or that waits for a person. A contract has two methods for it, one that begins the work and one that tells how it stands, and says that they belong together. For an agent that knows [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) they are a task of MCP; for everybody else they stay two methods. The component keeps the state, and the framework none.
 - [ ] OpenTelemetry as a package of its own, `unisono-otel`: an extension that measures each call and describes it as the [conventions for Connect](https://opentelemetry.io/docs/specs/semconv/rpc/connect-rpc/) say, over every protocol. A program that wants it puts it into its list, and says what is sent and where; whoever does not want it gets none of its dependencies. The number of the call in the log is then that of the trace. Connect has such packages for Go and Python, and none was found for Rust on 2026-12-29. Before the first application goes to a place where others work with it.
+
+## 4. Agents side by side
+
+It is [what the framework is made for](README.md#why-it-is-made), so it comes before what is still open above.
+
+**Done when** several agents, who have nothing but the repository, write components that call each other at the same time, and it is known whether they do it better than without the framework.
+
+- [ ] The names of the errors of a method are code that is made from the contract. Now they are texts on both sides: a wrong letter in `problem("NO_COPY_LEFT", error)` compiles, and so does a caller who looks for a name that the neighbour does not have. Whoever handles every error of a neighbour hears from the compiler when there is one more.
+- [ ] A neighbour that is not written yet has a stand-in, which a test makes with only those methods that it needs. It is held to the contract as the neighbour will be: the limits, the names of the errors, who may call. Now each stand-in is written by hand, with every method of the service.
+- [ ] A change of a contract that breaks its callers is found before it is committed: `buf breaking` in the gate, against the last release, and beside it what buf does not know of, such as an error that has gone or a limit that has become narrower.
+- [ ] An agent does not read generated code by mistake. Of the first real component it is 40 times as much as its logic, and an agent that opens it has little room left for its work. What an agent needs of it stands in the contract, and an application gets the settings that keep the rest away.
+- [ ] An agent hears that it has named a field which is not there. The schema of a tool says that there are no others, and yet such a field is passed over in silence, in Rust and in Go. So an agent that writes `day` for `days` gets the usual number of days and never learns why. Over Connect it stays as it is, because there a caller may be newer than the program. Found on 2026-12-29 by a test of the first application.
+- [ ] A new contract needs nothing beside it that nobody has told of. Now the crate of a contract with a `Timestamp` does not build until somebody adds `buffa-types` with the right features, and `cargo fmt` changes the generated code unless a `rustfmt.toml` beside it says otherwise. Either the generator sees to it, or its message says what to add.
 - [ ] Skills for the agent of whoever develops a service: how a contract, a component and an extension are written, and what is easily done wrong, as the first application has shown it. They come with each version and fit it, and say nothing twice that a document says. They are ready when an agent that has nothing but them makes a component that passes every check.
 - [ ] _Decide:_ how the skills are given out: in the archive with the plugins, or as a plugin for the agent.
+- [ ] It is measured. The same task, several components that need each other, is given to several agents at once, with the framework and without it. What counts: which tests that they have not seen pass, what a review finds, how often one breaks the work of another, how long it takes and what it costs. When there is no difference, the framework has missed what it is made for, and that is said here.
 
-## 4. Go
+## 5. Go
 
 **Done when** a component in Go calls one in Rust and is called by it, and its example passes the tests from outside.
 
