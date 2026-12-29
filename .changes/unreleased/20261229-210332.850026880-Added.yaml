@@ -1,3 +1,0 @@
-kind: Added
-body: The description for OpenAPI has the errors of each method as an enumeration, `<service>.<method>Error`, so that a generator can make constants of them.
-time: 2026-12-29T21:03:32.85002688+01:00
