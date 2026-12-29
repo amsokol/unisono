@@ -92,6 +92,8 @@ It is the logic behind one or more services: a type with the interface that conn
 
 **A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. How many connections there may be, the program does not say; a gateway in front of it does. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
 
+**Nothing waits for another to start.** A component starts when its neighbour is not there, and a call then ends with "unavailable", as at any other time. So nobody calls a neighbour while the program is put together, and a check whether it is ready asks only for what is its own, such as its database: if it asked for neighbours, one that is away would take all others with it. What one part needs of another it is given when it is made, so the code itself has the order, and a circle cannot be written.
+
 **Two programs that ask each other can wait for each other:** each answers with its last places the calls that need the other. Components that need each other belong into one program, or one of them does not wait for the answer.
 
 Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy. There is one exception: on Linux `SSL_CERT_FILE` and `SSL_CERT_DIR` say where the certificates of the system lie, as they do for other programs.
@@ -138,7 +140,7 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 | `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it            |
 | `refused`        | hears of a call that an extension further inside has refused before it was read, or for which there was no place |
 
-**The order is that of the list which the program is given,** the same for all methods: the first extension stands outside of all others. What comes before the work and what after it, each decides itself. A contract says nothing of either. Between the two functions of Connect a call is read and gets its place. One that is too large or breaks off there comes to no extension.
+**The order is that of the list which the program is given,** the same for all methods: the first extension stands outside of all others. What comes before the work and what after it, each decides itself. A contract says nothing of either. An extension that has to stand inside of another, as one that writes into a transaction does, says so in its description, and a test of the application holds it: the program does not know of it. Between the two functions of Connect a call is read and gets its place. One that is too large or breaks off there comes to no extension.
 
 **A call through memory passes the same extensions as one over the network,** in the same order, and a neighbour learns nothing in another way: who calls, it reads from the headers that `send` has written, and checks it itself. So a method that wants a caller to sign in refuses a stranger also when a neighbour asks for them, and such a refusal goes out as "internal": the method that they called should have said in its own contract that they sign in.
 
