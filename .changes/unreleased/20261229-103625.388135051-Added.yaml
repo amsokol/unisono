@@ -1,3 +1,0 @@
-kind: Added
-body: A program makes a library quieter in its log, with `with_at_most`, and so chooses among the few lines that the framework writes itself. `log::Calls` can write which fields of an input were wrong, with `with_wrong_fields`, and never what stands in them. A line that is written during a call says its number and its method also in a log that takes only errors.
-time: 2026-12-29T10:36:25.388135051+01:00

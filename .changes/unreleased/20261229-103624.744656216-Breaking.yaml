@@ -1,3 +1,0 @@
-kind: Breaking
-body: 'The log is started by `log::Log::new(format, level).start()` in place of `log::start(format, level)`, and the extension for calls is made by `log::Calls::new()`. In JSON a line has `spans` and no longer `span`, which said the same twice. What to do: write the new names, and read the method of a call from the last of `spans`.'
-time: 2026-12-29T10:36:24.744656216+01:00
