@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'In a program, the time that a caller gives with `connect-timeout-ms` counts over MCP from when the call begins to arrive, as over Connect.'
+time: 2026-12-29T05:00:00.000000004+01:00

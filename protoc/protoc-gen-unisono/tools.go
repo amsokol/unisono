@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"connectrpc.com/protoc-gen-connect-openapi/converter"
@@ -24,6 +25,12 @@ type tool struct {
 	OutputSchema *schema     `json:"outputSchema"`
 	Annotations  annotations `json:"annotations"`
 	Meta         meta        `json:"_meta"`
+}
+
+// What an agent is told of a service that has tools, before it looks at any of them.
+type service struct {
+	Name         string `json:"name"`
+	Instructions string `json:"instructions"`
 }
 
 // The method that the tool is, for the server.
@@ -51,8 +58,9 @@ func tools(c *contract.Contract) ([]byte, error) {
 	}
 	seen := map[string]protoreflect.FullName{}
 	list := struct {
-		Tools []tool `json:"tools"`
-	}{Tools: []tool{}}
+		Services []service `json:"services"`
+		Tools    []tool    `json:"tools"`
+	}{Services: []service{}, Tools: []tool{}}
 	for _, method := range methods {
 		if options.Number(method, options.Tool) == 0 {
 			continue
@@ -62,6 +70,10 @@ func tools(c *contract.Contract) ([]byte, error) {
 			return nil, fmt.Errorf("%s and %s would be one tool of MCP: %s", other, method.FullName(), name)
 		}
 		seen[name] = method.FullName()
+		of := string(method.Parent().FullName())
+		if told := comment(method.Parent()); told != "" && !slices.Contains(list.Services, service{of, told}) {
+			list.Services = append(list.Services, service{of, told})
+		}
 		input, err := schemas.of(method.Input())
 		if err != nil {
 			return nil, err
@@ -100,9 +112,10 @@ func describe(method protoreflect.MethodDescriptor) string {
 	return comment(method) + "\n\nErrors: " + strings.Join(names, ", ")
 }
 
-// comment gives the comment above a method as it was written, without the marks of a comment.
-func comment(method protoreflect.MethodDescriptor) string {
-	written := method.ParentFile().SourceLocations().ByDescriptor(method).LeadingComments
+// comment gives the comment above a method or a service as it was written, without the marks of a
+// comment.
+func comment(above protoreflect.Descriptor) string {
+	written := above.ParentFile().SourceLocations().ByDescriptor(above).LeadingComments
 	var lines []string
 	for line := range strings.Lines(written) {
 		lines = append(lines, strings.TrimPrefix(strings.TrimRight(line, " \n"), " "))

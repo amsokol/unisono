@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use connectrpc::{
-    ConnectError, ConnectRpcService, Router,
+    ConnectError, ConnectRpcService,
     client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
 };
 use connectrpc_mcp::McpTransport;
@@ -12,7 +12,12 @@ use http::{HeaderName, HeaderValue, Request, Response, Uri, uri::Scheme};
 use http_body_util::{BodyExt as _, combinators::UnsyncBoxBody};
 use tower::ServiceExt as _;
 
-use crate::{Component, Extension, Program, StartError, current, program::MCP};
+use crate::{
+    Component, Extension, Program, StartError, current,
+    places::{self, Places},
+    program::is_path,
+    work::Work,
+};
 
 /// The way to another component. A client that connect-rust has generated takes it as its
 /// transport: `neighbour.client(BooksServiceClient::new)`.
@@ -21,12 +26,13 @@ pub struct Neighbour {
     place: Place,
     config: ClientConfig,
     extensions: Arc<[Arc<dyn Extension>]>,
+    places: Places,
 }
 
 #[derive(Clone)]
 enum Place {
     /// In this program: the call goes through memory.
-    Here(ConnectRpcService<Router>),
+    Here(ConnectRpcService<Work>),
     /// In another one, over Connect.
     There(HttpClient),
     /// In another one, over MCP.
@@ -50,6 +56,7 @@ impl Neighbour {
             place: Place::Here(component.service.clone()),
             config: ClientConfig::new(Uri::from_static("http://nearby")),
             extensions: Arc::clone(&program.extensions),
+            places: program.places.clone(),
         }
     }
 
@@ -61,18 +68,23 @@ impl Neighbour {
             place: Place::There(HttpClient::plaintext()),
             config: ClientConfig::new(address),
             extensions: Arc::clone(&program.extensions),
+            places: program.places.clone(),
         })
     }
 
-    /// The same way, but over MCP. In one program it changes nothing.
+    /// The same way, but over MCP, which the program of the neighbour answers at this address below
+    /// its own: `/mcp`, when it does not say another one. In one program it changes nothing.
     ///
     /// # Errors
     ///
-    /// When the address cannot be followed by `/mcp`.
-    pub fn over_mcp(mut self) -> Result<Self, StartError> {
+    /// When it is not what [`Program::with_mcp_at`] takes.
+    pub fn over_mcp(mut self, mcp: &str) -> Result<Self, StartError> {
+        if !is_path(mcp) {
+            return Err(StartError::McpAddress(mcp.to_owned()));
+        }
         if let Place::There(client) = self.place {
             let base = self.config.base_uri().clone();
-            let address = format!("{}{MCP}", base.to_string().trim_end_matches('/'));
+            let address = format!("{}{mcp}", base.to_string().trim_end_matches('/'));
             let address = address.parse().map_err(|_| StartError::Address(base))?;
             let transport = McpTransport::new(client, address);
             self.config = transport.config();
@@ -98,6 +110,12 @@ impl ClientTransport for Neighbour {
         let answered = current::current();
         for extension in self.extensions.iter() {
             extension.send(&answered, request.headers_mut());
+        }
+        if matches!(self.place, Place::Here(_)) {
+            // It belongs to the call that needs it. That of a task of its own has none.
+            let at = answered.get::<places::Place>().cloned();
+            let at = at.unwrap_or_else(|| self.places.beside());
+            request.extensions_mut().insert(at);
         }
         let place = self.place.clone();
         Box::pin(async move {

@@ -1,4 +1,10 @@
 {
+  "services": [
+    {
+      "name": "library.books.v1.BooksService",
+      "instructions": "The books of the library, and how many copies of each stand on the shelf."
+    }
+  ],
   "tools": [
     {
       "name": "FindBooks",

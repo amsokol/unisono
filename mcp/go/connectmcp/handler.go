@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -26,6 +27,7 @@ import (
 // The descriptions are what protoc-gen-unisono writes, `<name>.mcp.json`: the methods that are
 // tools. They may speak of more: those tools are taken whose methods the server has. A program with
 // the transport of this package calls the other methods too, and an agent does not hear of them.
+// What the contract says of a service that has tools is a part of the instructions of the server.
 //
 // A call passes the interceptors of the server, as one over any other protocol does. The limits
 // that a contract sets with protovalidate stand in the schemas that an agent gets, and nothing here
@@ -35,7 +37,19 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 	for spec := range server.Specs() {
 		has[spec.Procedure] = spec
 	}
-	tools := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, nil)
+	var described []description
+	var about []string
+	for _, written := range descriptions {
+		var read description
+		if err := json.Unmarshal(written, &read); err != nil {
+			return nil, fmt.Errorf("the description of the tools cannot be read: %w", err)
+		}
+		described = append(described, read)
+		about = append(about, read.about(has)...)
+	}
+	tools := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{
+		Instructions: strings.Join(about, "\n\n"),
+	})
 	tools.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 			asked, isCall := request.(*mcp.CallToolRequest)
@@ -53,21 +67,8 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 		}
 	})
 	taken := map[string]bool{}
-	for _, description := range descriptions {
-		var described struct {
-			Tools []struct {
-				Name         string               `json:"name"`
-				Description  string               `json:"description"`
-				InputSchema  json.RawMessage      `json:"inputSchema"`
-				OutputSchema json.RawMessage      `json:"outputSchema"`
-				Annotations  *mcp.ToolAnnotations `json:"annotations"`
-				Meta         mcp.Meta             `json:"_meta"`
-			} `json:"tools"`
-		}
-		if err := json.Unmarshal(description, &described); err != nil {
-			return nil, fmt.Errorf("the description of the tools cannot be read: %w", err)
-		}
-		for _, tool := range described.Tools {
+	for _, description := range described {
+		for _, tool := range description.Tools {
 			method, named := tool.Meta[methodKey].(string)
 			if !named {
 				return nil, fmt.Errorf("the description of the tools cannot be read: %s does not name its method", tool.Name)
@@ -105,6 +106,37 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 		PropagateRequestCancellation: true,
 	})
 	return refusePages(refuseStrangers(answers)), nil
+}
+
+// A description is what protoc-gen-unisono writes of a contract.
+type description struct {
+	Services []struct {
+		Name         string `json:"name"`
+		Instructions string `json:"instructions"`
+	} `json:"services"`
+	Tools []struct {
+		Name         string               `json:"name"`
+		Description  string               `json:"description"`
+		InputSchema  json.RawMessage      `json:"inputSchema"`
+		OutputSchema json.RawMessage      `json:"outputSchema"`
+		Annotations  *mcp.ToolAnnotations `json:"annotations"`
+		Meta         mcp.Meta             `json:"_meta"`
+	} `json:"tools"`
+}
+
+// about gives what an agent is told before it looks at any tool: of each service that has some
+// here.
+func (d description) about(has map[string]connect.Spec) (told []string) {
+	for _, service := range d.Services {
+		for _, tool := range d.Tools {
+			method, _ := tool.Meta[methodKey].(string)
+			if _, found := has[method]; found && strings.HasPrefix(method, "/"+service.Name+"/") {
+				told = append(told, service.Instructions)
+				break
+			}
+		}
+	}
+	return told
 }
 
 // add gives the server a tool. The SDK panics when its description is not whole.

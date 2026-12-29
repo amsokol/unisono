@@ -7,6 +7,9 @@ use crate::Method;
 
 /// An interceptor of Connect that carries out options of its own.
 ///
+/// A read whose caller hangs up is dropped at an `await`, and what `intercept_unary` does after the
+/// work does not happen then. What has to happen all the same stands in a `Drop`.
+///
 /// `intercept_head` runs also for the address of MCP, with its path. Among the extensions of the
 /// call there is then no [`Method`] but [`Open`](crate::Open): a tool that is called comes after
 /// it as a call of its method.
@@ -33,8 +36,9 @@ pub trait Extension: Interceptor {
         let _ = (answered, headers);
     }
 
-    /// Hears that an extension further inside has refused a call in its `intercept_head`. Such a
-    /// call comes to no `intercept_unary`, and this one has let it pass.
+    /// Hears that a call which this one has let pass goes no further: an extension further inside has
+    /// refused it in its `intercept_head`, or there was no place for it. Such a call comes to no
+    /// `intercept_unary`.
     async fn refused(&self, head: &RequestHead<'_>, error: &ConnectError) {
         let _ = (head, error);
     }

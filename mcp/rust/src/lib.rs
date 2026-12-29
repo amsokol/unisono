@@ -10,12 +10,12 @@ mod client;
 mod server;
 
 pub use client::McpTransport;
-pub use server::{Server, ToolError};
+pub use server::{LARGEST_MESSAGE, Server, ToolError};
 
 /// The key in `_meta` under which the description of a tool names its method, and so does the call of
 /// a program: `/library.books.v1.BooksService/GetBook`. By it a method is known also when it is no
 /// tool, or another one has the same name.
-const METHOD: &str = "io.github.amsokol.unisono/method";
+pub const METHOD: &str = "io.github.amsokol.unisono/method";
 
 /// The key in `_meta` of an answer under which the whole error of Connect stands, for clients that
 /// are programs. An agent reads the text.

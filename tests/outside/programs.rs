@@ -151,7 +151,7 @@ impl Library {
         let _ = fs::remove_file(&journal);
         let arguments = [
             ("--listen", address.to_string()),
-            ("--public-address", format!("http://{address}")),
+            ("--mcp-address", format!("http://{address}/mcp")),
             ("--issuer", self.issuer.url.clone()),
             ("--audience", AUDIENCE.to_owned()),
             ("--journal", journal.display().to_string()),

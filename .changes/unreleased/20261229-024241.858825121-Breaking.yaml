@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'The settings of the sign-in take the whole address under which agents reach MCP, `mcp_address`, as a `Uri`, and no longer that of the program. What to do: give `https://library.example/mcp` where `https://library.example` stood.'
+time: 2026-12-29T02:42:41.858825121+01:00

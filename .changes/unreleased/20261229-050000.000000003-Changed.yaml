@@ -1,0 +1,3 @@
+kind: Changed
+body: 'A program does not start when the tools of a contract are not the methods that it marks, as when the option `tools` of `protoc-gen-unisono-rust` names the file of another contract.'
+time: 2026-12-29T05:00:00.000000003+01:00

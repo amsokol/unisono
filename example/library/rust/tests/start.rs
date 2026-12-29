@@ -7,6 +7,7 @@ mod start {
     use books::Shelf;
     use buffa::{Message as _, MessageField, UnknownField, UnknownFieldData, UnknownFields};
     use buffa_descriptor::generated::descriptor::{FileDescriptorProto, FileDescriptorSet};
+    use http::Uri;
     use journal::Journal;
     use unisono::{Contract, Extension, Program, StartError};
     use unisono_sign_in::{Settings, SignIn};
@@ -14,7 +15,8 @@ mod start {
     const CONTRACTS: [Contract; 2] = [books_api::CONTRACT, loans_api::CONTRACT];
 
     fn sign_in() -> Arc<dyn Extension> {
-        let settings = Settings::new("http://issuer.test", "library", "http://library.test");
+        let mcp = Uri::from_static("http://library.test/mcp");
+        let settings = Settings::new("http://issuer.test", "library", mcp);
         Arc::new(SignIn::new(&settings).unwrap())
     }
 
@@ -113,19 +115,38 @@ mod start {
     async fn a_method_that_does_not_say_who_may_call_it() {
         let mut files = FileDescriptorSet::decode_from_slice(CONTRACTS[0].descriptors).unwrap();
         let mut services = files.file.iter_mut().flat_map(|file| &mut file.service);
-        let books = services.find(|one| one.name.as_deref() == Some("BooksService"));
-        let mut methods = books.unwrap().method.iter_mut();
-        let find = methods.find(|one| one.name.as_deref() == Some("FindBooks"));
-        find.unwrap().options = MessageField::none();
+        let copies = services.find(|one| one.name.as_deref() == Some("CopiesService"));
+        copies.unwrap().method[0].options = MessageField::none();
         let silent = Contract {
             descriptors: files.encode_to_vec().leak(),
             ..CONTRACTS[0]
         };
         assert_eq!(
             why(program(&[silent], vec![journal().await, sign_in()])),
-            "/library.books.v1.BooksService/FindBooks: it does not say who may call it: \
+            "/library.books.v1.CopiesService/TakeCopy: it does not say who may call it: \
              (unisono.signin.v1.callers)"
         );
+    }
+
+    /// An agent would find the tools of another contract, or none, and nobody would hear of it.
+    #[tokio::test]
+    async fn a_contract_with_the_tools_of_another_one() {
+        let [books, loans] = CONTRACTS;
+        for (tools, method) in [
+            (loans.tools, "BooksService/FindBooks"),
+            (r#"{ "tools": [] }"#, "BooksService/FindBooks"),
+            ("nothing", "expected ident"),
+        ] {
+            let mixed = why(program(
+                &[Contract { tools, ..books }],
+                vec![journal().await, sign_in()],
+            ));
+            assert!(
+                mixed.starts_with("A contract cannot be read: its tools"),
+                "{mixed}"
+            );
+            assert!(mixed.contains(method), "{mixed}");
+        }
     }
 
     #[tokio::test]
@@ -144,5 +165,39 @@ mod start {
         let twice = why(program.open(&[books.clone(), books]));
         let expected = "Two methods would be one tool of MCP: FindBooks";
         assert_eq!(twice, expected);
+    }
+
+    #[tokio::test]
+    async fn mcp_at_an_address_that_is_none_or_that_a_method_has() {
+        let program = program(&CONTRACTS, vec![journal().await, sign_in()]).unwrap();
+        let neighbour = program.at(Uri::from_static("http://books.test")).unwrap();
+        for wrong in [
+            "",
+            "/",
+            "mcp",
+            ".evil.test/mcp",
+            "/..",
+            "/mcp/../books",
+            "/./mcp",
+            "/mcp/",
+            "//mcp",
+            "/mcp//books",
+            "/{mcp}",
+            "/mcp?of=books",
+            "/m cp",
+        ] {
+            let expected = format!(
+                "MCP needs an address of its own below that of the program, such as /mcp, and this \
+                 is {wrong:?}"
+            );
+            assert_eq!(why(program.clone().with_mcp_at(wrong)), expected);
+            // Behind the address of the neighbour it could even make that of somebody else.
+            assert_eq!(why(neighbour.clone().over_mcp(wrong)), expected);
+        }
+        let books = program.component(Shelf::new().books()).unwrap();
+        let of_a_method = "/library.books.v1.BooksService/GetBook";
+        let there = program.with_mcp_at(of_a_method).unwrap();
+        let refused = why(there.open(&[books]));
+        assert!(refused.contains(of_a_method), "{refused}");
     }
 }

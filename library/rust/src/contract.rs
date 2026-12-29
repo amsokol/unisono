@@ -1,15 +1,21 @@
 //! What a contract says of its methods.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
-use buffa::{Extension, ExtensionSet, UnknownFields, extension::ExtensionCodec};
+use buffa::{
+    Extension, ExtensionSet, UnknownFields,
+    extension::{ExtensionCodec, codecs::Bool},
+};
 use buffa_descriptor::{
     DescriptorPool, EnumDescriptor, FieldKind, MessageIndex, ServiceDescriptor, SingularKind,
     generated::descriptor::MethodOptions,
 };
+use connectrpc_mcp::METHOD;
+use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use crate::{Limits, StartError};
 
@@ -67,6 +73,7 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
             carried_out,
             seen: HashSet::new(),
         };
+        let mut tools = BTreeSet::new();
         for limits in contract.limits {
             let path = limits.path.trim_start_matches('/');
             let (service, method) = path
@@ -85,10 +92,42 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
                 options: method.options().cloned().unwrap_or_default(),
                 limits: *limits,
             };
+            if method.option(&TOOL) == Some(true) {
+                tools.insert(method.path.clone());
+            }
             methods.insert(method.path.clone(), Arc::new(method));
+        }
+        let described = described(contract.tools)?;
+        if let Some(other) = tools.symmetric_difference(&described).next() {
+            let why = format!("its tools are not the methods that it marks: {other}");
+            return Err(StartError::Contract(why));
         }
     }
     Ok(methods)
+}
+
+/// `(unisono.mcp.v1.tool)`
+const TOOL: Extension<Bool> = Extension::new(50130, MethodOptions::PROTO_FQN);
+
+/// The methods that the description of the tools names. It is written beside the code of a contract,
+/// and whoever lays that out may take the one of another contract.
+fn described(tools: &str) -> Result<BTreeSet<String>, StartError> {
+    #[derive(Deserialize)]
+    struct Description {
+        tools: Vec<Tool>,
+    }
+    #[derive(Deserialize)]
+    struct Tool {
+        #[serde(rename = "_meta", default)]
+        meta: Map<String, Value>,
+    }
+    let read: Description = serde_json::from_str(tools)
+        .map_err(|error| StartError::Contract(format!("its tools: {error}")))?;
+    let methods = read.tools.iter().filter_map(|tool| tool.meta.get(METHOD));
+    Ok(methods
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect())
 }
 
 /// What the framework carries out itself, as the beginnings of the names: the limits of fields, and

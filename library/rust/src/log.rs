@@ -8,7 +8,7 @@ use std::{
 };
 
 use connectrpc::{
-    ConnectError, Interceptor, Next, RequestHead, async_trait,
+    ConnectError, ErrorCode, Interceptor, Next, RequestHead, async_trait,
     interceptor::{UnaryRequest, UnaryResponse},
 };
 use http::{Extensions, HeaderMap, HeaderValue};
@@ -154,22 +154,44 @@ impl Interceptor for Calls {
         let known = request.ctx.extensions();
         let method = known.get::<Arc<Method>>().map_or("", |method| &method.path);
         let span = call(method, known);
+        let line = Line {
+            begun: Instant::now(),
+            until: request.ctx.deadline(),
+            code: None,
+        };
         async {
-            let begun = Instant::now();
+            let mut line = line;
             let answer = next.run(request).await;
-            let code = answer
-                .as_ref()
-                .err()
-                .map_or("ok", |error| error.code.as_str());
-            info!(
-                code,
-                ms = begun.elapsed().as_secs_f64() * 1000.0,
-                "answered"
-            );
+            let error = answer.as_ref().err();
+            line.code = Some(error.map_or("ok", |error| error.code.as_str()));
             answer
         }
         .instrument(span)
         .await
+    }
+}
+
+/// The line of a call. It is written also when the call is stopped and has no answer.
+struct Line {
+    begun: Instant,
+    until: Option<Instant>,
+    code: Option<&'static str>,
+}
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        let ms = self.begun.elapsed().as_secs_f64() * 1000.0;
+        if let Some(code) = self.code {
+            info!(code, ms, "answered");
+            return;
+        }
+        let is_late = self.until.is_some_and(|until| until <= Instant::now());
+        let why = if is_late {
+            ErrorCode::DeadlineExceeded
+        } else {
+            ErrorCode::Canceled
+        };
+        info!(code = why.as_str(), ms, "stopped");
     }
 }
 

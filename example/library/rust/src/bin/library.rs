@@ -22,5 +22,5 @@ async fn start(arguments: &Arguments) -> Result<(), Failed> {
     let copies = program.component(shelf.copies())?;
     let loans = program.component(Desk::new(&program.nearby(&copies)).loans())?;
     let open = program.open(&[books, loans])?;
-    run(arguments, open.merge(where_to_sign_in)).await
+    run(&program, arguments, open.merge(where_to_sign_in)).await
 }

@@ -94,7 +94,7 @@ jobs:
         run: mise run --continue-on-error test
 
       - name: Look whether the generated files come out the same
-        # Two of the plugins for Rust are not made for Windows on ARM: mise.toml.
+        # The plugins of buffa and connect-rust are not made for Windows on ARM: mise.toml.
         if: ${{ !cancelled() && matrix.name != 'windows-arm64' }}
         run: mise run gen:check
 

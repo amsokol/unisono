@@ -29,7 +29,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/p
 - **A field keeps the default of the edition,** so it knows whether it was set. A zero is then sent and not left out, and what is not said is not a zero. `UNISONO_PRESENCE`, a rule for `buf lint`, looks after it.
 - **A default is told in the comment and set by the logic:** "14, when it is not said".
 - **An error has a name when whoever calls does something else because of it:** `NO_COPY_LEFT` means another book, `BOOK_NOT_FOUND` a wrong number. For all others the code of Connect and the text are enough. The code stands in the logic and not in the contract, and what any method may answer, such as `unauthenticated` or `unavailable`, is not declared.
-- **A comment above a method** is what an agent reads to know what the tool does.
+- **A comment above a method** is what an agent reads to know what the tool does. The one above a service it gets before that, as the instructions of the server: many agents see at first nothing but them and the names of the tools, so it says in a sentence or two what the service is about.
 - **What goes in and out of a method** is a message of the contract itself, not of another one and not one inside of a message. `google.protobuf.Any` stands nowhere in it: nobody could describe or check what comes there.
 - **An option counts wherever it stands,** also on a field, a message or an enum that a method uses. When nobody carries it out, the program does not start.
 - **Methods do not stream** yet.
@@ -41,14 +41,16 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/p
 | File                   | What for                                                         | Written by                                   |
 | ---------------------- | ---------------------------------------------------------------- | -------------------------------------------- |
 | `<name>.openapi.yaml`  | the methods as addresses with JSON, for programs in any language | `protoc-gen-unisono`                         |
-| `<name>.mcp.json`      | the tools for an agent, the way `tools/list` of MCP gives them    | `protoc-gen-unisono`                         |
+| `<name>.mcp.json`      | the tools for an agent, the way `tools/list` of MCP gives them, and what their services are about | `protoc-gen-unisono`                         |
 | `<package>.rs`         | Rust: the messages                                               | `protoc-gen-buffa`                           |
 | `<package>.….__connect.rs`, `<package>.mod.rs` | Rust: the interface of each service and its client | `protoc-gen-connect-rust`          |
 | `<package>.validate.rs` | Rust: the limits of the fields                                  | `protoc-gen-protovalidate-buffa`             |
-| `lib.rs`, `contract.rs` | Rust: the crate, and `CONTRACT`, by which a program takes the contract | `protoc-gen-unisono-rust`             |
+| `lib.rs`, `<package>.contract.rs` | Rust: the crate, and `CONTRACT`, by which a program takes the contract | `protoc-gen-unisono-rust`   |
 | `<file>.pb.go`, `<file>.connect.go` | Go: the messages, the interface of each service and its client | `protoc-gen-go`, `protoc-gen-connect-go` |
 
 The code of one language lies in one folder, `generated`, and is one crate in Rust and one package in Go. A contract is one package of proto.
+
+**An application may lay the code out in another way,** such as in a folder for each plugin, with the modules of `protoc-gen-buffa-packaging`. With `packaging=false` our plugin writes no `lib.rs` but the contract alone, and `proto_module=crate::messages` tells it where the messages are. A [test](tests/packaging) does it.
 
 **Messages that several contracts use** are a contract without services. In Rust it is a crate like the others, and the contracts that use it are generated with `extern_path=.common.v1=::common_api` for buffa and for connect-rust.
 
@@ -63,8 +65,10 @@ It is the logic behind one or more services: a type with the interface that conn
 - **An error of a neighbour** has the name that its contract gives it, `problem::name(&error)`. The logic says what it means for its own caller, as `problem("BOOK_NOT_THERE", error)`. One that it only passes on goes out as "unavailable", as "took too long" or as "internal", in other words: what a neighbour says, its names, details and headers are not for a stranger. The log has its code and its name.
 - **What an extension found out,** such as who calls, stands in the extensions of the call: `Caller::of(&call)`.
 - **A panic** ends the one call, with an error like any other.
-- **A call can stop at any `await`:** when whoever calls hangs up, or its time is over. For the data it is as if the program had crashed there. What must happen as a whole is done in one transaction, or in a task of its own.
-- **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name.
+- **When whoever calls hangs up,** a method that only reads, `idempotency_level = NO_SIDE_EFFECTS`, stops at its next `await`, and what it holds is let go. Any other is carried to its end: it stops nowhere in the middle, and only its answer goes nowhere. So it is over every protocol. MCP has it so since its [version 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation); an agent of an older version whose connection breaks has not hung up, and its read goes on.
+- **The logic learns of it,** `call.extensions().get::<CancellationToken>()`. A change that takes long can stop where it is safe. A read needs it for what does not end with it: a long calculation without an `await`, a thread or a task of its own.
+- **Work has an end.** A change gets at least 30 seconds and at most 60, whatever the caller says; a read gets the time that the caller waits, 30 seconds when they do not say it, and at most 60 too. After it the work is broken off at an `await`, and for the data it is as if the program had crashed there. What must happen as a whole is done in one transaction.
+- **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name, and a neighbour that wants to know who calls refuses it.
 
 ## A program
 
@@ -72,11 +76,19 @@ It is the logic behind one or more services: a type with the interface that conn
 
 | Function        | What it does                                                                    |
 | --------------- | ------------------------------------------------------------------------------- |
+| `with_mcp_at`   | answers MCP at another address than `/mcp`                                      |
+| `with_calls_at_once` | says how many calls it answers at once: 100, when it is not said           |
 | `component`     | puts the extensions and the limits around services                              |
 | `nearby`        | the way to a component of this program, through memory                          |
-| `at`            | the way to one in another program, over Connect; `.over_mcp()` takes MCP instead |
+| `at`            | the way to one in another program, over Connect; `.over_mcp("/mcp")` takes MCP instead |
 | `open`          | opens the components that it names, over every protocol, and gives the routes   |
-| `serve`         | answers until the program is told to stop, and lets the calls that have begun finish |
+| `serve`         | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds |
+
+**A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing, and leaves no line in the log. A neighbour in the same program needs no place of its own.
+
+**A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. How many connections there may be, the program does not say; a gateway in front of it does. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
+
+**Two programs that ask each other can wait for each other:** each answers with its last places the calls that need the other. Components that need each other belong into one program, or one of them does not wait for the answer.
 
 Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy. There is one exception: on Linux `SSL_CERT_FILE` and `SSL_CERT_DIR` say where the certificates of the system lie, as they do for other programs.
 
@@ -87,8 +99,8 @@ All of them are at the one address of the program:
 | Address                                      | What it is                                                  | Opened by                           |
 | -------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
 | `/<package>.<Service>/<Method>`              | a method, over Connect, gRPC and gRPC-Web                   | `open`                              |
-| `/mcp`                                       | the same methods over MCP                                   | `open`                              |
-| `/.well-known/oauth-protected-resource/mcp`  | tells an agent where to sign in (RFC 9728)                  | the application, `routes.merge(sign_in.metadata())` |
+| `/mcp`, or what `with_mcp_at` says           | the same methods over MCP                                   | `open`                              |
+| `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())` |
 
 ## An extension
 
@@ -100,20 +112,26 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 | `check`          | looks at each method at the start, and can refuse it                                 |
 | `send`           | adds headers to a call that goes out to a neighbour                                  |
 | `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it            |
-| `refused`        | hears of a call that an extension further inside has refused before it was read      |
+| `refused`        | hears of a call that an extension further inside has refused before it was read, or for which there was no place |
 
-The first extension of a program stands outside of all others. Between the two functions of Connect a call is read, and one that is too large or breaks off there comes to no extension. Three come with the framework, and the [journal](example/journal) belongs to the example:
+**The order is that of the list which the program is given,** the same for all methods: the first extension stands outside of all others. What comes before the work and what after it, each decides itself. A contract says nothing of either. Between the two functions of Connect a call is read and gets its place. One that is too large or breaks off there comes to no extension.
 
-- **Sign-in** checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair.
-- **`log::Calls`** writes a line for each call and gives it a number, `traceparent` of W3C Trace Context, which goes along to the neighbours. The log never holds what a call says: rmcp, hyper and others print whole calls when they are asked for details, so `log::start` keeps them quiet at every level.
+**A call through memory passes the same extensions as one over the network,** in the same order, and a neighbour learns nothing in another way: who calls, it reads from the headers that `send` has written, and checks it itself. So a method that wants a caller to sign in refuses a stranger also when a neighbour asks for them, and such a refusal goes out as "internal": the method that they called should have said in its own contract that they sign in.
+
+**What an extension does after the work may not happen:** a read whose caller hangs up is dropped at an `await`, and the rest of `intercept_unary` with it. What has to happen all the same stands in a `Drop`, as the line of the log does.
+
+Three come with the framework, and the [journal](example/journal) belongs to the example:
+
+- **Sign-in** is told the whole address under which agents reach MCP, and checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair. The tests of an application sign in with `unisono_sign_in::testing`, an issuer made up for them, behind the feature `testing`.
+- **`log::Calls`** writes a line for each call and gives it a number, `traceparent` of W3C Trace Context, which goes along to the neighbours. A call that was stopped has its line too, with `canceled` or `deadline_exceeded`. The log never holds what a call says: rmcp, hyper and others print whole calls when they are asked for details, so `log::start` keeps them quiet at every level.
 - **Problems** lets only those names of errors out that the method declares, and adds of which service they are. Every program has it.
 
 ## MCP
 
-MCP stands beside the other protocols of Connect, in a package of its own for each language: [`connectrpc-mcp`](mcp/rust) for connect-rust and [`connectmcp`](mcp/go/connectmcp) for connect-go. It needs nothing of the framework but the list of tools that `protoc-gen-unisono` writes, and Connect is not changed for it. The names follow those of Connect, but neither package is an official one:
+MCP stands beside the other protocols of Connect, in a package of its own for each language: [`connectrpc-mcp`](mcp/rust) for connect-rust and [`connectmcp`](mcp/go/connectmcp) for connect-go. It needs nothing of the framework but the description of the tools that `protoc-gen-unisono` writes, and Connect is not changed for it. The names follow those of Connect, but neither package is an official one:
 
-- **For a server,** `Server` in Rust and `NewHandler` in Go take the services of Connect and answer with those methods as tools that the contract marks. A tool is called as its method is, through the same interceptors, so an answer does not depend on the protocol.
-- **What an agent sees** is what the contract marks with `(unisono.mcp.v1.tool)`. A program calls the other methods too: its client names in `_meta` the method that it means.
+- **For a server,** `Server` in Rust and `NewHandler` in Go take the services of Connect and answer with those methods as tools that the contract marks. A tool is called as its method is, through the same interceptors, so an answer does not depend on the protocol. An agent that closes the connection is a caller who hangs up, as over Connect, when it speaks MCP 2026-07-28: in Rust the call is dropped, in Go its `context` is cancelled. A program of the framework carries a change to its end all the same, [as said above](#a-component).
+- **What an agent sees** is what the contract marks with `(unisono.mcp.v1.tool)`, and the comments of the services that have such methods. A service that the program does not open it does not hear of. A program calls the other methods too: its client names in `_meta` the method that it means.
 - **For a client,** `McpTransport` in Rust and `NewTransport` in Go are a transport for a generated client: the client calls a method, and the call goes out as one of a tool.
 
 An error arrives as a text for an agent and whole, with its code and details, for a program. One is different: whoever has to sign in gets the status 401, as MCP asks for. No session is kept, so any copy of the program answers any call. A message has at most 1 MiB in Rust, because reading its JSON can take a hundred times as much memory. What is larger goes over Connect. A page of another site gets nothing: a call that names an `Origin` is refused.
@@ -139,7 +157,7 @@ mcp/         MCP as one more protocol of Connect
 proto/       the options of the framework
 protoc/      our plugins of protoc, in Go: they write the descriptions, and the code by which Rust takes a contract
 scripts/     the tasks of mise that are longer than one command
-tests/       the example called from outside, the same for every language, and contracts that are refused
+tests/       the example called from outside, the same for every language, contracts that are refused, and code laid out in another way
 ```
 
 Code lies in a folder with the name of its language, such as `rust/`. One for another language comes with its first code. **Every file that names dependencies lies at the root:** `Cargo.toml`, `go.mod` and `mise.toml`. The versions of the actions of GitHub stand in `.github/`, where GitHub reads them.

@@ -29,6 +29,9 @@ const (
 	private = "somebody@example.test"
 )
 
+// What the method that waits tells: that it has begun, and that nobody waits for it any more.
+var begun, hungUp = make(chan struct{}), make(chan struct{})
+
 // A shelf has one book, and no copy of it.
 type shelf struct {
 	booksv1.UnimplementedBooksServiceHandler
@@ -47,6 +50,11 @@ func (shelf) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*boo
 	switch request.GetId() {
 	case "panic":
 		panic(private)
+	case "waits":
+		begun <- struct{}{}
+		<-ctx.Done()
+		hungUp <- struct{}{}
+		return nil, ctx.Err()
 	case "long":
 		select {
 		case <-ctx.Done():
@@ -93,9 +101,11 @@ func signIn(next connect.ServerFunc) connect.ServerFunc {
 	}
 }
 
-func description(t *testing.T) []byte {
+func description(t *testing.T) []byte { return written(t, "books") }
+
+func written(t *testing.T, contract string) []byte {
 	t.Helper()
-	text, err := os.ReadFile("../../../example/books/api/books.mcp.json")
+	text, err := os.ReadFile("../../../example/" + contract + "/api/" + contract + ".mcp.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +119,8 @@ func library(t *testing.T) *httptest.Server {
 	booksv1.RegisterCopiesServiceHandler(server, shelf{})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
-	agents, err := connectmcp.NewHandler(server, "library", "1.0.0", description(t))
+	// It has no loans, and an agent hears nothing of them.
+	agents, err := connectmcp.NewHandler(server, "library", "1.0.0", written(t, "loans"), description(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +205,33 @@ func TestAMethodIsTheSameOverMCP(t *testing.T) {
 	}
 }
 
+// The method learns of it by its context, and decides itself where it stops.
+func TestAMethodLearnsThatItsCallerHasHungUp(t *testing.T) { //nolint:paralleltest // One channel tells of one call.
+	program := library(t)
+	for name, transport := range map[string]connect.Transport{
+		"connect": connecthttp.NewTransport(program.Client(), program.URL),
+		"mcp":     connectmcp.NewTransport(program.Client(), program.URL+"/mcp"),
+	} {
+		anna := booksv1.NewBooksServiceClient(connect.NewClient(transport, as("anna")))
+		ctx, hangUp := context.WithCancel(t.Context())
+		ended := make(chan error)
+		go func() {
+			_, err := anna.GetBook(ctx, get("waits"))
+			ended <- err
+		}()
+		<-begun
+		hangUp()
+		if err := <-ended; connect.CodeOf(err) != connect.CodeCanceled {
+			t.Errorf("%s: %v", name, err)
+		}
+		select {
+		case <-hungUp:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: nobody told the method", name)
+		}
+	}
+}
+
 // The client here is that of the SDK, as agents have it.
 func TestAnAgentFindsTheMethods(t *testing.T) {
 	t.Parallel()
@@ -206,6 +244,10 @@ func TestAnAgentFindsTheMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = session.Close() }()
+	about := "The books of the library, and how many copies of each stand on the shelf."
+	if told := session.InitializeResult().Instructions; told != about {
+		t.Errorf("what the server is about: %q", told)
+	}
 	list, err := session.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

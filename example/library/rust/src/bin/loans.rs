@@ -25,9 +25,9 @@ async fn start(Loans { arguments, books }: Loans) -> Result<(), Failed> {
     let (program, where_to_sign_in) = program("loans", &arguments).await?;
     let mut neighbour = program.at(books.books)?;
     if books.over_mcp {
-        neighbour = neighbour.over_mcp()?;
+        neighbour = neighbour.over_mcp("/mcp")?;
     }
     let loans = program.component(Desk::new(&neighbour).loans())?;
     let open = program.open(&[loans])?;
-    run(&arguments, open.merge(where_to_sign_in)).await
+    run(&program, &arguments, open.merge(where_to_sign_in)).await
 }

@@ -26,18 +26,23 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 - [x] An archive for each of five systems, with our plugins and protos, which an application takes through mise.
 - [x] A release is made only when the tests are green on all five: Linux and Windows on x64 and ARM, macOS on ARM.
 - [ ] _Decide:_ where the crates are given out. The tag of git is enough to take them, and crates.io can come later.
-- [ ] A change of a contract that breaks its callers is found before it is committed: `buf breaking` in the gate, as soon as the contracts are on `main`.
+- [ ] A change of a contract that breaks its callers is found before it is committed: `buf breaking` in the gate, against the last release.
 
 ## 3. The first real application
 
 **Done when** an application runs on the framework and works around nothing in it.
 
-- [ ] The times and sizes of a program can be set, and how many calls it answers at once. Over MCP one call may take 100 MB of memory.
-- [ ] _Decide:_ how a service for neighbours only stays closed to others when the components live in two programs. Now everyone who is signed in can call it.
+- [x] A change whose caller hangs up is carried to its end, and the logic learns of it.
+- [x] How many calls a program answers at once can be set, and at which address it answers MCP.
+- [ ] The times and sizes of a program can be set.
+- [ ] _Decide:_ how a program proves to its neighbours who it is, before an application has a second program. Two things wait for it. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. And a component has to call a neighbour in its own name when no person is behind it, as a job of the night does.
 - [ ] An address by which a system that runs programs sees that one is alive and ready.
-- [ ] A call that waits for a neighbour of a neighbour has one time for all of it. Now each waits up to 30 seconds by itself.
+- [ ] A call that waits for a neighbour of a neighbour has one time for all of it. Now each has its 30 seconds, or a change up to 60, by itself.
 - [ ] TLS to a neighbour in another program, with the certificates that the system trusts. Now only `http://` is taken.
 - [ ] Sign-in takes other algorithms than RS256, when an issuer needs one.
+- [ ] Work that takes longer than a call may, or that waits for a person. A contract has two methods for it, one that begins the work and one that tells how it stands, and says that they belong together. For an agent that knows [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) they are a task of MCP; for everybody else they stay two methods. The component keeps the state, and the framework none.
+- [ ] Skills for the agent of whoever develops a service: how a contract, a component and an extension are written, and what is easily done wrong, as the first application has shown it. They come with each version and fit it, and say nothing twice that a document says. They are ready when an agent that has nothing but them makes a component that passes every check.
+- [ ] _Decide:_ how the skills are given out: in the archive with the plugins, or as a plugin for the agent.
 
 ## 4. Go
 
@@ -50,6 +55,24 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 ## Later
 
 - [ ] Methods that stream.
-- [ ] Calls in the name of a component, when no person is behind them.
+- [ ] [Events](https://modelcontextprotocol.io/extensions/events/overview) of MCP, by which an agent hears that something has happened, when an application needs them. First those that the agent asks for: a method that tells what is new since a mark. It needs no stream.
+- [ ] Several addresses of MCP in one program, each with the components that the program names for it, when tools for different people have to stand apart, such as those of an administrator. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address.
 - [ ] The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again.
 - [ ] _Decide:_ whether MCP is offered to the projects of Connect.
+
+## What an agent can use
+
+Claude Code is the measure for MCP: what it can take from a server, we want to give, or to know why not. Compared on 2026-12-29 with [its documentation](https://code.claude.com/docs/en/mcp), without what is experimental there. Whoever changes something here changes the table too.
+
+| What Claude Code takes from a server | Here | When |
+| --- | --- | --- |
+| Tools with a description and the schemas of input and output | yes | |
+| The marks "only reads" and "may be repeated": it makes such calls side by side, and again when a connection breaks | yes, from `idempotency_level` in the contract | |
+| Sign-in: the server says where | yes | |
+| What the server is about, `instructions`: at the start it sees only this and the names of the tools | yes, from the comment above a service | |
+| Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | no | [with the first real application](#3-the-first-real-application) |
+| A question to the person in the middle of a call | no | together with tasks, which ask in the same way |
+| A tool for which the person is asked every time | no | when an application needs it; an approval on a page of its own is safer |
+| Resources by `@`, prompts by `/` | no | not without a real case: methods give the same |
+| Skills from the server | no | not planned: when a skill is the same for everybody, Claude Code itself advises a plugin |
+| Word that the list of tools has changed | no | not planned: here it changes only with a new version of the program |

@@ -2,21 +2,23 @@
 
 use std::{
     collections::HashMap,
-    future::ready,
+    convert::Infallible,
+    future::{pending, ready},
     sync::{Arc, Mutex, PoisonError},
 };
 
 use axum::{
+    body::Body,
     extract::Request,
     middleware::{self, Next},
-    response::{IntoResponse as _, Response},
+    response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use buffa::{Message as _, MessageName as _};
-use connectrpc::{ConnectError, ConnectRpcService, ErrorCode, Router, client::full_body};
+use connectrpc::{ConnectError, ErrorCode};
 use connectrpc_types::google::rpc::ErrorInfo;
 use http::{
-    HeaderMap, HeaderName, HeaderValue, StatusCode,
+    Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode,
     header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE},
     request::Parts,
 };
@@ -25,8 +27,8 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig,
-        Tool,
+        ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+        ServerConfig, Tool,
     },
     service::RequestContext,
     transport::streamable_http_server::{
@@ -35,13 +37,13 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use tower::ServiceExt as _;
+use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
 use crate::{ERROR, METHOD};
 
 /// The most that a message may bring. It is read into JSON values, and those take about a hundred
 /// times the memory of a text such as `[0,0,…]`. What is larger goes over Connect.
-const AT_MOST: usize = 1024 * 1024;
+pub const LARGEST_MESSAGE: usize = 1024 * 1024;
 
 /// Why the tools cannot be offered.
 #[derive(Debug, thiserror::Error)]
@@ -59,13 +61,18 @@ pub enum ToolError {
 #[derive(Clone)]
 pub struct Server {
     itself: Implementation,
+    /// What an agent is told before it looks at any tool: of each service that has some.
+    about: Vec<String>,
     /// In the order in which they were given.
     tools: Vec<Tool>,
     /// The path of the method that each tool is.
     paths: HashMap<String, String>,
     /// Every method by its path, also one that is no tool.
-    methods: HashMap<String, ConnectRpcService<Router>>,
+    methods: HashMap<String, Methods>,
 }
+
+/// What answers the calls of Connect.
+type Methods = BoxCloneSyncService<Request, Response, Infallible>;
 
 impl Server {
     /// A server without tools, with the name and the version that it gives of itself.
@@ -73,39 +80,63 @@ impl Server {
     pub fn new(name: &str, version: &str) -> Self {
         Self {
             itself: Implementation::new(name, version),
+            about: Vec::new(),
             tools: Vec::new(),
             paths: HashMap::new(),
             methods: HashMap::new(),
         }
     }
 
-    /// Adds a service. Those of its methods are tools that the description names, which may speak of
-    /// more. The others an agent does not hear of, and a program with the transport of this crate
-    /// calls them too.
+    /// Adds methods, by the names that `Router::methods` gives, and the service that answers them: a
+    /// `ConnectRpcService`, alone or with layers of tower around it. Those are tools that the
+    /// description names, which may speak of more. The others an agent does not hear of, and a
+    /// program with the transport of this crate calls them too. What the contract says of a service
+    /// that has tools is a part of the instructions of the server.
+    ///
+    /// When whoever calls hangs up, the call to the service is dropped, as it is over Connect. That is
+    /// what MCP wants since its version 2026-07-28. In those before it a broken connection says
+    /// nothing, and the call goes on.
     ///
     /// # Errors
     ///
     /// When the description cannot be read, or a tool of this name is there already.
-    pub fn with_service(
+    pub fn with_service<Name, Answers>(
         mut self,
         description: &str,
-        service: &ConnectRpcService<Router>,
-    ) -> Result<Self, ToolError> {
+        methods: impl IntoIterator<Item = Name>,
+        service: Answers,
+    ) -> Result<Self, ToolError>
+    where
+        Name: AsRef<str>,
+        Answers: Service<Request, Error = Infallible> + Clone + Send + Sync + 'static,
+        Answers::Future: Send + 'static,
+        Answers::Response: IntoResponse,
+    {
         #[derive(Deserialize)]
         struct Description {
+            #[serde(default)]
+            services: Vec<About>,
             tools: Vec<Tool>,
+        }
+        #[derive(Deserialize)]
+        struct About {
+            name: String,
+            instructions: String,
         }
         let read: Description = serde_json::from_str(description)
             .map_err(|error| ToolError::Description(error.to_string()))?;
-        for path in service.dispatcher().methods() {
-            self.methods.insert(format!("/{path}"), service.clone());
-        }
+        let service = service.map_response(IntoResponse::into_response);
+        let service = BoxCloneSyncService::new(service);
+        let methods = methods.into_iter();
+        let added: HashMap<_, _> = methods
+            .map(|path| (format!("/{}", path.as_ref()), service.clone()))
+            .collect();
         for tool in read.tools {
             let method = tool.meta.as_ref().and_then(|meta| meta.get(METHOD));
             let path = method.and_then(Value::as_str).ok_or_else(|| {
                 ToolError::Description(format!("{} does not name its method", tool.name))
             })?;
-            if !service.dispatcher().has_method(path) {
+            if !added.contains_key(path) {
                 continue;
             }
             let path = path.to_owned();
@@ -114,6 +145,14 @@ impl Server {
             }
             self.tools.push(tool);
         }
+        for About { name, instructions } in read.services {
+            let methods = format!("/{name}/");
+            let mut tools = self.paths.values();
+            if tools.any(|path| added.contains_key(path) && path.starts_with(&methods)) {
+                self.about.push(instructions);
+            }
+        }
+        self.methods.extend(added);
         Ok(self)
     }
 
@@ -123,7 +162,7 @@ impl Server {
         let config = StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
             .with_json_response(true)
-            .with_max_request_body_bytes(AT_MOST)
+            .with_max_request_body_bytes(LARGEST_MESSAGE)
             // Which names the server is reached by, only the proxies before it know. What the
             // check of them is for, a page in a browser that calls a server on the same machine,
             // the check of the origin keeps out: a browser names one, and none is allowed.
@@ -165,8 +204,12 @@ struct Handler(Arc<Server>);
 
 impl ServerHandler for Handler {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(self.0.itself.clone())
+        let config = ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(self.0.itself.clone());
+        if self.0.about.is_empty() {
+            return config;
+        }
+        config.with_instructions(self.0.about.join("\n\n"))
     }
 
     fn list_tools(
@@ -189,8 +232,20 @@ impl ServerHandler for Handler {
             return Err(ErrorData::invalid_params("There is no such tool.", None));
         };
         let asked = context.extensions.get::<Parts>();
-        let headers = asked.map(|asked| &asked.headers);
-        match answer(service, path, call.arguments.unwrap_or_default(), headers).await {
+        let answer = answer(service, path, call.arguments.unwrap_or_default(), asked);
+        let hung_up = async {
+            let version = context.protocol_version();
+            if version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28) {
+                pending::<()>().await;
+            }
+            context.ct.cancelled().await;
+        };
+        let answer = tokio::select! {
+            answer = answer => answer,
+            // Nobody reads what is said now.
+            () = hung_up => Err(ConnectError::canceled("The caller has hung up.")),
+        };
+        match answer {
             Ok(answer) => Ok(CallToolResult::structured(answer).into()),
             Err(error) => {
                 if error.code == ErrorCode::Unauthenticated
@@ -204,25 +259,29 @@ impl ServerHandler for Handler {
     }
 }
 
-/// Calls the method as a client of Connect would.
+/// Calls the method as a client of Connect would. What layers have put into the extensions of the
+/// request goes along, as it does over the other protocols.
 async fn answer(
-    service: &ConnectRpcService<Router>,
+    service: &Methods,
     path: &str,
     input: Map<String, Value>,
-    sent: Option<&HeaderMap>,
+    asked: Option<&Parts>,
 ) -> Result<Value, ConnectError> {
     let broken = |error: serde_json::Error| {
         ConnectError::internal("The answer of the method cannot be read.").with_source(error)
     };
     let mut request = http::Request::post(path)
-        .body(full_body(Value::Object(input).to_string().into()))
+        .body(Body::from(Value::Object(input).to_string()))
         .map_err(|error| {
             ConnectError::internal("The method cannot be called.").with_source(error)
         })?;
-    *request.headers_mut() = headers(sent);
+    *request.headers_mut() = headers(asked.map(|asked| &asked.headers));
+    *request.extensions_mut() = extensions(asked);
     let Ok(answer) = service.clone().oneshot(request).await;
     let (parts, body) = answer.into_parts();
-    let Ok(body) = body.collect().await;
+    let body = body.collect().await.map_err(|error| {
+        ConnectError::internal("The answer of the method broke off.").with_source(error)
+    })?;
     let body = body.to_bytes();
     if parts.status == StatusCode::OK {
         return serde_json::from_slice(&body).map_err(broken);
@@ -233,6 +292,12 @@ async fn answer(
         error.response_headers_mut().remove(of_the_message);
     }
     Err(error)
+}
+
+fn extensions(asked: Option<&Parts>) -> Extensions {
+    let mut extensions = asked.map_or_else(Extensions::new, |asked| asked.extensions.clone());
+    extensions.remove::<Refused>();
+    extensions
 }
 
 /// The headers that came, without those that speak of the message of MCP itself.

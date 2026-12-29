@@ -1,33 +1,42 @@
 //! A program: the contracts that it knows, the extensions that carry them out, its components, and
 //! what of them is open.
 
-use std::sync::Arc;
+use std::{
+    num::NonZeroU32,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{
+    body::{Body, Bytes},
     extract::{Request, State},
     middleware::{self, Next as NextLayer},
     response::{IntoResponse as _, Response},
+    routing::any_service,
 };
 use connectrpc::{
-    ConnectError, ConnectRpcService, DeadlinePolicy, Interceptor, Next, RequestHead, Router,
+    ConnectError, ConnectRpcService, DeadlinePolicy, Interceptor, Protocol, RequestHead, Router,
     async_trait,
-    interceptor::{UnaryRequest, UnaryResponse},
 };
-use connectrpc_mcp::{Server, ToolError};
-use http::Uri;
+use connectrpc_mcp::{LARGEST_MESSAGE, Server, ToolError};
+use http::{HeaderMap, HeaderValue, Method as Verb, StatusCode, Uri, header::CONTENT_TYPE};
+use http_body_util::{BodyExt as _, LengthLimitError, Limited};
+use tokio::time::{timeout, timeout_at};
+use tower::ServiceExt as _;
 
 use crate::{
     Contract, Extension, Method, Neighbour, Open,
     contract::{Methods, read},
-    current,
     limits::KeepLimits,
     panic::Panics,
+    places::Places,
     problem::Problems,
     serve::{AT_MOST, USUALLY},
+    work::Work,
 };
 
-/// The address of MCP.
-pub(crate) const MCP: &str = "/mcp";
+/// The address of MCP, when the program does not say another one.
+const MCP: &str = "/mcp";
 
 /// Why a program does not start.
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +67,12 @@ pub enum StartError {
     /// The address of a neighbour is one that the program cannot call.
     #[error("A neighbour is reached at http://…, and this is {0}")]
     Address(Uri),
+    /// MCP cannot be answered at this address.
+    #[error(
+        "MCP needs an address of its own below that of the program, such as /mcp, and this is \
+         {0:?}"
+    )]
+    McpAddress(String),
     /// The methods cannot be tools of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),
@@ -70,12 +85,14 @@ pub struct Program {
     contracts: Arc<[Contract]>,
     pub(crate) methods: Arc<Methods>,
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
+    mcp: Arc<str>,
+    pub(crate) places: Places,
 }
 
 /// A component that is ready to answer.
 #[derive(Clone)]
 pub struct Component {
-    pub(crate) service: ConnectRpcService<Router>,
+    pub(crate) service: ConnectRpcService<Work>,
 }
 
 impl Program {
@@ -112,7 +129,32 @@ impl Program {
             contracts: contracts.into(),
             methods: Arc::new(methods),
             extensions: extensions.into(),
+            mcp: MCP.into(),
+            places: Places::default(),
         })
+    }
+
+    /// Answers MCP at this address instead of `/mcp`, such as `/mcp/library` when a gateway has
+    /// several programs behind it. The extension for sign-in has to be told the same.
+    ///
+    /// # Errors
+    ///
+    /// When it is no path such as `/mcp/library`: letters, digits and `-`, `.`, `_`, `~` between
+    /// single slashes, none at the end, and no `.` or `..` alone.
+    pub fn with_mcp_at(mut self, address: &str) -> Result<Self, StartError> {
+        if !is_path(address) {
+            return Err(StartError::McpAddress(address.to_owned()));
+        }
+        self.mcp = address.into();
+        Ok(self)
+    }
+
+    /// Answers at most so many calls at once instead of 100. Others wait for up to 10 seconds, and
+    /// are then told to try again later. A call over MCP may take 100 MB of memory.
+    #[must_use]
+    pub fn with_calls_at_once(self, most: NonZeroU32) -> Self {
+        let places = self.places.with(most);
+        Self { places, ..self }
     }
 
     /// A component: its services, registered as connect-rust has it.
@@ -129,21 +171,21 @@ impl Program {
         let deadlines = DeadlinePolicy::new()
             .with_default_timeout(USUALLY)
             .with_max(AT_MOST);
-        let service = ConnectRpcService::new(services)
-            .with_deadline_policy(deadlines)
-            .with_interceptor(Entry {
-                methods: Arc::clone(&self.methods),
-                extensions: Arc::clone(&self.extensions),
-            });
-        let around = |service: ConnectRpcService<Router>, extension: &Arc<dyn Extension>| {
-            service.with_interceptor(Around(Arc::clone(extension)))
+        let extensions = self.extensions.iter();
+        let mut around: Vec<Arc<dyn Interceptor>> = extensions
+            .map(|extension| Arc::clone(extension) as Arc<dyn Interceptor>)
+            .collect();
+        around.push(Arc::new(Panics));
+        around.push(Arc::new(KeepLimits));
+        let work = Work {
+            services: Arc::new(services),
+            around: around.into(),
+            extensions: Arc::clone(&self.extensions),
         };
-        let service = self.extensions.iter().fold(service, around);
-        Ok(Component {
-            service: service
-                .with_interceptor(Panics)
-                .with_interceptor(KeepLimits),
-        })
+        let service = ConnectRpcService::new(work)
+            .with_deadline_policy(deadlines)
+            .with_interceptor(Entry(self.clone()));
+        Ok(Component { service })
     }
 
     /// The way to a component of this program: through memory.
@@ -162,35 +204,65 @@ impl Program {
     }
 
     /// Opens components to everybody who reaches the program: over Connect, gRPC and gRPC-Web at
-    /// `/<package>.<Service>/<Method>`, and over MCP at `/mcp`. A component that is not named here
-    /// is only there for its neighbours in the program.
+    /// `/<package>.<Service>/<Method>`, and over MCP at `/mcp`, or where [`Self::with_mcp_at`] has
+    /// it. A component that is not named here is only there for its neighbours in the program.
     ///
     /// # Errors
     ///
-    /// When two methods would be one tool of MCP.
+    /// When two methods would be one tool of MCP, or MCP and a method have the same address.
     pub fn open(&self, components: &[Component]) -> Result<axum::Router, StartError> {
         let (name, version) = self.itself;
         let mut routes = axum::Router::new();
         let mut agents = Server::new(name, version);
         let mut open = Vec::new();
         for Component { service } in components {
+            let methods = &service.dispatcher().services;
             // First the tools: a method that is given twice is one tool twice.
             for contract in self.contracts.iter() {
-                agents = agents.with_service(contract.tools, service)?;
+                agents = agents.with_service(contract.tools, methods.methods(), service.clone())?;
             }
-            for path in service.dispatcher().methods() {
+            for path in methods.methods() {
                 let path = format!("/{path}");
+                if *path == *self.mcp {
+                    return Err(StartError::McpAddress(self.mcp.to_string()));
+                }
                 open.extend(self.methods.get(&path).cloned());
                 routes = routes.route_service(&path, service.clone());
             }
         }
+        let method = middleware::from_fn_with_state(self.places.clone(), method);
         let gate = middleware::from_fn_with_state((self.clone(), Open(open.into())), gate);
         // What is not there is refused in the way of the protocol that asks for it.
-        let nothing = ConnectRpcService::new(Router::new());
+        let nothing = ConnectRpcService::new(Router::new()).map_request(without_body);
         Ok(routes
-            .nest_service(MCP, agents.into_router().layer(gate))
+            .layer(method)
+            .route(&self.mcp, any_service(agents.into_router()).layer(gate))
             .fallback_service(nothing))
     }
+}
+
+/// Whether it is an address below that of a program: `/mcp`, `/mcp/library`.
+pub(crate) fn is_path(address: &str) -> bool {
+    let is_plain =
+        |one: u8| one.is_ascii_alphanumeric() || matches!(one, b'-' | b'.' | b'_' | b'~');
+    let is_name = |name: &str| !matches!(name, "" | "." | "..") && name.bytes().all(is_plain);
+    let names = address.strip_prefix('/');
+    names.is_some_and(|names| names.split('/').all(is_name))
+}
+
+/// connect-rust reads all that a request brings before it refuses it, and asks no extension first.
+fn without_body(request: Request) -> Request {
+    Request::from_parts(request.into_parts().0, Body::empty())
+}
+
+/// Stands before the methods, and keeps from them what they would not answer.
+async fn method(State(places): State<Places>, mut request: Request, next: NextLayer) -> Response {
+    let form = Protocol::detect(request.headers());
+    if request.method() != Verb::POST || form.is_none_or(|form| form.is_text_mode) {
+        request = without_body(request);
+    }
+    request.extensions_mut().insert(places);
+    next.run(request).await
 }
 
 /// Shows the extensions who comes over MCP, before anything is read or told.
@@ -199,72 +271,116 @@ async fn gate(
     request: Request,
     next: NextLayer,
 ) -> Response {
+    let until = until(request.headers());
     let (mut parts, body) = request.into_parts();
-    parts.extensions.insert(open);
-    let mut head = RequestHead::new(MCP, &parts.headers, &mut parts.extensions);
-    if let Err(error) = enter(&program.extensions, &mut head).await {
-        // By itself the error leaves its headers out, and they say where to sign in.
-        return (error.response_headers().clone(), error).into_response();
+    // What they find out here is of no method. When a tool is called, they see its method.
+    let mut known = parts.extensions.clone();
+    known.insert(open);
+    let mut head = RequestHead::new(&program.mcp, &parts.headers, &mut known);
+    if let Err(error) = enter(&program, &mut head).await {
+        return told(error);
     }
-    let answer = next.run(Request::from_parts(parts, body));
-    let answer = tokio::time::timeout(AT_MOST, answer).await;
-    answer.unwrap_or_else(|_| {
-        ConnectError::deadline_exceeded("The call took too long.").into_response()
-    })
+    if parts.method != Verb::POST || !is_json(&parts.headers) {
+        return next.run(Request::from_parts(parts, Body::empty())).await;
+    }
+    let message = match whole(body, until).await {
+        Ok(message) => message,
+        Err(error) => return told(error),
+    };
+    // It has to have one before it is read as JSON, which takes a hundred times the memory.
+    let place = match program.places.take(until).await {
+        Ok(place) => place,
+        Err(error) => {
+            refused(program.extensions.iter(), &head, &error).await;
+            return told(error);
+        }
+    };
+    parts.extensions.insert(place);
+    // The method learns how much of the time is left.
+    let left = until.saturating_duration_since(Instant::now()).as_millis();
+    if let Ok(left) = HeaderValue::from_str(&left.to_string()) {
+        parts.headers.insert(TIME, left);
+    }
+    let answer = next.run(Request::from_parts(parts, message.into()));
+    let answer = timeout(AT_MOST, answer).await;
+    answer.unwrap_or_else(|_| told(ConnectError::deadline_exceeded("The call took too long.")))
+}
+
+/// The header by which whoever calls over Connect says how many milliseconds they wait.
+const TIME: &str = "connect-timeout-ms";
+
+/// Until when they wait. MCP has no word for it, so it takes that of Connect.
+fn until(headers: &HeaderMap) -> Instant {
+    let said = headers.get(TIME).and_then(|time| time.to_str().ok());
+    let said = said.filter(|time| time.len() <= 10);
+    let said = said.and_then(|time| time.parse().ok());
+    Instant::now() + said.map_or(USUALLY, Duration::from_millis).min(AT_MOST)
+}
+
+/// Whether MCP would read it. The rest it refuses by the head alone.
+fn is_json(headers: &HeaderMap) -> bool {
+    let form = headers
+        .get(CONTENT_TYPE)
+        .and_then(|form| form.to_str().ok());
+    let form = form.and_then(|form| form.split(';').next());
+    form.is_some_and(|form| form.trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// The whole message of MCP.
+async fn whole(body: Body, until: Instant) -> Result<Bytes, ConnectError> {
+    let message = Limited::new(body, LARGEST_MESSAGE).collect();
+    let message = timeout_at(until.into(), message).await;
+    let message = message
+        .map_err(|_| ConnectError::deadline_exceeded("The call took too long to arrive."))?;
+    let message = message.map_err(|error| {
+        if error.is::<LengthLimitError>() {
+            ConnectError::resource_exhausted("The message is too large for MCP.")
+                .with_http_status(StatusCode::PAYLOAD_TOO_LARGE)
+        } else {
+            ConnectError::canceled("The call broke off.")
+        }
+    })?;
+    Ok(message.to_bytes())
+}
+
+/// By itself the error leaves its headers out, and they say where to sign in.
+fn told(error: ConnectError) -> Response {
+    (error.response_headers().clone(), error).into_response()
 }
 
 /// Shows the head of a call to the extensions, the first of them first. When one refuses it, those
 /// that have let it pass hear of it.
-async fn enter(
-    extensions: &[Arc<dyn Extension>],
-    head: &mut RequestHead<'_>,
-) -> Result<(), ConnectError> {
-    for (place, extension) in extensions.iter().enumerate() {
+async fn enter(program: &Program, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+    for (inside, extension) in program.extensions.iter().enumerate() {
         if let Err(error) = extension.intercept_head(head).await {
-            for outside in extensions[..place].iter().rev() {
-                outside.refused(head, &error).await;
-            }
+            refused(program.extensions.iter().take(inside), head, &error).await;
             return Err(error);
         }
     }
     Ok(())
 }
 
-/// Stands before the extensions, gives them the method and lets each see the head of the call.
-struct Entry {
-    methods: Arc<Methods>,
-    extensions: Arc<[Arc<dyn Extension>]>,
+/// Tells these extensions, the last of them first, that the call goes no further.
+pub(crate) async fn refused(
+    passed: impl DoubleEndedIterator<Item = &Arc<dyn Extension>>,
+    head: &RequestHead<'_>,
+    error: &ConnectError,
+) {
+    for outside in passed.rev() {
+        outside.refused(head, error).await;
+    }
 }
+
+/// Stands before a call is read, gives the extensions the method and lets each see the head.
+struct Entry(Program);
 
 #[async_trait]
 impl Interceptor for Entry {
     async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-        let method = self.methods.get(head.path()).cloned();
+        let method = self.0.methods.get(head.path()).cloned();
         let method: Arc<Method> =
             method.ok_or_else(|| ConnectError::unimplemented("There is no such method."))?;
         head.extensions_mut().insert(method);
-        enter(&self.extensions, head).await
-    }
-
-    async fn intercept_unary(
-        &self,
-        request: UnaryRequest,
-        next: Next<'_>,
-    ) -> Result<UnaryResponse, ConnectError> {
-        current::during(request.ctx.extensions().clone(), next.run(request)).await
-    }
-}
-
-/// An extension around a call that has been let in. Its look at the head is over by then.
-struct Around(Arc<dyn Extension>);
-
-#[async_trait]
-impl Interceptor for Around {
-    async fn intercept_unary(
-        &self,
-        request: UnaryRequest,
-        next: Next<'_>,
-    ) -> Result<UnaryResponse, ConnectError> {
-        self.0.intercept_unary(request, next).await
+        enter(&self.0, head).await
     }
 }

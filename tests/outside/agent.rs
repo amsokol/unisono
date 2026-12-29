@@ -71,6 +71,18 @@ async fn an_agent_finds_the_methods_that_are_open() {
             assert_eq!(names(&books), ["FindBooks", "GetBook"]);
             assert_eq!(names(&loans), ["LendBook", "ListLoans"]);
         }
+        // What each program is about, by the services that it has for an agent. The copies are none.
+        let (of_books, of_loans) = (
+            "The books of the library, and how many copies of each stand on the shelf.",
+            "Who has which book of the library, and until when.",
+        );
+        let about = |agent: &Agent| agent.session.peer_info().unwrap().instructions.clone();
+        if form == Form::Together {
+            assert_eq!(about(&books), Some(format!("{of_books}\n\n{of_loans}")));
+        } else {
+            assert_eq!(about(&books).as_deref(), Some(of_books), "{form:?}");
+            assert_eq!(about(&loans).as_deref(), Some(of_loans), "{form:?}");
+        }
         let hidden = books.call("TakeCopy", &json!({ "id": NOVEL })).await;
         assert!(hidden.unwrap_err().contains("There is no such tool."));
         let read_only = |agent: &Agent, tool: &str| {

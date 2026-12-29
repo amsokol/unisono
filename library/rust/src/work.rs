@@ -1,0 +1,175 @@
+//! The work of a call, and what becomes of it when nobody waits for the answer any more.
+//!
+//! Connect stops a call by dropping it, at whatever `await` it is. That is right for a method that
+//! only reads. One that changes something would stay half done, so its work runs beside the call.
+
+use std::{
+    future::ready,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use axum::body::Bytes;
+use connectrpc::{
+    CodecFormat, ConnectError, Dispatcher, EncodedResponse, IdempotencyLevel, Interceptor,
+    MethodDescriptor, Payload, RequestContext, RequestHead, Response, Router,
+    dispatcher::{RequestStream, StreamingResult, UnaryResult},
+    interceptor::{UnaryRequest, UnaryResponse, run_chain},
+};
+use tokio::time::timeout_at;
+use tokio_util::sync::CancellationToken;
+use tracing::Instrument as _;
+
+use crate::{
+    Extension, current,
+    places::{Places, too_late},
+    program::refused,
+    serve::USUALLY,
+};
+
+/// Services with the interceptors that stand around their methods.
+#[derive(Clone)]
+pub(crate) struct Work {
+    pub(crate) services: Arc<Router>,
+    pub(crate) around: Arc<[Arc<dyn Interceptor>]>,
+    /// Those of them that hear of a call that is refused here.
+    pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
+}
+
+impl Work {
+    async fn answer(
+        self,
+        path: String,
+        call: RequestContext,
+        input: Payload,
+        format: CodecFormat,
+    ) -> Result<EncodedResponse, ConnectError> {
+        let known = call.extensions().clone();
+        let logic = |UnaryRequest { ctx, payload, .. }| {
+            let answer = self.services.call_unary(&path, ctx, payload, format);
+            async move { Ok(UnaryResponse::from_encoded(answer.await?, format)) }
+        };
+        let answer = run_chain(&self.around, UnaryRequest::from_parts(call, input), logic);
+        let answer = current::during(known, answer).await?;
+        Ok(Response {
+            body: answer.body.encoded_as(format)?.into(),
+            headers: answer.headers,
+            trailers: answer.trailers,
+            compress: answer.compress,
+        })
+    }
+
+    /// The call has arrived as a whole. It is dropped when whoever calls hangs up or waits no longer,
+    /// and until its work begins nothing has been done.
+    async fn carry_out(
+        self,
+        path: String,
+        mut call: RequestContext,
+        input: Payload,
+        format: CodecFormat,
+    ) -> Result<EncodedResponse, ConnectError> {
+        let time = match begin(&mut call).await {
+            Ok(time) => time,
+            Err(error) => {
+                let mut known = call.extensions().clone();
+                let at = call.path().unwrap_or_default();
+                let head = RequestHead::new(at, call.headers(), &mut known);
+                let head = head.with_spec(call.spec());
+                refused(self.extensions.iter(), &head, &error).await;
+                return Err(error);
+            }
+        };
+        let hung_up = CancellationToken::new();
+        call.extensions_mut().insert(hung_up.clone());
+        // It tells the logic when this is dropped.
+        let waits = hung_up.drop_guard();
+        let only_reads = call
+            .spec()
+            .is_some_and(|spec| spec.idempotency_level == IdempotencyLevel::NoSideEffects);
+        if only_reads {
+            let answer = self.answer(path, call, input, format).await;
+            waits.disarm();
+            return answer;
+        }
+        // Whoever calls says how long they wait, and not how long the work may take.
+        let until = Instant::now() + time.max(USUALLY);
+        let call = call.with_deadline(Some(until));
+        let work = self.answer(path, call, input, format);
+        let work = tokio::spawn(timeout_at(until.into(), work).in_current_span());
+        let answer = work.await;
+        waits.disarm();
+        match answer {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err(ConnectError::deadline_exceeded(
+                "The work took too long and was broken off.",
+            )),
+            // An extension has panicked, and the log says where.
+            Err(_) => Err(ConnectError::internal("The call broke.")),
+        }
+    }
+}
+
+/// Gives the call its place, and tells how much of its time is left.
+async fn begin(call: &mut RequestContext) -> Result<Duration, ConnectError> {
+    // One from inside of the program, or over MCP, has its place already.
+    if let Some(places) = call.extensions_mut().remove::<Places>() {
+        let until = call.deadline();
+        let until = until.unwrap_or_else(|| Instant::now() + USUALLY);
+        let place = places.take(until).await?;
+        call.extensions_mut().insert(place);
+    }
+    match call.time_remaining().unwrap_or(USUALLY) {
+        Duration::ZERO => Err(too_late()),
+        left => Ok(left),
+    }
+}
+
+impl Dispatcher for Work {
+    fn lookup(&self, path: &str) -> Option<MethodDescriptor> {
+        self.services.lookup(path)
+    }
+
+    fn call_unary(
+        &self,
+        path: &str,
+        call: RequestContext,
+        input: Payload,
+        format: CodecFormat,
+    ) -> UnaryResult {
+        Box::pin(self.clone().carry_out(path.to_owned(), call, input, format))
+    }
+
+    fn call_server_streaming(
+        &self,
+        _: &str,
+        _: RequestContext,
+        _: Bytes,
+        _: CodecFormat,
+    ) -> StreamingResult {
+        Box::pin(ready(Err(no_stream())))
+    }
+
+    fn call_client_streaming(
+        &self,
+        _: &str,
+        _: RequestContext,
+        _: RequestStream,
+        _: CodecFormat,
+    ) -> UnaryResult {
+        Box::pin(ready(Err(no_stream())))
+    }
+
+    fn call_bidi_streaming(
+        &self,
+        _: &str,
+        _: RequestContext,
+        _: RequestStream,
+        _: CodecFormat,
+    ) -> StreamingResult {
+        Box::pin(ready(Err(no_stream())))
+    }
+}
+
+fn no_stream() -> ConnectError {
+    ConnectError::unimplemented("Methods do not stream yet.")
+}

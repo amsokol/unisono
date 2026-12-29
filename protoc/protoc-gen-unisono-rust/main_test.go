@@ -1,8 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/encoding/prototext"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/pluginpb"
+
+	"github.com/amsokol/unisono/protoc/contract"
 )
 
 // The plugins of others write the modules, so a name has to be the one that they give.
@@ -25,18 +32,124 @@ func TestANameThatRustKeepsForItself(t *testing.T) {
 	}
 }
 
+const (
+	limits  = "library.desk.v1.validate.rs"
+	service = "library.desk.v1.mod.rs"
+	taken   = "library.desk.v1.contract.rs"
+)
+
+// A crate is made, or only what no other plugin writes, for those who put the code together in
+// another way.
+func TestWhatIsWritten(t *testing.T) {
+	t.Parallel()
+	crate := written(t, "tools=../desk.mcp.json", true)
+	if len(crate) != 2 {
+		t.Fatalf("a crate is two files, and here are %d", len(crate))
+	}
+	for _, file := range []string{limits, service, taken} {
+		if strings.Count(crate["lib.rs"], `include!("`+file+`")`) != 1 {
+			t.Errorf("%s stands not once in\n%s", file, crate["lib.rs"])
+		}
+	}
+	for _, said := range []string{"packaging", "packaging=true"} {
+		if written(t, "tools=../desk.mcp.json,"+said, true)["lib.rs"] != crate["lib.rs"] {
+			t.Errorf("%s does not give what is written when nothing is said", said)
+		}
+	}
+
+	alone := written(t, "tools=../desk.mcp.json,packaging=false", true)
+	if len(alone) != 1 || alone[taken] != crate[taken] {
+		t.Errorf("without packaging the contract alone is written, and here is %v", alone)
+	}
+	elsewhere := written(t, "tools=../desk.mcp.json,packaging=false,proto_module=crate::gen::buffa", true)
+	for _, line := range []string{
+		"descriptors: crate::r#gen::buffa::library::desk::v1::FILE_DESCRIPTOR_SET_BYTES,",
+		"crate::r#gen::buffa::library::desk::v1::AskRequest,",
+	} {
+		if !strings.Contains(elsewhere[taken], line) {
+			t.Errorf("%s stands not in\n%s", line, elsewhere[taken])
+		}
+	}
+}
+
 // Other contracts use its messages, and there is nothing in it that a program carries out.
 func TestAContractOfMessagesOnly(t *testing.T) {
 	t.Parallel()
-	for hasMethods, count := range map[bool]int{true: 1, false: 0} {
-		written := crate("library.common.v1", hasMethods)
-		for _, file := range []string{"library.common.v1.mod.rs", "contract.rs"} {
-			if strings.Count(written, `include!("`+file+`")`) != count {
-				t.Errorf("methods: %t, but %s stands in\n%s", hasMethods, file, written)
-			}
-		}
-		if !strings.Contains(written, `include!("library.common.v1.validate.rs")`) {
-			t.Errorf("the limits are not in\n%s", written)
+	crate := written(t, "", false)
+	if len(crate) != 1 || !strings.Contains(crate["lib.rs"], `include!("`+limits+`")`) {
+		t.Errorf("the limits are not in %v", crate)
+	}
+	for _, file := range []string{service, taken} {
+		if strings.Contains(crate["lib.rs"], file) {
+			t.Errorf("%s is not there, and stands in\n%s", file, crate["lib.rs"])
 		}
 	}
+	if alone := written(t, "packaging=false", false); len(alone) != 0 {
+		t.Errorf("there is nothing to write, and here is %v", alone)
+	}
+}
+
+func TestOptionsThatSayNothing(t *testing.T) {
+	t.Parallel()
+	for parameter, why := range map[string]string{
+		"":                                      "say where the tools of MCP are",
+		"tools=":                                "say where the tools of MCP are",
+		"tools=a,packaging=no":                  `packaging is true or false, and not "no"`,
+		"tools=a,tolls=b":                       `there is no option "tolls"`,
+		"tools=a,proto_module=crate::gen":       "proto_module is for packaging=false",
+		"tools=a,packaging=false,proto_module=": `"" is no path of modules in Rust`,
+		"tools=a,packaging=false,proto_module=crate.proto": `"crate.proto" is no path of modules in Rust`,
+	} {
+		if said := ask(t, parameter, true).GetError(); !strings.Contains(said, why) {
+			t.Errorf("%s: %q", parameter, said)
+		}
+	}
+}
+
+// written gives the files that the plugin makes of a contract.
+func written(t *testing.T, parameter string, hasMethods bool) map[string]string {
+	t.Helper()
+	answer := ask(t, parameter, hasMethods)
+	if answer.GetError() != "" {
+		t.Fatal(answer.GetError())
+	}
+	files := map[string]string{}
+	for _, file := range answer.GetFile() {
+		files[file.GetName()] = file.GetContent()
+	}
+	return files
+}
+
+// ask asks the plugin as buf does.
+func ask(t *testing.T, parameter string, hasMethods bool) *pluginpb.CodeGeneratorResponse {
+	t.Helper()
+	request := &pluginpb.CodeGeneratorRequest{}
+	file := `
+		name: "desk.proto" package: "library.desk.v1" syntax: "proto3"
+		message_type { name: "AskRequest" }
+		message_type { name: "AskResponse" }`
+	if hasMethods {
+		file += `
+		service {
+			name: "DeskService"
+			method { name: "Ask" input_type: ".library.desk.v1.AskRequest" output_type: ".library.desk.v1.AskResponse" }
+		}`
+	}
+	if err := prototext.Unmarshal([]byte(`file_to_generate: "desk.proto" proto_file {`+file+`}`), request); err != nil {
+		t.Fatal(err)
+	}
+	request.Parameter = proto.String(parameter)
+	asked, err := proto.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := contract.Answer(bytes.NewReader(asked), &out, write); err != nil {
+		t.Fatal(err)
+	}
+	answer := &pluginpb.CodeGeneratorResponse{}
+	if err := proto.Unmarshal(out.Bytes(), answer); err != nil {
+		t.Fatal(err)
+	}
+	return answer
 }

@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'MCP for Rust: a method that only reads stops when the agent closes the connection, as MCP has it since its version 2026-07-28.'
+time: 2026-12-29T02:42:41.886446349+01:00

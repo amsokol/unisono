@@ -69,7 +69,7 @@ The tests start the programs in every form and call them from outside, over ever
 
 Everything has one version, and the [changelog](CHANGELOG.md) says what is in it.
 
-- **The plugins and the protos with our options** come in an archive for Linux and Windows on x64 and ARM, and for macOS on ARM. [mise](https://mise.jdx.dev/) brings it. buf reads only what lies in the project, so a task puts the protos where it finds them, before every `mise run gen`. Nothing is copied by hand:
+- **The plugins and the protos with our options** come in an archive for Linux and Windows on x64 and ARM, and for macOS on ARM. [mise](https://mise.jdx.dev/) brings it, and nobody copies a file by hand. This goes into the `mise.toml` of the application once:
 
   ```toml
   [tools]
@@ -93,7 +93,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   run = "buf generate"
   ```
 
-  In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it.
+  From then on `mise run gen` does it all. The task `protos` runs by itself before it, because buf reads only what lies in the project. In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it.
 
 - **The crates** `unisono`, `unisono-sign-in` and `connectrpc-mcp` come by the tag:
 
@@ -106,7 +106,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
 - **MCP for connect-go:** `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
 
-What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, and how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books. The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
+What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and how `buf lint` holds a contract to our rules in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
 
 ## Read on
 

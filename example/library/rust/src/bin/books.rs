@@ -19,5 +19,5 @@ async fn start(arguments: &Arguments) -> Result<(), Failed> {
     let books = program.component(shelf.books())?;
     let copies = program.component(shelf.copies())?;
     let open = program.open(&[books, copies])?;
-    run(arguments, open.merge(where_to_sign_in)).await
+    run(&program, arguments, open.merge(where_to_sign_in)).await
 }

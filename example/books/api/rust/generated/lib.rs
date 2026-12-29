@@ -26,6 +26,6 @@ mod proto {
     }
 }
 
-include!("contract.rs");
+include!("library.books.v1.contract.rs");
 
 pub use proto::library::books::v1::*;

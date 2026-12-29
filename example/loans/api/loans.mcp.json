@@ -1,4 +1,10 @@
 {
+  "services": [
+    {
+      "name": "library.loans.v1.LoansService",
+      "instructions": "Who has which book of the library, and until when."
+    }
+  ],
   "tools": [
     {
       "name": "LendBook",

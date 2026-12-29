@@ -272,7 +272,7 @@ fn a_program_that_cannot_call_its_neighbour_does_not_start() {
     let arguments = |books| {
         [
             ["--listen", address.as_str()],
-            ["--public-address", "http://library.test"],
+            ["--mcp-address", "http://library.test/mcp"],
             ["--issuer", "http://issuer.test"],
             ["--audience", "library"],
             ["--journal", journal.to_str().unwrap()],

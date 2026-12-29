@@ -17,8 +17,8 @@ use axum::{Json, Router, routing::get};
 use buffa::Enumeration as _;
 use connectrpc::{ConnectError, Interceptor, RequestContext, RequestHead, async_trait};
 use http::{
-    Extensions, HeaderMap, HeaderValue,
-    header::{AUTHORIZATION, InvalidHeaderValue, WWW_AUTHENTICATE},
+    Extensions, HeaderMap, HeaderValue, Uri,
+    header::{AUTHORIZATION, WWW_AUTHENTICATE},
 };
 use serde_json::{Map, Value, json};
 use tracing::info;
@@ -49,8 +49,8 @@ pub struct Settings {
     pub issuer: String,
     /// For whom a token has to be meant.
     pub audience: String,
-    /// The address under which callers reach the program.
-    pub public_address: String,
+    /// The whole address under which agents reach MCP: `https://library.example/mcp`.
+    pub mcp_address: Uri,
     /// Where the public keys of the issuer are read. Without it the issuer is asked, as `OpenID`
     /// Connect Discovery has it.
     pub keys: Option<String>,
@@ -59,15 +59,11 @@ pub struct Settings {
 impl Settings {
     /// What every program has to say.
     #[must_use]
-    pub fn new(
-        issuer: impl Into<String>,
-        audience: impl Into<String>,
-        public_address: impl Into<String>,
-    ) -> Self {
+    pub fn new(issuer: impl Into<String>, audience: impl Into<String>, mcp_address: Uri) -> Self {
         Self {
             issuer: issuer.into(),
             audience: audience.into(),
-            public_address: public_address.into(),
+            mcp_address,
             keys: None,
         }
     }
@@ -127,9 +123,9 @@ pub enum SettingsError {
     /// this is also what comes where the system has none, such as in a bare image of a container.
     #[error("The client for the issuer: {}", whole(.0))]
     Client(#[from] reqwest::Error),
-    /// The address of callers cannot stand in a header.
-    #[error("The public address cannot stand in a header: {0}")]
-    Address(#[from] InvalidHeaderValue),
+    /// The address of MCP is none.
+    #[error("The address of MCP looks like https://library.example/mcp, and this is {0}")]
+    Address(Uri),
 }
 
 impl SignIn {
@@ -140,28 +136,30 @@ impl SignIn {
     ///
     /// When the settings cannot be used.
     pub fn new(settings: &Settings) -> Result<Self, SettingsError> {
-        let public = settings.public_address.trim_end_matches('/');
+        let no_address = || SettingsError::Address(settings.mcp_address.clone());
+        let (program, path) = parts(&settings.mcp_address).ok_or_else(no_address)?;
         let document = json!({
-            "resource": format!("{public}/mcp"),
+            "resource": format!("{program}{path}"),
             "authorization_servers": [settings.issuer],
             "bearer_methods_supported": ["header"],
         });
-        let address = "/.well-known/oauth-protected-resource/mcp";
+        // RFC 9728 puts it between the host and the path.
+        let address = format!("/.well-known/oauth-protected-resource{path}");
         // It says how to sign in and not what exactly was wrong; that is in the log.
         let challenge = |error: &str| {
-            HeaderValue::from_str(&format!(
-                r#"Bearer {error}resource_metadata="{public}{address}""#
-            ))
+            let says = format!(r#"Bearer {error}resource_metadata="{program}{address}""#);
+            HeaderValue::from_str(&says).map_err(|_| no_address())
         };
         Ok(Self {
             tokens: Tokens::new(settings)?,
             challenges: (challenge("")?, challenge(r#"error="invalid_token", "#)?),
-            metadata: (address.to_owned(), document),
+            metadata: (address, document),
         })
     }
 
-    /// The one address that the extension needs: `/.well-known/oauth-protected-resource/mcp`, the
-    /// document of RFC 9728. The program opens it itself: `routes.merge(sign_in.metadata())`.
+    /// The one address that the extension needs, that of the document of RFC 9728: for MCP at `/mcp`
+    /// it is `/.well-known/oauth-protected-resource/mcp`. The program opens it itself:
+    /// `routes.merge(sign_in.metadata())`.
     pub fn metadata(&self) -> Router {
         let (address, document) = self.metadata.clone();
         Router::new().route(&address, get(async move || Json(document.clone())))
@@ -186,6 +184,23 @@ impl SignIn {
         headers.insert(WWW_AUTHENTICATE, challenge.clone());
         error
     }
+}
+
+/// The program and the path in an address such as `https://library.example/mcp`.
+fn parts(address: &Uri) -> Option<(String, &str)> {
+    let (scheme, host) = (address.scheme_str()?, address.authority()?);
+    let path = address.path().trim_end_matches('/');
+    let is_plain = |one: u8| one.is_ascii_alphanumeric() || b"-._~/".contains(&one);
+    let is_address = matches!(scheme, "https" | "http")
+        && !host.host().is_empty()
+        && !host.as_str().contains('@')
+        && address.query().is_none()
+        && path.bytes().all(is_plain)
+        && !path
+            .split('/')
+            .skip(1)
+            .any(|name| matches!(name, "" | "." | ".."));
+    is_address.then(|| (format!("{scheme}://{host}"), path))
 }
 
 fn callers(method: &Method) -> Callers {
@@ -238,6 +253,58 @@ impl Interceptor for SignIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As RFC 9728 has it. A gateway may have several programs behind one host.
+    #[test]
+    fn an_agent_finds_the_document_by_the_address_of_mcp() {
+        const DOCUMENT: &str = "/.well-known/oauth-protected-resource";
+        for (address, program, path) in [
+            ("https://library.test/mcp", "https://library.test", "/mcp"),
+            ("https://library.test/mcp/", "https://library.test", "/mcp"),
+            (
+                "http://127.0.0.1:8080/mcp/books",
+                "http://127.0.0.1:8080",
+                "/mcp/books",
+            ),
+            ("https://mcp.library.test", "https://mcp.library.test", ""),
+        ] {
+            let settings =
+                Settings::new("https://issuer.test", "library", address.parse().unwrap());
+            let sign_in = SignIn::new(&settings).unwrap();
+            let (at, document) = &sign_in.metadata;
+            assert_eq!(*at, format!("{DOCUMENT}{path}"), "{address}");
+            assert_eq!(
+                document["resource"],
+                format!("{program}{path}"),
+                "{address}"
+            );
+            let says = format!(r#"Bearer resource_metadata="{program}{DOCUMENT}{path}""#);
+            assert_eq!(sign_in.challenges.0, says, "{address}");
+            // It gives no routes that axum does not take.
+            let _ = sign_in.metadata();
+        }
+    }
+
+    #[test]
+    fn what_is_no_address_of_mcp_is_refused() {
+        for wrong in [
+            "/mcp",
+            "library.test",
+            "ftp://library.test/mcp",
+            "https://:443/mcp",
+            "https://somebody@library.test/mcp",
+            "https://library.test/{mcp}",
+            "https://library.test/a/../mcp",
+            "https://library.test/./mcp",
+            "https://library.test//mcp",
+            "https://library.test/mcp?of=books",
+        ] {
+            let address = wrong.parse().expect(wrong);
+            let settings = Settings::new("https://issuer.test", "library", address);
+            let refused = SignIn::new(&settings).unwrap_err();
+            assert!(matches!(refused, SettingsError::Address(_)), "{wrong}");
+        }
+    }
 
     #[test]
     fn a_client_that_cannot_be_made_says_why() {

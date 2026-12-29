@@ -6,7 +6,7 @@ use clap::Parser;
 use http::Uri;
 use journal::Journal;
 use tokio::net::TcpListener;
-use unisono::{Extension, Program, StartError, log, serve, told_to_stop};
+use unisono::{Extension, Program, StartError, log, told_to_stop};
 use unisono_sign_in::{Settings, SettingsError, SignIn};
 
 /// What every program has to know.
@@ -15,9 +15,9 @@ pub struct Arguments {
     /// The address at which the program answers.
     #[arg(long)]
     pub listen: SocketAddr,
-    /// The address under which callers reach the program.
+    /// The address under which agents reach MCP, such as `https://library.example/mcp`.
     #[arg(long)]
-    pub public_address: String,
+    pub mcp_address: Uri,
     /// Who issues the tokens, as the tokens name it.
     #[arg(long)]
     pub issuer: String,
@@ -59,7 +59,7 @@ pub async fn program(
     let sign_in = SignIn::new(&Settings::new(
         &arguments.issuer,
         &arguments.audience,
-        &arguments.public_address,
+        arguments.mcp_address.clone(),
     ))?;
     let where_to_sign_in = sign_in.metadata();
     let extensions: Vec<Arc<dyn Extension>> = vec![
@@ -77,10 +77,14 @@ pub async fn program(
 /// # Errors
 ///
 /// When the address cannot be used.
-pub async fn run(arguments: &Arguments, routes: axum::Router) -> Result<(), Failed> {
+pub async fn run(
+    program: &Program,
+    arguments: &Arguments,
+    routes: axum::Router,
+) -> Result<(), Failed> {
     let listener = TcpListener::bind(arguments.listen).await;
     let listener = listener.map_err(Failed::Address)?;
-    let served = serve(listener, routes, told_to_stop()).await;
+    let served = program.serve(listener, routes, told_to_stop()).await;
     served.map_err(Failed::Address)
 }
 
