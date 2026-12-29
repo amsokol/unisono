@@ -54,6 +54,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - In the example the contract of a component and all that is made of it lie in the folder `api` of the component, and all that a machine has written lies in `api/generated`, the code by its language. Which folders these are is said by `buf.gen.yaml` alone.
 - The roadmap has what the look at the first real application has shown: the check of the input as an extension in the list of the program, a log that a program chooses, OpenTelemetry as a package of its own, a token of its own for a program, a place of its own for each description, and rights as a question to decide.
 - `mise run measure` shows how long a call between two components of one program takes.
+- The README says why the framework is made: for agents that write one program side by side, what holds their borders, and what has not been measured yet.
 
 ## 0.2.0 - 2026-12-29
 

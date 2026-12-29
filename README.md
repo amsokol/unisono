@@ -15,6 +15,26 @@ flowchart LR
 
 **Status: early.** It works for Rust. For Go there is only MCP so far, and the rest comes later: [ROADMAP.md](ROADMAP.md).
 
+## Why it is made
+
+For agents that write code, several of them at once on one program.
+
+An agent begins each task knowing nothing of the program. It sees what it has read, and takes the shortest way that nothing stops it from taking. Asking it to be careful helps for a while. Then one component reaches into the code of another, whoever comes next has to read both, and a change in one place breaks the work of somebody else in another. So the borders have to be such that a machine holds them, and tells at once who has crossed one:
+
+- **What to read is small and known.** To call a neighbour, an agent reads its contract and none of its code: what a method does, what it takes, how it fails. This does not grow with what lies behind it.
+- **Work goes on side by side.** Once a contract is agreed, one agent writes the logic behind it and another the logic that calls it, each in a folder of its own. Until the neighbour is there, a stand-in with the same interface answers in its place.
+- **A machine finds the mistake, and early.** `buf lint` refuses a contract that says too little. Code that does not fit the contract does not compile. A program in which nobody carries out an option does not start, and an answer that breaks the contract goes to nobody.
+- **What everybody forgets is not in the logic.** Who calls, the limits of the input and the log are settled around every call, and in the same way for a component that was written in a hurry.
+- **An agent is also who calls.** The same contract gives it tools, with the descriptions and limits that the logic is held to.
+
+What this does not give, and nobody should expect:
+
+- **Good logic.** A contract says what goes in and out, and not whether the answer is right. Tests and a review do that, as before.
+- **Good borders.** Where a program is cut in the wrong places, every task touches three contracts, and the agents wait for each other. That is decided by whoever leads the work, before the code.
+- **Anything for a small program.** One component that one agent writes is done sooner without all this.
+
+That agents do better work with it than without it is what it is made for, and it has not been measured yet.
+
 ## What it is made of
 
 It is built on [Connect RPC](https://connectrpc.com/) and adds only what is missing there:
