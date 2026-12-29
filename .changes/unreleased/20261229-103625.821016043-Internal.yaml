@@ -1,0 +1,3 @@
+kind: Internal
+body: '`mise run measure` shows how long a call between two components of one program takes.'
+time: 2026-12-29T10:36:25.821016043+01:00

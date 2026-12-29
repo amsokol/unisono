@@ -1,0 +1,3 @@
+kind: Added
+body: '`unisono::health` answers whether the program runs and whether it can do its work, at the addresses that the program says. However many ask at once, one check is at work.'
+time: 2026-12-29T10:36:25.53051141+01:00
