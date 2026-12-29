@@ -9,6 +9,8 @@ mod programs;
 #[cfg(test)]
 mod protocols;
 #[cfg(test)]
+mod telemetry;
+#[cfg(test)]
 mod tokens;
 
 use std::env;

@@ -53,16 +53,35 @@ deny = [
     # A component knows the contract of a neighbour and never its code: only a program takes both.
     { crate = "books", wrappers = ["library"] },
     { crate = "loans", wrappers = ["library"] },
+    # Whoever does not take the package for OpenTelemetry gets nothing of it.
+    { crate = "unisono-otel", wrappers = ["library"] },
+    { crate = "opentelemetry", wrappers = [
+        "opentelemetry-appender-tracing",
+        "opentelemetry-http",
+        "opentelemetry-otlp",
+        "opentelemetry-proto",
+        "opentelemetry_sdk",
+        "tracing-opentelemetry",
+        "unisono-otel",
+    ] },
 ]
 # Old versions that crates of others still ask for.
 skip = [
     { crate = "base64@0.22", reason = "buffa asks for it" },
     { crate = "foldhash@0.1", reason = "hashbrown 0.15 asks for it" },
+    { crate = "getrandom@0.3", reason = "rand_core 0.9 asks for it" },
     { crate = "hashbrown@0.15", reason = "buffa asks for it" },
+    { crate = "rand@0.9", reason = "opentelemetry_sdk asks for it" },
+    { crate = "rand_core@0.9", reason = "rand 0.9 asks for it" },
     { crate = "syn@2", reason = "macros of others ask for it" },
     { crate = "untrusted@0.7", reason = "aws-lc-rs asks for it" },
     { crate = "windows-link@0.2", reason = "windows-sys 0.61 asks for it" },
 ]
+
+# A program has one runtime, Tokio, and nothing in it blocks a thread that others need.
+[[bans.features]]
+crate = "reqwest"
+deny = ["blocking"]
 
 [sources]
 unknown-registry = "deny"

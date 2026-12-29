@@ -41,8 +41,8 @@ mod program {
         time::{self, sleep},
     };
     use unisono::{
-        CancellationToken, Component, Extension, InputCheck, Method, Neighbour, Open, Program,
-        StartError, log, problem::Problem, test_support::stand_in,
+        CancellationToken, Component, End, Extension, Follow, InputCheck, Method, Neighbour, Open,
+        Outgoing, Program, StartError, log, problem::Problem, test_support::stand_in,
     };
     use unisono_sign_in::{
         Caller, Settings, SignIn,
@@ -232,12 +232,21 @@ mod program {
 
         /// With settings that come after the component, and hold for it all the same.
         async fn start_set(&self, set: impl FnOnce(Program) -> Program) -> Running {
+            self.start_behind(Vec::new(), set).await
+        }
+
+        /// Behind these extensions.
+        async fn start_behind(
+            &self,
+            extensions: Vec<Arc<dyn Extension>>,
+            set: impl FnOnce(Program) -> Program,
+        ) -> Running {
             let slow = Arc::new(self.clone());
             let logic = |program: &Program| {
                 let services = BooksServiceExt::register(Arc::clone(&slow), Router::new());
                 program.component(CopiesServiceExt::register(slow, services))
             };
-            Running::start_steps(Vec::new(), as_it_is, logic, set).await
+            Running::start_steps(extensions, as_it_is, logic, set).await
         }
     }
 
@@ -820,6 +829,15 @@ mod program {
         assert!(!said.contains(PRIVATE), "{said}");
     }
 
+    /// A line that the log does not take is not even made.
+    #[test]
+    fn the_log_asks_for_no_line_that_it_does_not_take() {
+        let this = "the_log_asks_for_no_line_that_it_does_not_take";
+        if said_in(&log::Log::new(log::Format::Json, log::Level::WARN), this).is_none() {
+            assert_eq!(log::LevelFilter::current(), log::LevelFilter::WARN);
+        }
+    }
+
     /// The number of a call, and the header by which it comes.
     const NUMBER: &str = "0af7651916cd43dd8448eb211c80319c";
     const PARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
@@ -1222,8 +1240,9 @@ mod program {
 
     #[tokio::test]
     async fn a_call_that_finds_no_place_is_told_to_come_again() {
-        let slow = Slow::default();
-        let running = slow.start_set(at_once(1)).await;
+        let (slow, follows) = (Slow::default(), Follows::default());
+        let running = slow.start_behind(vec![Arc::new(follows.clone())], at_once(1));
+        let running = running.await;
         let _holds = running.call(Over::Connect, TAKE_COPY, "for-ever");
         slow.0.begun.notified().await;
         let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
@@ -1244,6 +1263,15 @@ mod program {
         // The extensions that had let them in have heard of it.
         let seen = running.sees.0.lock().unwrap().clone();
         assert_eq!(seen, [Some(ErrorCode::Unavailable); 2]);
+        let mut seen = follows.seen().await;
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                format!("{GET_BOOK} unavailable"),
+                "/mcp unavailable".to_owned()
+            ]
+        );
     }
 
     /// Or a hundred strangers would keep everybody out by sending nothing.
@@ -1554,6 +1582,435 @@ mod program {
         assert_eq!(codes, ["canceled", "deadline_exceeded"], "{said}");
         for line in lines {
             assert_eq!(line["spans"][0]["method"], GET_BOOK, "{said}");
+        }
+    }
+
+    /// Follows every call, and writes down each that has ended: which, and how. Of an error it keeps
+    /// the text too.
+    #[derive(Clone, Default)]
+    struct Follows(Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>);
+
+    impl Follows {
+        fn begin(&self, which: String) -> Box<dyn Follow> {
+            struct One(String, Follows);
+            impl Follow for One {
+                fn ended(self: Box<Self>, how: End<'_>) {
+                    if let End::Failed(error) = how {
+                        let text = error.message.clone().unwrap_or_default();
+                        self.1.1.lock().unwrap().push(text);
+                    }
+                    let how = match how {
+                        End::Stopped(code) => format!("stopped {}", code.as_str()),
+                        how => how.code().map_or("ok", |code| code.as_str()).to_owned(),
+                    };
+                    self.1.0.lock().unwrap().push(format!("{} {how}", self.0));
+                }
+            }
+            Box::new(One(which, self.clone()))
+        }
+
+        /// What has ended by now. An answer may be there a moment before it.
+        async fn seen(&self) -> Vec<String> {
+            for _ in 0..100 {
+                if !self.0.lock().unwrap().is_empty() {
+                    break;
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+            sleep(Duration::from_millis(20)).await;
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    impl Extension for Follows {
+        fn follow(&self, head: &mut RequestHead<'_>) -> Option<Box<dyn Follow>> {
+            let is_known = head.extensions().get::<Arc<Method>>().is_some();
+            let is_mcp = head.extensions().get::<Open>().is_some();
+            assert!(is_known != is_mcp, "{}", head.path());
+            Some(self.begin(head.path().to_owned()))
+        }
+
+        fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
+            let port = call
+                .address
+                .map_or(0, |address| address.port_u16().unwrap());
+            Some(self.begin(format!("{port} {}", call.method)))
+        }
+    }
+
+    impl Interceptor for Follows {}
+
+    /// The same steps, of a tool also that of the address of MCP.
+    fn steps(over: Over, method: &str, how: &str) -> Vec<String> {
+        let mut steps = vec![format!("{method} {how}")];
+        if matches!(over, Over::Mcp(_)) {
+            // An error of a tool is a good answer of MCP.
+            steps.push("/mcp ok".to_owned());
+        }
+        steps
+    }
+
+    /// Whoever looks for a call has to find it, also one that never came to its method.
+    #[tokio::test]
+    async fn a_call_is_followed_to_its_end_whatever_ends_it() {
+        let (follows, slow) = (Follows::default(), Slow::default());
+        let logic = slow.clone();
+        let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(follows.clone())];
+        let running = Running::start_as(extensions, move |program| {
+            let logic = Arc::new(logic);
+            let services = BooksServiceExt::register(Arc::clone(&logic), Router::new());
+            program.component(CopiesServiceExt::register(logic, services))
+        });
+        let running = running.await;
+        for over in PROTOCOLS {
+            running.call(over, GET_BOOK, "a-book").await.unwrap();
+            assert_eq!(
+                follows.seen().await,
+                steps(over, GET_BOOK, "ok"),
+                "{over:?}"
+            );
+            slow.0.begun.notified().await;
+
+            // The input breaks the contract.
+            drop(running.call(over, GET_BOOK, "").await);
+            let seen = follows.seen().await;
+            assert_eq!(seen, steps(over, GET_BOOK, "invalid_argument"), "{over:?}");
+
+            // Of a read nothing is left when its caller leaves.
+            let call = running.call(over, GET_BOOK, "a-book");
+            slow.0.begun.notified().await;
+            call.abort();
+            let mut stopped = steps(over, GET_BOOK, "stopped canceled");
+            if let Some(mcp) = stopped.get_mut(1) {
+                *mcp = "/mcp stopped canceled".to_owned();
+            }
+            let mut seen = follows.seen().await;
+            seen.sort_by_key(|one| one.starts_with("/mcp"));
+            assert_eq!(seen, stopped, "{over:?}");
+
+            // A change is carried to its end, and is told as it ends.
+            let call = running.call(over, TAKE_COPY, "a-book");
+            slow.0.begun.notified().await;
+            call.abort();
+            sleep(Duration::from_millis(400)).await;
+            let mut seen = follows.seen().await;
+            seen.retain(|one| !one.starts_with("/mcp"));
+            assert_eq!(seen, [format!("{TAKE_COPY} ok")], "{over:?}");
+        }
+        // Whoever gives up is told so, while the change goes on.
+        let hurried = running.ask(Over::Connect, TAKE_COPY, "a-book");
+        let hurried = hurried.header("connect-timeout-ms", "50").send();
+        assert_eq!(hurried.await.unwrap().status(), 504);
+        assert_eq!(follows.seen().await, [format!("{TAKE_COPY} ok")]);
+        let hurried = running.ask(Over::Connect, GET_BOOK, "a-book");
+        let hurried = hurried.header("connect-timeout-ms", "50").send();
+        assert_eq!(hurried.await.unwrap().status(), 504);
+        let late = format!("{GET_BOOK} stopped deadline_exceeded");
+        assert_eq!(follows.seen().await, [late]);
+    }
+
+    /// connect-rust refuses these by itself, or nobody does.
+    #[tokio::test]
+    async fn a_call_is_followed_that_never_came_to_its_method() {
+        let follows = Follows::default();
+        let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(follows.clone())];
+        let running = Running::start_with(extensions).await;
+        let unreadable = |form: &str, body: &'static [u8]| {
+            let call = running.post(GET_BOOK, String::new()).body(body);
+            let mut call = call.build().unwrap();
+            let headers = call.headers_mut();
+            headers.insert("content-type", form.parse().unwrap());
+            reqwest::Client::new().execute(call)
+        };
+        // Five bytes say how long a message of gRPC is, and this one is nothing of proto.
+        for (form, body, how) in [
+            ("application/json", &b"["[..], "invalid_argument"),
+            ("application/proto", b"\xff", "invalid_argument"),
+            (
+                "application/grpc+proto",
+                b"\0\0\0\0\x01\xff",
+                "invalid_argument",
+            ),
+            (
+                "application/grpc-web+proto",
+                b"\0\0\0\0\x01\xff",
+                "invalid_argument",
+            ),
+            ("text/plain", b"", "invalid_argument"),
+        ] {
+            unreadable(form, body).await.unwrap();
+            assert_eq!(
+                follows.seen().await,
+                [format!("{GET_BOOK} {how}")],
+                "{form}"
+            );
+        }
+        for path in [GET_BOOK, "/mcp"] {
+            let call = running.begin_to_send(path).await;
+            sleep(Duration::from_millis(50)).await;
+            drop(call);
+            let seen = follows.seen().await;
+            assert_eq!(seen, [format!("{path} stopped canceled")]);
+        }
+        // An agent asks whether the server has something to say by itself.
+        let verb = |verb: reqwest::Method| {
+            let url = format!("http://{}/mcp", running.address);
+            let call = reqwest::Client::new().request(verb, url);
+            call.header("accept", "text/event-stream").send()
+        };
+        assert_eq!(verb(reqwest::Method::GET).await.unwrap().status(), 405);
+        assert_eq!(follows.seen().await, ["/mcp ok"]);
+        let list = running.post("/mcp", "[".to_owned()).send().await.unwrap();
+        assert!(list.status().is_client_error());
+        assert_eq!(follows.seen().await, ["/mcp invalid_argument"]);
+        // MCP has a status of its own for whoever has to sign in, and for a page of another site.
+        let strange = running.ask(MCP, GET_BOOK, "strange").send();
+        assert_eq!(strange.await.unwrap().status(), 401);
+        let expected = [
+            &format!("{GET_BOOK} unauthenticated"),
+            "/mcp unauthenticated",
+        ];
+        assert_eq!(follows.seen().await, expected);
+        let of_a_page = running.ask(MCP, GET_BOOK, "good");
+        let of_a_page = of_a_page.header("origin", "http://elsewhere.test").send();
+        assert_eq!(of_a_page.await.unwrap().status(), 403);
+        assert_eq!(follows.seen().await, ["/mcp permission_denied"]);
+    }
+
+    /// Whoever calls has waited no longer than they said, and that is not the same as hanging up.
+    #[tokio::test]
+    async fn a_call_is_followed_whose_caller_waits_no_longer() {
+        /// Takes longer than anybody waits, before it lets an agent in.
+        struct Dawdles;
+        impl Extension for Dawdles {}
+        #[async_trait]
+        impl Interceptor for Dawdles {
+            async fn intercept_head(&self, _: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+                sleep(Duration::from_secs(5)).await;
+                Ok(())
+            }
+        }
+
+        let follows = Follows::default();
+        let extensions: Vec<Arc<dyn Extension>> =
+            vec![Arc::new(follows.clone()), Arc::new(Dawdles)];
+        let running = Running::start_with(extensions).await;
+        let hurried = running.ask(MCP, GET_BOOK, "good");
+        let hurried = hurried.header("connect-timeout-ms", "50");
+        let hurried = hurried.timeout(Duration::from_millis(200)).send();
+        hurried.await.unwrap_err();
+        let late = "/mcp stopped deadline_exceeded";
+        assert_eq!(follows.seen().await, [late]);
+
+        let slow = Slow::default().start().await;
+        let port = slow.address.port();
+        let follows = Follows::default();
+        let asks = Running::start_as(vec![Arc::new(follows.clone())], |program| {
+            let at = program.at(format!("http://{}", slow.address).parse().unwrap())?;
+            let books = Asks(at.client(|transport, config| {
+                let config = config.with_default_timeout(Duration::from_millis(50));
+                BooksServiceClient::new(transport, config)
+            }));
+            program.component(Arc::new(books).register(Router::new()))
+        });
+        assert_eq!(asks.await.get_book("a-book").await.0, 504);
+        let seen = follows.seen().await;
+        assert_eq!(
+            seen[0],
+            format!("{port} {GET_BOOK} stopped deadline_exceeded")
+        );
+    }
+
+    /// An extension that breaks is a fault of the program and not of whoever calls.
+    #[tokio::test]
+    async fn a_call_is_followed_in_which_an_extension_breaks() {
+        struct Breaks;
+        impl Extension for Breaks {}
+        #[async_trait]
+        impl Interceptor for Breaks {
+            async fn intercept_unary(
+                &self,
+                _: UnaryRequest,
+                _: Next<'_>,
+            ) -> Result<UnaryResponse, ConnectError> {
+                panic!("it breaks");
+            }
+        }
+
+        let (follows, slow) = (Follows::default(), Slow::default());
+        let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(follows.clone()), Arc::new(Breaks)];
+        let running = slow.start_behind(extensions, as_it_is).await;
+        for (method, how) in [(GET_BOOK, "stopped internal"), (TAKE_COPY, "internal")] {
+            drop(running.ask(Over::Connect, method, "a-book").send().await);
+            assert_eq!(follows.seen().await, [format!("{method} {how}")]);
+        }
+    }
+
+    /// What stands between two programs answers in its own way, or breaks off.
+    #[tokio::test]
+    async fn a_call_is_followed_whose_neighbour_does_not_answer_as_one() {
+        for (answer, how) in [
+            (
+                "200 OK\r\ncontent-type: application/proto\r\ncontent-length: 9",
+                "unavailable",
+            ),
+            ("400 Bad Request\r\ncontent-length: 1", "internal"),
+            ("401 Unauthorized\r\ncontent-length: 1", "unauthenticated"),
+            ("403 Forbidden\r\ncontent-length: 1", "permission_denied"),
+            ("404 Not Found\r\ncontent-length: 1", "unimplemented"),
+            ("502 Bad Gateway\r\ncontent-length: 1", "unavailable"),
+            ("500 Internal Server Error\r\ncontent-length: 1", "unknown"),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let (mut call, _) = listener.accept().await.unwrap();
+                let mut asked = [0; 4096];
+                assert_ne!(call.read(&mut asked).await.unwrap(), 0);
+                let answer = format!("HTTP/1.1 {answer}\r\n\r\n<");
+                call.write_all(answer.as_bytes()).await.unwrap();
+            });
+            let follows = Follows::default();
+            let asks = Running::start_as(vec![Arc::new(follows.clone())], |program| {
+                let at = program.at(format!("http://{address}").parse().unwrap())?;
+                let books = Asks(at.client(BooksServiceClient::new));
+                program.component(Arc::new(books).register(Router::new()))
+            });
+            let running = asks.await;
+            running.get_book("a-book").await;
+            let seen = follows.seen().await;
+            assert_eq!(
+                seen[0],
+                format!("{} {GET_BOOK} {how}", address.port()),
+                "{answer}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_is_followed_that_an_extension_refuses() {
+        let follows = Follows::default();
+        let extensions: Vec<Arc<dyn Extension>> =
+            vec![Arc::new(follows.clone()), Arc::new(Refuses)];
+        let running = Running::start_with(extensions).await;
+        for (over, at) in [
+            (Over::Connect, GET_BOOK),
+            (Over::Grpc, GET_BOOK),
+            (Over::GrpcWeb, GET_BOOK),
+            (MCP, "/mcp"),
+        ] {
+            running.call(over, GET_BOOK, "a-book").await.unwrap_err();
+            let seen = follows.seen().await;
+            assert_eq!(seen, [format!("{at} resource_exhausted")], "{over:?}");
+            // It is the error of the extension itself, and not what the protocol has made of it.
+            assert_eq!(*follows.1.lock().unwrap(), ["Wait."], "{over:?}");
+            follows.1.lock().unwrap().clear();
+        }
+    }
+
+    /// The one who asks follows its call out, and the neighbour the call that comes.
+    #[tokio::test]
+    async fn a_call_to_a_neighbour_is_followed_on_both_sides() {
+        let (here, there) = (Follows::default(), Follows::default());
+        let extensions =
+            |follows: &Follows| -> Vec<Arc<dyn Extension>> { vec![Arc::new(follows.clone())] };
+        let asks = |program: &Program, neighbour: Neighbour| {
+            let books = Asks(neighbour.client(BooksServiceClient::new));
+            program.component(Arc::new(books).register(Router::new()))
+        };
+        let books = Running::start_with(extensions(&there)).await;
+        let port = books.address.port();
+        let at =
+            |program: &Program| program.at(format!("http://{}", books.address).parse().unwrap());
+        let nearby = Running::start_as(extensions(&here), |program| {
+            let logic = program.component(Arc::new(Logic).register(Router::new()))?;
+            asks(program, program.nearby(&logic))
+        });
+        let elsewhere = Running::start_as(extensions(&here), |program| asks(program, at(program)?));
+        let over_mcp = Running::start_as(extensions(&here), |program| {
+            asks(program, at(program)?.over_mcp("/mcp")?)
+        });
+        for (over, port, program) in [
+            (Over::Connect, 0, nearby.await),
+            (Over::Connect, port, elsewhere.await),
+            (MCP, port, over_mcp.await),
+        ] {
+            for (id, status, how) in [
+                ("good", 200, "ok"),
+                ("named-nowhere", 404, "not_found"),
+                ("named-panic", 500, "internal"),
+            ] {
+                assert_eq!(program.get_book(id).await.0, status, "{over:?} {id}");
+                let mut seen = here.seen().await;
+                let last = seen.split_off(seen.len() - 2);
+                let sent = format!("{port} {GET_BOOK} {how}");
+                assert_eq!(last, [sent, format!("{GET_BOOK} {how}")], "{over:?} {port}");
+                if port != 0 {
+                    assert_eq!(seen, [""; 0]);
+                    seen = there.seen().await;
+                }
+                assert_eq!(seen, steps(over, GET_BOOK, how), "{over:?} {port}");
+            }
+        }
+    }
+
+    /// An agent names the chain in its message, and a gateway before the program may name another.
+    #[tokio::test]
+    async fn a_tool_belongs_to_the_chain_that_its_message_names() {
+        /// Writes down where a call belongs, and what else has brought it.
+        #[derive(Clone, Default)]
+        struct Belongs(Arc<Mutex<Vec<[Option<String>; 2]>>>);
+        impl Extension for Belongs {
+            fn follow(&self, head: &mut RequestHead<'_>) -> Option<Box<dyn Follow>> {
+                if head.extensions().get::<Open>().is_none() {
+                    let (trace, second) = log::Trace::of(head);
+                    let belongs = [trace, second].map(|trace| Some(trace?.id));
+                    self.0.lock().unwrap().push(belongs);
+                }
+                None
+            }
+        }
+        impl Interceptor for Belongs {}
+
+        let belongs = Belongs::default();
+        let extensions: Vec<Arc<dyn Extension>> =
+            vec![Arc::new(belongs.clone()), Arc::new(log::Calls::new())];
+        let running = Running::start_with(extensions).await;
+        let other = "b".repeat(32);
+        let parent = |id: &str| format!("00-{id}-b7ad6b7169203331-01");
+        let some = |id: &str| Some(id.to_owned());
+        for (by_http, in_message, expected) in [
+            (None, Some(&other), [some(&other), None]),
+            (Some(NUMBER), None, [some(NUMBER), None]),
+            (Some(NUMBER), Some(&NUMBER.to_owned()), [some(NUMBER), None]),
+            (Some(NUMBER), Some(&other), [some(&other), some(NUMBER)]),
+            (
+                Some(NUMBER),
+                Some(&"nothing".to_owned()),
+                [some(NUMBER), None],
+            ),
+        ] {
+            let mut call = running.ask(MCP, GET_BOOK, "good");
+            if let Some(id) = by_http {
+                call = call.header("traceparent", parent(id));
+            }
+            let mut call = call.build().unwrap();
+            if let Some(id) = in_message {
+                let body = call.body().unwrap().as_bytes().unwrap();
+                let mut message: Value = serde_json::from_slice(body).unwrap();
+                message["params"]["_meta"]["traceparent"] = json!(parent(id));
+                *call.body_mut() = Some(message.to_string().into());
+                call.headers_mut().remove("content-length");
+            }
+            let answer = reqwest::Client::new().execute(call).await.unwrap();
+            assert_eq!(answer.status(), 200);
+            let mut seen = std::mem::take(&mut *belongs.0.lock().unwrap());
+            if by_http.is_none() {
+                // The address of MCP has begun a chain of its own.
+                let own = seen[0][1].take();
+                assert_ne!(own, None);
+            }
+            assert_eq!(seen, [expected], "{by_http:?} {in_message:?}");
         }
     }
 }

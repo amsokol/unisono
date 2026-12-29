@@ -5,6 +5,7 @@
 
 use std::{
     future::ready,
+    panic::AssertUnwindSafe,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -16,12 +17,14 @@ use connectrpc::{
     dispatcher::{RequestStream, StreamingResult, UnaryResult},
     interceptor::{UnaryRequest, UnaryResponse, run_chain},
 };
+use futures_util::FutureExt as _;
 use tokio::time::timeout_at;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 
 use crate::{
     Extension, current,
+    follow::{Along, End},
     places::{Places, too_late},
     program::refused,
     serve::USUALLY,
@@ -68,6 +71,9 @@ impl Work {
         input: Payload,
         format: CodecFormat,
     ) -> Result<EncodedResponse, ConnectError> {
+        // From here on the work knows best how the call ends.
+        let followers = call.extensions_mut().remove::<Along>().unwrap_or_default();
+        let followers = followers.take().until(call.deadline());
         let time = match begin(&mut call).await {
             Ok(time) => time,
             Err(error) => {
@@ -76,6 +82,7 @@ impl Work {
                 let head = RequestHead::new(at, call.headers(), &mut known);
                 let head = head.with_spec(call.spec());
                 refused(self.extensions.iter(), &head, &error).await;
+                followers.ended(End::Failed(&error));
                 return Err(error);
             }
         };
@@ -89,24 +96,34 @@ impl Work {
         if only_reads {
             let answer = self.answer(path, call, input, format).await;
             waits.disarm();
+            followers.ended(End::from(&answer));
             return answer;
         }
         // Whoever calls says how long they wait, and not how long the work may take.
         let until = Instant::now() + time.max(USUALLY);
         let call = call.with_deadline(Some(until));
-        let work = self.answer(path, call, input, format);
-        let work = tokio::spawn(timeout_at(until.into(), work).in_current_span());
-        let answer = work.await;
+        let work = timeout_at(until.into(), self.answer(path, call, input, format));
+        // They go along with it: nobody else learns how it ends when the caller has gone.
+        let work = async {
+            let answer = match AssertUnwindSafe(work).catch_unwind().await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) => Err(ConnectError::deadline_exceeded(
+                    "The work took too long and was broken off.",
+                )),
+                // An extension has panicked, and the log says where.
+                Err(_) => Err(broken()),
+            };
+            followers.ended(End::from(&answer));
+            answer
+        };
+        let answer = tokio::spawn(work.in_current_span()).await;
         waits.disarm();
-        match answer {
-            Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err(ConnectError::deadline_exceeded(
-                "The work took too long and was broken off.",
-            )),
-            // An extension has panicked, and the log says where.
-            Err(_) => Err(ConnectError::internal("The call broke.")),
-        }
+        answer.unwrap_or_else(|_| Err(broken()))
     }
+}
+
+fn broken() -> ConnectError {
+    ConnectError::internal("The call broke.")
 }
 
 /// Gives the call its place, and tells how much of its time is left.

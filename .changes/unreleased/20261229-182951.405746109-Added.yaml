@@ -1,0 +1,3 @@
+kind: Added
+body: 'An extension can stay with a call from its first moment to its last: `follow` for one that is answered, `follow_out` for one that goes out to a neighbour. It may give the span in which everything is done, and hears once how the call ended, whatever became of it.'
+time: 2026-12-29T18:29:51.405746109+01:00

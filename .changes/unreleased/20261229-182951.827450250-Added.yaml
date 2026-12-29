@@ -1,0 +1,3 @@
+kind: Added
+body: 'MCP for Rust reads and writes the chain of calls in `_meta` of a message too, `traceparent` and `tracestate`, as MCP has it: a gateway in between may know nothing of it.'
+time: 2026-12-29T18:29:51.82745025+01:00

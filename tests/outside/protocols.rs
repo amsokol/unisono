@@ -15,7 +15,7 @@ use crate::{
     programs::{FORMS, Form, Library},
 };
 
-fn configs(address: &str) -> [(String, HttpClient, ClientConfig); 6] {
+pub fn configs(address: &str) -> [(String, HttpClient, ClientConfig); 6] {
     let all = [
         (Protocol::Connect, CodecFormat::Json),
         (Protocol::Connect, CodecFormat::Proto),

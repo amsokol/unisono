@@ -7,6 +7,7 @@
 mod contract;
 mod current;
 mod extension;
+mod follow;
 pub mod health;
 mod limits;
 pub mod log;
@@ -23,6 +24,7 @@ mod work;
 
 pub use contract::{Contract, Method, Open};
 pub use extension::Extension;
+pub use follow::{End, Follow, Outgoing};
 pub use limits::{InputCheck, Limits};
 pub use neighbour::Neighbour;
 pub use program::{Component, Program, StartError};

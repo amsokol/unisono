@@ -6,7 +6,11 @@ use clap::Parser;
 use http::Uri;
 use journal::Journal;
 use tokio::net::TcpListener;
-use unisono::{Extension, InputCheck, Program, StartError, log};
+use unisono::{
+    Extension, InputCheck, Program, StartError,
+    log::{self, Log},
+};
+use unisono_otel::Telemetry;
 use unisono_sign_in::{Settings, SettingsError, SignIn};
 
 /// What every program has to know.
@@ -27,6 +31,10 @@ pub struct Arguments {
     /// The file of the journal.
     #[arg(long)]
     pub journal: PathBuf,
+    /// The collector of OpenTelemetry that gets the steps of the calls and the log, such as
+    /// `http://localhost:4318`. Without it they go nowhere else.
+    #[arg(long)]
+    pub telemetry: Option<Uri>,
 }
 
 /// Why a program ends before it is told to.
@@ -44,6 +52,41 @@ pub enum Failed {
     /// The parts of the program do not fit.
     #[error(transparent)]
     Start(#[from] StartError),
+    /// Nothing can be sent to the collector.
+    #[error(transparent)]
+    Telemetry(#[from] unisono_otel::StartError),
+}
+
+/// Runs a program from the first line of its log to the last, and gives what it says to the system
+/// when it ends.
+pub async fn run<Work: Future<Output = Result<(), Failed>>>(
+    name: &'static str,
+    arguments: &Arguments,
+    work: impl FnOnce(Option<Telemetry>) -> Work,
+) -> ExitCode {
+    let collector = arguments.telemetry.clone();
+    let settings =
+        collector.map(|at| unisono_otel::Settings::new(at, name, env!("CARGO_PKG_VERSION")));
+    let telemetry = settings.as_ref().map(Telemetry::start).transpose();
+    let how = match telemetry {
+        Ok(telemetry) => {
+            let log = Log::new(log::Format::Text, log::Level::INFO);
+            log.start_with(telemetry.as_ref().map(|telemetry| telemetry.layer(&log)));
+            let how = work(telemetry.clone()).await;
+            if let Some(telemetry) = telemetry {
+                telemetry.finish().await;
+            }
+            how
+        }
+        Err(error) => Err(error.into()),
+    };
+    match how {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{name}: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The program with its extensions, and what else they answer: where to sign in.
@@ -54,6 +97,7 @@ pub enum Failed {
 pub async fn program(
     name: &'static str,
     arguments: &Arguments,
+    telemetry: Option<Telemetry>,
 ) -> Result<(Program, axum::Router), Failed> {
     let journal = Journal::open(&arguments.journal).await;
     let sign_in = SignIn::new(&Settings::new(
@@ -62,12 +106,15 @@ pub async fn program(
         arguments.mcp_address.clone(),
     ))?;
     let where_to_sign_in = sign_in.metadata();
-    let extensions: Vec<Arc<dyn Extension>> = vec![
-        Arc::new(log::Calls::new()),
-        Arc::new(sign_in),
-        Arc::new(journal.map_err(Failed::Journal)?),
-        Arc::new(InputCheck),
-    ];
+    let mut extensions: Vec<Arc<dyn Extension>> = Vec::new();
+    // Before the lines of the calls, so that each belongs to its step.
+    if let Some(telemetry) = telemetry {
+        extensions.push(Arc::new(telemetry.calls()));
+    }
+    extensions.push(Arc::new(log::Calls::new()));
+    extensions.push(Arc::new(sign_in));
+    extensions.push(Arc::new(journal.map_err(Failed::Journal)?));
+    extensions.push(Arc::new(InputCheck));
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
     let program = Program::new(name, env!("CARGO_PKG_VERSION"), &contracts, extensions)?;
     Ok((program, where_to_sign_in))
@@ -78,7 +125,7 @@ pub async fn program(
 /// # Errors
 ///
 /// When the address cannot be used.
-pub async fn run(
+pub async fn serve(
     program: &Program,
     arguments: &Arguments,
     routes: axum::Router,
@@ -88,17 +135,6 @@ pub async fn run(
     let listener = listener.map_err(Failed::Address)?;
     let served = program.serve(listener, routes, stop).await;
     served.map_err(Failed::Address)
-}
-
-/// What a program says to the system when it ends.
-pub fn ended(name: &str, how: Result<(), Failed>) -> ExitCode {
-    match how {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("{name}: {why}");
-            ExitCode::FAILURE
-        }
-    }
 }
 
 /// The address of a neighbour and the protocol for it.

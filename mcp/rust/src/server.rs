@@ -27,8 +27,8 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
-        ServerConfig, Tool,
+        JsonObject, ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion,
+        ServerCapabilities, ServerConfig, Tool,
     },
     service::RequestContext,
     transport::streamable_http_server::{
@@ -39,7 +39,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
-use crate::{ERROR, METHOD, input::unknown_field};
+use crate::{ERROR, METHOD, TRACE, input::unknown_field};
 
 /// The most that a message may bring. It is read into JSON values, and those take about a hundred
 /// times the memory of a text such as `[0,0,…]`. What is larger goes over Connect.
@@ -241,7 +241,9 @@ impl ServerHandler for Handler {
             None => Value::Object(input).to_string(),
         };
         let asked = context.extensions.get::<Parts>();
-        let answer = answer(service, path, input, asked);
+        let mut headers = headers(asked.map(|asked| &asked.headers));
+        belongs(&mut headers, &context.meta);
+        let answer = answer(service, path, input, headers, extensions(asked));
         let hung_up = async {
             let version = context.protocol_version();
             if version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28) {
@@ -282,7 +284,8 @@ async fn answer(
     service: &Methods,
     path: &str,
     input: String,
-    asked: Option<&Parts>,
+    headers: HeaderMap,
+    extensions: Extensions,
 ) -> Result<Value, ConnectError> {
     let broken = |error: serde_json::Error| {
         ConnectError::internal("The answer of the method cannot be read.").with_source(error)
@@ -292,8 +295,8 @@ async fn answer(
         .map_err(|error| {
             ConnectError::internal("The method cannot be called.").with_source(error)
         })?;
-    *request.headers_mut() = headers(asked.map(|asked| &asked.headers));
-    *request.extensions_mut() = extensions(asked);
+    *request.headers_mut() = headers;
+    *request.extensions_mut() = extensions;
     let Ok(answer) = service.clone().oneshot(request).await;
     let (parts, body) = answer.into_parts();
     let body = body.collect().await.map_err(|error| {
@@ -327,6 +330,20 @@ fn headers(sent: Option<&HeaderMap>) -> HeaderMap {
     let version = HeaderName::from_static("connect-protocol-version");
     headers.insert(version, HeaderValue::from_static("1"));
     headers
+}
+
+/// Which chain of calls the call belongs to, its message knows better than the connection.
+fn belongs(headers: &mut HeaderMap, said: &JsonObject) {
+    if !said.contains_key(TRACE[0]) {
+        return;
+    }
+    for name in TRACE {
+        let said = said.get(name).and_then(Value::as_str);
+        match said.and_then(|said| HeaderValue::from_str(said).ok()) {
+            Some(said) => headers.insert(name, said),
+            None => headers.remove(name),
+        };
+    }
 }
 
 /// An error in the way of MCP: a text for an agent, and all of it for a program.

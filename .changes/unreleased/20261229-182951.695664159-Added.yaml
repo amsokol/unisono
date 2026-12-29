@@ -1,0 +1,3 @@
+kind: Added
+body: '`log::Trace` is read from headers and written into them, and knows the step in which a call was made and not only the number of its chain.'
+time: 2026-12-29T18:29:51.695664159+01:00

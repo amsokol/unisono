@@ -1,22 +1,29 @@
 //! The calls of one component to another.
 
-use std::sync::Arc;
+use std::{
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll, ready},
+    time::{Duration, Instant},
+};
 
 use axum::body::Bytes;
 use connectrpc::{
-    ConnectError, ConnectRpcService,
+    ConnectError, ErrorCode,
     client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
 };
 use connectrpc_mcp::McpTransport;
-use http::{HeaderName, HeaderValue, Request, Response, Uri, uri::Scheme};
+use http::{HeaderName, HeaderValue, Request, Response, StatusCode, Uri, uri::Scheme};
+use http_body::Frame;
 use http_body_util::{BodyExt as _, combinators::UnsyncBoxBody};
 use tower::ServiceExt as _;
+use tracing::Instrument as _;
 
 use crate::{
-    Component, Extension, Program, StartError, current,
+    Component, End, Extension, Outgoing, Program, StartError, current,
+    follow::{Followed, Followers},
     places::{self, Places},
-    program::is_path,
-    work::Work,
+    program::{TIME, is_path},
 };
 
 /// The way to another component. A client that connect-rust has generated takes it as its
@@ -32,7 +39,7 @@ pub struct Neighbour {
 #[derive(Clone)]
 enum Place {
     /// In this program: the call goes through memory.
-    Here(ConnectRpcService<Work>),
+    Here(Followed),
     /// In another one, over Connect.
     There(HttpClient),
     /// In another one, over MCP.
@@ -48,7 +55,8 @@ pub(crate) fn has_made(error: &ConnectError) -> bool {
     error.response_headers().contains_key(MARK)
 }
 
-type Body = UnsyncBoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
+type Broken = Box<dyn std::error::Error + Send + Sync>;
+type Body = UnsyncBoxBody<Bytes, Broken>;
 
 impl Neighbour {
     pub(crate) fn nearby(program: &Program, component: &Component) -> Self {
@@ -108,32 +116,141 @@ impl ClientTransport for Neighbour {
         mut request: Request<ClientBody>,
     ) -> BoxFuture<'static, Result<Response<Body>, ConnectError>> {
         let answered = current::current();
+        let method = method(request.uri().path()).to_owned();
+        let until = request
+            .headers()
+            .get(TIME)
+            .and_then(|time| time.to_str().ok());
+        let until = until.and_then(|time| time.parse().ok());
+        let until = until.map(|time| Instant::now() + Duration::from_millis(time));
+        let is_here = matches!(self.place, Place::Here(_));
+        let address = (!is_here).then(|| self.config.base_uri());
+        let (followers, span) = Followers::begin(&self.extensions, |extension| {
+            extension.follow_out(&mut Outgoing {
+                answered: &answered,
+                method: &method,
+                address,
+                headers: request.headers_mut(),
+            })
+        });
+        let followers = followers.until(until);
         for extension in self.extensions.iter() {
             extension.send(&answered, request.headers_mut());
         }
-        if matches!(self.place, Place::Here(_)) {
+        if is_here {
             // It belongs to the call that needs it. That of a task of its own has none.
             let at = answered.get::<places::Place>().cloned();
             let at = at.unwrap_or_else(|| self.places.beside());
             request.extensions_mut().insert(at);
         }
         let place = self.place.clone();
-        Box::pin(async move {
-            let mut answer = match place {
+        let answer = async move {
+            let answer = match place {
                 Place::Here(service) => {
                     let Ok(answer) = service.oneshot(request).await;
-                    Ok(answer.map(|body| body.map_err(|never| match never {}).boxed_unsync()))
+                    Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
                 }
                 Place::There(client) => sent(&client, request).await,
                 Place::ThereOverMcp(client) => sent(&client, request).await,
             };
-            let headers = match &mut answer {
-                Ok(answer) => answer.headers_mut(),
-                Err(error) => error.response_headers_mut(),
-            };
-            headers.insert(MARK, HeaderValue::from_static("1"));
-            answer
-        })
+            let mark = HeaderValue::from_static("1");
+            match answer {
+                Ok(answer) => {
+                    let (mut parts, body) = answer.into_parts();
+                    parts.headers.insert(MARK, mark);
+                    let body = Read {
+                        body,
+                        status: parts.status,
+                        error: Vec::new(),
+                        followers: Some(followers),
+                    };
+                    Ok(Response::from_parts(parts, body.boxed_unsync()))
+                }
+                Err(mut error) => {
+                    error.response_headers_mut().insert(MARK, mark);
+                    followers.ended(End::Failed(&error));
+                    Err(error)
+                }
+            }
+        };
+        Box::pin(answer.instrument(span))
+    }
+}
+
+/// The path of the method in that of a request. Behind the address of a gateway more may stand
+/// before it.
+fn method(path: &str) -> &str {
+    let mut slashes = path.rmatch_indices('/').skip(1);
+    slashes
+        .next()
+        .map_or(path, |(begin, _)| path.split_at(begin).1)
+}
+
+/// The answer while the client reads it. Those who follow the call hear of its end when all of it is
+/// there.
+struct Read {
+    body: Body,
+    status: StatusCode,
+    /// What has come of an error.
+    error: Vec<u8>,
+    followers: Option<Followers>,
+}
+
+/// An error that is longer is known by its status alone.
+const LONGEST_ERROR: usize = 64 * 1024;
+
+impl http_body::Body for Read {
+    type Data = Bytes;
+    type Error = Broken;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Broken>>> {
+        let this = self.get_mut();
+        let frame = ready!(Pin::new(&mut this.body).poll_frame(context));
+        match &frame {
+            Some(Ok(frame)) => {
+                if this.status != StatusCode::OK
+                    && let Some(data) = frame.data_ref()
+                    && this.error.len() + data.len() <= LONGEST_ERROR
+                {
+                    this.error.extend_from_slice(data);
+                }
+            }
+            Some(Err(_)) => {
+                let error = ConnectError::unavailable("The answer broke off.");
+                this.ended(End::Failed(&error));
+            }
+            None if this.status == StatusCode::OK => this.ended(End::Answered),
+            None => {
+                let error = serde_json::from_slice(&this.error);
+                let error = error.unwrap_or_else(|_| ConnectError::new(code(this.status), ""));
+                this.ended(End::Failed(&error));
+            }
+        }
+        Poll::Ready(frame)
+    }
+}
+
+impl Read {
+    fn ended(&mut self, how: End<'_>) {
+        if let Some(followers) = self.followers.take() {
+            followers.ended(how);
+        }
+    }
+}
+
+/// What the client makes of an answer that is no error of Connect, as when a proxy gives it:
+/// <https://connectrpc.com/docs/protocol/#http-to-error-code>
+fn code(status: StatusCode) -> ErrorCode {
+    match status.as_u16() {
+        400 => ErrorCode::Internal,
+        401 => ErrorCode::Unauthenticated,
+        403 => ErrorCode::PermissionDenied,
+        404 => ErrorCode::Unimplemented,
+        429 | 502 | 503 | 504 => ErrorCode::Unavailable,
+        _ => ErrorCode::Unknown,
     }
 }
 

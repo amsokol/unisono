@@ -21,3 +21,8 @@ pub const METHOD: &str = "io.github.amsokol.unisono/method";
 /// The key in `_meta` of an answer under which the whole error of Connect stands, for clients that
 /// are programs. An agent reads the text.
 const ERROR: &str = "io.github.amsokol.unisono/error";
+
+/// The headers of W3C Trace Context. MCP has them in `_meta` too, by the same names:
+/// <https://modelcontextprotocol.io/seps/414-request-meta>. The first names the place of a call, and
+/// the second belongs to it.
+const TRACE: [&str; 2] = ["traceparent", "tracestate"];

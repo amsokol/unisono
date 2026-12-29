@@ -17,7 +17,7 @@ use serde::{Deserialize, de::IgnoredAny};
 use serde_json::{Value, json, value::RawValue};
 use sse_stream::SseStream;
 
-use crate::{ERROR, METHOD};
+use crate::{ERROR, METHOD, TRACE};
 
 /// The version of MCP that the calls speak. It needs no greeting before the first call.
 const VERSION: &str = "2026-07-28";
@@ -169,7 +169,7 @@ async fn call(
         .strip_prefix(address.path().trim_end_matches('/'))
         .unwrap_or(path);
     let tool = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    let message = json!({
+    let mut message = json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
@@ -187,6 +187,11 @@ async fn call(
             },
         },
     });
+    for name in TRACE {
+        if let Some(Ok(value)) = parts.headers.get(name).map(HeaderValue::to_str) {
+            message["params"]["_meta"][name] = value.into();
+        }
+    }
     for of_the_message in [ACCEPT_ENCODING, CONTENT_LENGTH] {
         parts.headers.remove(of_the_message);
     }
@@ -251,12 +256,41 @@ mod tests {
     use http_body_util::{BodyExt as _, StreamBody, combinators::UnsyncBoxBody};
     use serde_json::{Value, json};
 
-    use super::{McpTransport, read};
+    use super::{McpTransport, call, read};
     use crate::ERROR;
 
     fn refused(answer: &Value) -> (ErrorCode, String) {
         let error = read(answer.to_string().as_bytes()).unwrap_err();
         (error.code, error.message.unwrap_or_default())
+    }
+
+    /// Whoever carries MCP over something else than HTTP has no headers.
+    #[test]
+    fn the_place_in_a_chain_of_calls_stands_in_the_message_too() {
+        let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        for (headers, expected) in [
+            (vec![], json!([null, null])),
+            (vec![("traceparent", parent)], json!([parent, null])),
+            (
+                vec![("traceparent", parent), ("tracestate", "a=1,b=2")],
+                json!([parent, "a=1,b=2"]),
+            ),
+        ] {
+            let mut request = Request::post("http://books.test/mcp/library.books.v1.A/B");
+            for (name, value) in &headers {
+                request = request.header(*name, *value);
+            }
+            let request = request.body(full_body("{}".into())).unwrap();
+            let sent = call(request, Uri::from_static("http://books.test/mcp"));
+            let (parts, body) = sent.now_or_never().unwrap().unwrap().into_parts();
+            for (name, value) in headers {
+                assert_eq!(parts.headers[name], value);
+            }
+            let body = body.collect().now_or_never().unwrap().unwrap().to_bytes();
+            let message: Value = serde_json::from_slice(&body).unwrap();
+            let meta = &message["params"]["_meta"];
+            assert_eq!(json!([meta["traceparent"], meta["tracestate"]]), expected);
+        }
     }
 
     #[test]

@@ -17,8 +17,8 @@ license: Apache-2.0
 ## What is easily done wrong
 
 - **Believing a header.** Who calls is said by `Caller::of`, further inside than the sign-in.
-- **What has to happen always, after `next`.** When the caller hangs up, the rest of `intercept_unary` does not run. It belongs into a `Drop`.
-- **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`.
+- **What has to happen always, after `next`.** When the caller hangs up, the rest of `intercept_unary` does not run. It belongs into `ended` of what `follow` gives, which hears of every end, once.
+- **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`, and one that breaks off before its work comes to neither: `follow` sees them all.
 - **Writing down what a call says.** The names of methods and fields are enough, and nobody's secret gets into the log.
 - **An error that a program acts on, as a text alone.** It has a name: a type with the trait [`Problem`](../../library/rust/src/problem.rs).
 - **An order that nobody knows of.** When it has to stand inside of another extension, its description says so.

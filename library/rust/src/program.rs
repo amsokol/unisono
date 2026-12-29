@@ -15,19 +15,22 @@ use axum::{
     routing::any_service,
 };
 use connectrpc::{
-    ConnectError, ConnectRpcService, DeadlinePolicy, Interceptor, Protocol, RequestHead, Router,
-    async_trait,
+    ConnectError, ConnectRpcService, DeadlinePolicy, ErrorCode, Interceptor, Protocol, RequestHead,
+    Router, async_trait,
 };
 use connectrpc_mcp::{LARGEST_MESSAGE, Server, ToolError};
 use http::{HeaderMap, HeaderValue, Method as Verb, StatusCode, Uri, header::CONTENT_TYPE};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use tokio::time::{timeout, timeout_at};
 use tower::ServiceExt as _;
+use tracing::Instrument as _;
 
 use crate::{
     Contract, Extension, Method, Neighbour, Open,
     contract::{Methods, read},
+    follow::{Along, End, Followed, Followers, refusal},
     limits::AnswerCheck,
+    log::Trace,
     panic::Panics,
     places::Places,
     problem::Problems,
@@ -92,7 +95,7 @@ pub struct Program {
 /// A component that is ready to answer.
 #[derive(Clone)]
 pub struct Component {
-    pub(crate) service: ConnectRpcService<Work>,
+    pub(crate) service: Followed,
 }
 
 impl Program {
@@ -184,8 +187,14 @@ impl Program {
         };
         let service = ConnectRpcService::new(work)
             .with_deadline_policy(deadlines)
-            .with_interceptor(Entry(self.clone()));
-        Ok(Component { service })
+            .with_interceptor(Entry(Arc::clone(&self.extensions)));
+        Ok(Component {
+            service: Followed {
+                service,
+                methods: Arc::clone(&self.methods),
+                extensions: Arc::clone(&self.extensions),
+            },
+        })
     }
 
     /// The way to a component of this program: through memory.
@@ -216,7 +225,7 @@ impl Program {
         let mut agents = Server::new(name, version);
         let mut open = Vec::new();
         for Component { service } in components {
-            let methods = &service.dispatcher().services;
+            let methods = &service.service.dispatcher().services;
             // First the tools: a method that is given twice is one tool twice.
             for contract in self.contracts.iter() {
                 agents = agents.with_service(contract.tools, methods.methods(), service.clone())?;
@@ -265,7 +274,7 @@ async fn method(State(places): State<Places>, mut request: Request, next: NextLa
     next.run(request).await
 }
 
-/// Shows the extensions who comes over MCP, before anything is read or told.
+/// Lets the extensions follow and see who comes over MCP, before anything is read or told.
 async fn gate(
     State((program, open)): State<(Program, Open)>,
     request: Request,
@@ -276,23 +285,59 @@ async fn gate(
     // What they find out here is of no method. When a tool is called, they see its method.
     let mut known = parts.extensions.clone();
     known.insert(open);
-    let mut head = RequestHead::new(&program.mcp, &parts.headers, &mut known);
-    if let Err(error) = enter(&program, &mut head).await {
-        return told(error);
+    known.insert(parts.method.clone());
+    let headers = parts.headers.clone();
+    let mut head = RequestHead::new(&program.mcp, &headers, &mut known);
+    let follow = |extension: &dyn Extension| extension.follow(&mut head);
+    let (followers, span) = Followers::begin(&program.extensions, follow);
+    let followers = followers.until(Some(until));
+    // The call of a tool is a step inside of this one.
+    if let Some(trace) = head.extensions().get::<Trace>() {
+        parts.extensions.insert(trace.clone());
     }
+    let request = Request::from_parts(parts, body);
+    let answer = pass(&program, &mut head, request, next, until);
+    match answer.instrument(span).await {
+        Ok(answer) => {
+            // So MCP says that it sends nothing by itself, and every agent asks for that.
+            let is_well = answer.status() == StatusCode::METHOD_NOT_ALLOWED;
+            let how = if is_well {
+                Ok(())
+            } else {
+                refusal(answer.status(), &[])
+            };
+            followers.ended(End::from(&how));
+            answer
+        }
+        Err(error) => {
+            // Nobody is there to read this one.
+            if error.code != ErrorCode::Canceled {
+                followers.ended(End::Failed(&error));
+            }
+            told(error)
+        }
+    }
+}
+
+async fn pass(
+    program: &Program,
+    head: &mut RequestHead<'_>,
+    request: Request,
+    next: NextLayer,
+    until: Instant,
+) -> Result<Response, ConnectError> {
+    enter(&program.extensions, head).await?;
+    let (mut parts, body) = request.into_parts();
     if parts.method != Verb::POST || !is_json(&parts.headers) {
-        return next.run(Request::from_parts(parts, Body::empty())).await;
+        return Ok(next.run(Request::from_parts(parts, Body::empty())).await);
     }
-    let message = match whole(body, until).await {
-        Ok(message) => message,
-        Err(error) => return told(error),
-    };
+    let message = whole(body, until).await?;
     // It has to have one before it is read as JSON, which takes a hundred times the memory.
     let place = match program.places.take(until).await {
         Ok(place) => place,
         Err(error) => {
-            refused(program.extensions.iter(), &head, &error).await;
-            return told(error);
+            refused(program.extensions.iter(), head, &error).await;
+            return Err(error);
         }
     };
     parts.extensions.insert(place);
@@ -303,11 +348,11 @@ async fn gate(
     }
     let answer = next.run(Request::from_parts(parts, message.into()));
     let answer = timeout(AT_MOST, answer).await;
-    answer.unwrap_or_else(|_| told(ConnectError::deadline_exceeded("The call took too long.")))
+    answer.map_err(|_| ConnectError::deadline_exceeded("The call took too long."))
 }
 
 /// The header by which whoever calls over Connect says how many milliseconds they wait.
-const TIME: &str = "connect-timeout-ms";
+pub(crate) const TIME: &str = "connect-timeout-ms";
 
 /// Until when they wait. MCP has no word for it, so it takes that of Connect.
 fn until(headers: &HeaderMap) -> Instant {
@@ -350,10 +395,13 @@ fn told(error: ConnectError) -> Response {
 
 /// Shows the head of a call to the extensions, the first of them first. When one refuses it, those
 /// that have let it pass hear of it.
-async fn enter(program: &Program, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-    for (inside, extension) in program.extensions.iter().enumerate() {
+async fn enter(
+    extensions: &[Arc<dyn Extension>],
+    head: &mut RequestHead<'_>,
+) -> Result<(), ConnectError> {
+    for (inside, extension) in extensions.iter().enumerate() {
         if let Err(error) = extension.intercept_head(head).await {
-            refused(program.extensions.iter().take(inside), head, &error).await;
+            refused(extensions.iter().take(inside), head, &error).await;
             return Err(error);
         }
     }
@@ -371,16 +419,19 @@ pub(crate) async fn refused(
     }
 }
 
-/// Stands before a call is read, gives the extensions the method and lets each see the head.
-struct Entry(Program);
+/// Stands before a call is read, and lets each extension see the head.
+struct Entry(Arc<[Arc<dyn Extension>]>);
 
 #[async_trait]
 impl Interceptor for Entry {
     async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-        let method = self.0.methods.get(head.path()).cloned();
-        let method: Arc<Method> =
-            method.ok_or_else(|| ConnectError::unimplemented("There is no such method."))?;
-        head.extensions_mut().insert(method);
-        enter(&self.0, head).await
+        if head.extensions().get::<Arc<Method>>().is_none() {
+            return Err(ConnectError::unimplemented("There is no such method."));
+        }
+        let entered = enter(&self.0, head).await;
+        if let (Err(error), Some(along)) = (&entered, head.extensions().get::<Along>()) {
+            along.take().ended(End::Failed(error));
+        }
+        entered
     }
 }

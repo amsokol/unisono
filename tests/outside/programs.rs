@@ -3,10 +3,11 @@
 //! are taken that Cargo has just built.
 
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::PathBuf,
-    process::{Child, Command, Output, Stdio},
+    process::{Child, Command, Output},
     sync::{
         LazyLock,
         atomic::{AtomicU16, Ordering},
@@ -19,6 +20,7 @@ use reqwest::{Response, StatusCode, header::HeaderMap};
 use serde_json::Value;
 use tokio::{net::TcpStream, time::sleep};
 use unisono::problem;
+use unisono_otel::test_support::Collector;
 use unisono_sign_in::test_support::{Issuer, Key};
 
 /// For whom the tokens of the tests are meant.
@@ -55,6 +57,27 @@ fn program(name: &str, arguments: &[String]) -> Command {
         command.env(of_a_proxy, "http://127.0.0.1:9");
     }
     command.env_remove("NO_PROXY").env_remove("no_proxy");
+    // What it sends to a collector, and where that is, it does not learn there either.
+    for (name, value) in [
+        ("OTEL_BLRP_SCHEDULE_DELAY", "3600000"),
+        ("OTEL_BSP_SCHEDULE_DELAY", "3600000"),
+        ("OTEL_EXPORTER_OTLP_COMPRESSION", "gzip"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9"),
+        (
+            "OTEL_EXPORTER_OTLP_HEADERS",
+            "x-key=of-the-environment,content-type=text/plain",
+        ),
+        ("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc"),
+        ("OTEL_EXPORTER_OTLP_TIMEOUT", "1"),
+        ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:9"),
+        ("OTEL_RESOURCE_ATTRIBUTES", "from=of-the-environment"),
+        ("OTEL_SDK_DISABLED", "true"),
+        ("OTEL_SERVICE_NAME", "of-the-environment"),
+        ("OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "0"),
+        ("OTEL_TRACES_SAMPLER", "always_off"),
+    ] {
+        command.env(name, value);
+    }
     command
 }
 
@@ -92,6 +115,13 @@ pub fn free() -> SocketAddr {
     }
 }
 
+/// Where a program at this address writes something.
+fn file_of(address: SocketAddr, what: &str) -> PathBuf {
+    let folder = env::temp_dir().join("unisono-tests");
+    fs::create_dir_all(&folder).unwrap();
+    folder.join(format!("{}-{what}", address.port()))
+}
+
 /// The library, in one of its forms.
 pub struct Library {
     /// Where the books are reached, and where the loans.
@@ -103,10 +133,22 @@ pub struct Library {
     pub http: reqwest::Client,
     journals: Vec<PathBuf>,
     running: Vec<(&'static str, Vec<String>, SocketAddr, Option<Running>)>,
+    /// What every program gets besides.
+    more: Vec<String>,
 }
 
 impl Library {
     pub async fn open(form: Form) -> Self {
+        Self::open_with(form, Vec::new()).await
+    }
+
+    /// The same, and it sends what it does to a collector.
+    pub async fn open_seen(form: Form, by: &Collector) -> Self {
+        let address = by.address.to_string();
+        Self::open_with(form, vec!["--telemetry".to_owned(), address]).await
+    }
+
+    async fn open_with(form: Form, more: Vec<String>) -> Self {
         let issuer = Issuer::start(AUDIENCE, "a-program").await;
         let key = Key::new("current");
         issuer.publish(Some(vec![key.published()]));
@@ -118,6 +160,7 @@ impl Library {
             http: reqwest::Client::new(),
             journals: Vec::new(),
             running: Vec::new(),
+            more,
         };
         if form == Form::Together {
             library.books = library.start("library", &[]).await;
@@ -135,18 +178,17 @@ impl Library {
 
     async fn start(&mut self, name: &'static str, more: &[String]) -> String {
         let address = free();
-        let mut arguments = self.arguments(name, address);
+        let mut arguments = self.arguments(address);
         arguments.extend_from_slice(more);
+        arguments.extend_from_slice(&self.more);
         self.running.push((name, arguments, address, None));
         self.start_again(name).await;
         format!("http://{address}")
     }
 
     /// What every program needs to know.
-    fn arguments(&mut self, name: &str, address: SocketAddr) -> Vec<String> {
-        let folder = env::temp_dir().join("unisono-tests");
-        fs::create_dir_all(&folder).unwrap();
-        let journal = folder.join(format!("{name}-{}.jsonl", address.port()));
+    fn arguments(&mut self, address: SocketAddr) -> Vec<String> {
+        let journal = file_of(address, "journal.jsonl");
         // One of an earlier run may lie there.
         let _ = fs::remove_file(&journal);
         let arguments = [
@@ -174,7 +216,8 @@ impl Library {
         let program = self.running.iter_mut().find(|one| one.0 == name);
         let (name, arguments, address, running) = program.unwrap();
         let mut command = self::program(name, arguments);
-        *running = Some(Running(command.stdout(Stdio::null()).spawn().unwrap()));
+        let log = File::create(file_of(*address, "log")).unwrap();
+        *running = Some(Running(command.stdout(log).spawn().unwrap()));
         for _ in 0..500 {
             if TcpStream::connect(*address).await.is_ok() {
                 return;
@@ -182,6 +225,29 @@ impl Library {
             sleep(Duration::from_millis(10)).await;
         }
         panic!("{name} does not answer at {address}");
+    }
+
+    /// Tells it to stop, as whoever runs it would, and gives how it ends.
+    #[cfg(unix)]
+    pub async fn tell_to_stop(&mut self, name: &str) -> std::process::ExitStatus {
+        let program = self.running.iter_mut().find(|one| one.0 == name);
+        let mut running = program.unwrap().3.take().unwrap();
+        let number = running.0.id().to_string();
+        let told = Command::new("kill").args(["-TERM", &number]).status();
+        assert!(told.unwrap().success());
+        // What it says last may go to somebody in this test, who has to answer meanwhile.
+        loop {
+            if let Some(how) = running.0.try_wait().unwrap() {
+                return how;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The log of a program since it was started.
+    pub fn log(&self, name: &str) -> String {
+        let program = self.running.iter().find(|one| one.0 == name);
+        fs::read_to_string(file_of(program.unwrap().2, "log")).unwrap()
     }
 
     /// The token of somebody.

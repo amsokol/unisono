@@ -105,7 +105,7 @@ It is the logic behind one or more services: a type with the interface that conn
 | `open`          | opens the components that it names, over every protocol, and gives the routes   |
 | `serve`         | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
 
-**A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing, and leaves no line in the log. A neighbour in the same program needs no place of its own.
+**A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing. A neighbour in the same program needs no place of its own.
 
 **A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. How many connections there may be, the program does not say; a gateway in front of it does. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
 
@@ -128,11 +128,27 @@ The library writes a few lines by itself, and none of them holds what a call say
 | `unisono::panic` | where the code broke |
 | `unisono::health` | why the program is not ready |
 | `unisono_sign_in` | a call without a good token is refused; the keys of the issuer cannot be read |
+| `unisono_otel` | the collector does not take what is sent, takes it again, or got more than can be sent; the last of it did not arrive |
 | `unisono::log` | the line of each call, only with the extension `log::Calls` |
 
 That an input was wrong is no line of its own. `log::Calls::new().with_wrong_fields()` adds to the line of the call which fields break which rules, such as `title: string.max_len`, and never what stands in them.
 
 axum, hyper, rmcp and others print whole calls when they are asked for details, so `Log` keeps them quiet at every level, and no setting makes them louder. A program may also start a log of its own.
+
+### The chain of calls
+
+A program that takes the package [`unisono-otel`](extensions/otel/rust) sends to a collector of OpenTelemetry what it does: each call is a step in a chain that goes through all programs, and each line of the log belongs to the step in which it was written. The program names [the one address](#the-addresses) to which both go, and says in whose name. Whoever does not take the package gets none of its dependencies.
+
+- **A step** is a call that the program answers, one that goes out to a neighbour, also in the same program, and a message to the address of MCP, in which the call of the tool is a step again. The names are those of the [conventions for Connect](https://opentelemetry.io/docs/specs/semconv/rpc/connect-rpc/).
+- **A step of the logic** is a span of `tracing` with the field `otel.kind`, `info_span!("close a key", otel.kind = "internal")`, and its fields go along. Any other span stays in the program, because `#[instrument]` writes down the arguments of a function.
+- **The lines** are those that the log takes, with the method of their call. The steps go also when the log takes only errors.
+- **A step has failed** when the program has broken, and not when there is no such book. For whoever has asked a neighbour every error is one.
+- **What a call or an answer says goes nowhere,** nor does a token or what stands in an address behind the `?`. Of the headers only those of the chain go along, `traceparent` and `tracestate`.
+- **The chain comes and goes on** by `traceparent` of W3C Trace Context. For a tool it stands in `_meta` of the message too, as MCP has it, because a gateway in between may know nothing of it. When the two name different chains, the tool is in that of its message, and the step points to the other.
+- **Whoever begins a chain decides whether it is recorded,** and the header says so to all others. A program without the package gives its calls a number for the log and says that nobody records them: its neighbours send none of these steps.
+- **No call waits for the collector.** 4096 steps and as many lines wait for it; what finds no place, or is not taken, is lost. The log says when that begins, and when it is over how much it was.
+
+The extension stands before all others, `telemetry.calls()`, so that what they do and refuse is a part of the step, and `log::Calls` behind it. Something that the program calls past the framework is told where it is in the chain by `unisono_otel::current()`. `finish` sends the last of it, for up to 5 seconds, when the program has stopped.
 
 ### The addresses
 
@@ -145,6 +161,8 @@ All of them are at the one address of the program:
 | `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())` |
 | any that the application says, such as `/health/live` and `/health/ready` | whether the program runs, and whether it can work: `{"status":"UP"}`, or 503 and `DOWN`. What it needs for its work, the application checks; however many ask at once, one check is at work | the application, `.route("/health/ready", health::ready(check))` |
 
+A program itself calls its neighbours, the issuer of the sign-in, and the collector of OpenTelemetry when it names one: `/v1/traces` and `/v1/logs` there, over `http://`, and nowhere else, whatever an answer says.
+
 ## An extension
 
 It is what stands around every call: sign-in, a journal, a limit. It is an [interceptor](https://connectrpc.com/docs/) of Connect with options of its own, an [`Extension`](library/rust/src/extension.rs):
@@ -153,21 +171,23 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 | ---------------- | ------------------------------------------------------------------------------------ |
 | `options`        | names the options that it carries out                                                |
 | `check`          | looks at each method at the start, and can refuse it                                 |
+| `follow`, `follow_out` | stays with a call from its first moment to its last, one that is answered or one that goes out to a neighbour: may give the span in which everything is done, and hears how it ended |
 | `send`           | adds headers to a call that goes out to a neighbour                                  |
 | `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it            |
 | `refused`        | hears of a call that an extension further inside has refused before it was read, or for which there was no place |
 
-**The order is that of the list which the program is given,** the same for all methods: the first extension stands outside of all others. What comes before the work and what after it, each decides itself. A contract says nothing of either. An extension that has to stand inside of another, as one that writes into a transaction does, says so in its description, and a test of the application holds it: the program does not know of it. Between the two functions of Connect a call is read and gets its place. One that is too large or breaks off there comes to no extension.
+**The order is that of the list which the program is given,** the same for all methods: the first extension stands outside of all others. What comes before the work and what after it, each decides itself. A contract says nothing of either. An extension that has to stand inside of another, as one that writes into a transaction does, says so in its description, and a test of the application holds it: the program does not know of it. Between the two functions of Connect a call is read and gets its place. One that is too large or breaks off there comes to no interceptor, and only those who follow the call hear of it.
 
 **A call through memory passes the same extensions as one over the network,** in the same order, and a neighbour learns nothing in another way: who calls, it reads from the headers that `send` has written, and checks it itself. So a method that wants a caller to sign in refuses a stranger also when a neighbour asks for them, and such a refusal goes out as "internal": the method that they called should have said in its own contract that they sign in.
 
-**What an extension does after the work may not happen:** a read whose caller hangs up is dropped at an `await`, and the rest of `intercept_unary` with it. What has to happen all the same stands in a `Drop`, as the line of the log does.
+**What an extension does after the work may not happen:** a read whose caller hangs up is dropped at an `await`, and the rest of `intercept_unary` with it. What has to happen all the same is done by whoever follows the call. It hears of the end once, whatever becomes of the call: answered, refused, broken off, or carried to its end though nobody waits any more.
 
-Four come with the framework, and the [journal](example/journal) belongs to the example:
+Five come with the framework, and the [journal](example/journal) belongs to the example:
 
 - **Sign-in** is told the whole address under which agents reach MCP, and checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair. The tests of an application sign in with `unisono_sign_in::test_support`, an issuer made up for them, behind the feature `test_support`.
 - **`InputCheck`** refuses an input that breaks a limit of the contract: [below](#the-limits).
-- **`log::Calls`** writes [a line](#the-log) for each call and gives it a number, `traceparent` of W3C Trace Context, which goes along to the neighbours. A call that was stopped has its line too, with `canceled` or `deadline_exceeded`.
+- **`log::Calls`** writes [a line](#the-log) for each call, however it ends, and gives a number to one that brings none. The number goes along to the neighbours. A call that was stopped has `canceled` or `deadline_exceeded`, or `internal` when an extension has broken. At the address of MCP only a message that ends badly has a line: a tool has the one of its method.
+- **The steps of the calls** go to a collector of OpenTelemetry: [above](#the-chain-of-calls). The tests of an application see them with `unisono_otel::test_support`, a collector made up for them.
 - **Problems** lets only those names of errors out that the method declares, and adds of which service they are. Every program has it, next to the logic. An error of an extension it does not see: the extension names it by a type of its own with the trait [`Problem`](library/rust/src/problem.rs), and no contract lists it.
 
 ### The limits

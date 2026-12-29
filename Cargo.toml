@@ -6,6 +6,7 @@ members = [
     "example/library/rust",
     "example/loans/api",
     "example/loans/rust",
+    "extensions/otel/rust",
     "extensions/sign-in/rust",
     "library/rust",
     "mcp/rust",
@@ -30,6 +31,7 @@ journal = { path = "example/journal/rust" }
 loans = { path = "example/loans/rust" }
 loans-api = { path = "example/loans/api" }
 unisono = { path = "library/rust" }
+unisono-otel = { path = "extensions/otel/rust" }
 unisono-sign-in = { path = "extensions/sign-in/rust" }
 
 aws-lc-rs = "1"
@@ -49,6 +51,13 @@ http-body-util = "0.1.5"
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 jsonschema = { version = "0.67.0", default-features = false }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["logs", "trace"] }
+opentelemetry-appender-tracing = { version = "0.33.1", default-features = false }
+opentelemetry-http = { version = "0.33.1", default-features = false }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "logs", "trace"] }
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "logs", "trace"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["logs", "trace"] }
+prost = { version = "0.14", default-features = false }
 protovalidate-buffa = { version = "0.9.3", default-features = false, features = ["protos"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server"] }
@@ -60,6 +69,7 @@ tokio = { version = "1.55.0", features = ["rt", "sync"] }
 tokio-util = { version = "0.7.20", default-features = false }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt", "json", "tracing-log"] }
 uuid = { version = "1", features = ["v7"] }
 

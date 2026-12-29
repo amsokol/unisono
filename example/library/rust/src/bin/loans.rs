@@ -3,9 +3,10 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use library::{Arguments, Books, Failed, ended, program, run};
+use library::{Arguments, Books, Failed, program, run, serve};
 use loans::Desk;
-use unisono::{log, told_to_stop};
+use unisono::told_to_stop;
+use unisono_otel::Telemetry;
 
 #[derive(Parser)]
 struct Loans {
@@ -17,18 +18,23 @@ struct Loans {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    log::Log::new(log::Format::Text, log::Level::INFO).start();
-    ended("loans", start(Loans::parse()).await)
+    let Loans { arguments, books } = Loans::parse();
+    let work = |telemetry| start(&arguments, books, telemetry);
+    run("loans", &arguments, work).await
 }
 
-async fn start(Loans { arguments, books }: Loans) -> Result<(), Failed> {
+async fn start(
+    arguments: &Arguments,
+    books: Books,
+    telemetry: Option<Telemetry>,
+) -> Result<(), Failed> {
     let stop = told_to_stop();
-    let (program, where_to_sign_in) = program("loans", &arguments).await?;
+    let (program, where_to_sign_in) = program("loans", arguments, telemetry).await?;
     let mut neighbour = program.at(books.books)?;
     if books.over_mcp {
         neighbour = neighbour.over_mcp("/mcp")?;
     }
     let loans = program.component(Desk::new(&neighbour).loans())?;
     let open = program.open(&[loans])?;
-    run(&program, &arguments, open.merge(where_to_sign_in), stop).await
+    serve(&program, arguments, open.merge(where_to_sign_in), stop).await
 }
