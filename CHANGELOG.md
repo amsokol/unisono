@@ -27,13 +27,6 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
-### Internal
-
-- Cases where proto gets in the way of a contract are kept in a table of ROADMAP.md, to decide by them whether contracts are written in Smithy one day.
-- ROADMAP.md names what the first application has found missing, and puts first that a message is unpacked once and not twice.
-
-## 0.2.0 - 2026-12-29
-
 ### Breaking
 
 - A program answers with `program.serve(listener, routes, stop)`, so that it can wait for work whose caller has hung up. The function `serve` is gone. What to do: call the method of the program.
@@ -68,6 +61,8 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - The README says how mise brings the protos for buf in an application, with nothing copied by hand.
 - The documents were compared with the code, and the README says more plainly that mise brings the protos by itself.
+- Cases where proto gets in the way of a contract are kept in a table of ROADMAP.md, to decide by them whether contracts are written in Smithy one day.
+- ROADMAP.md names what the first application has found missing, and puts first that a message is unpacked once and not twice.
 
 ## 0.1.0 - 2026-12-28
 

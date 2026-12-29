@@ -1,0 +1,3 @@
+kind: Added
+body: 'MCP for Rust: `LARGEST_MESSAGE` says how large a message may be, and `METHOD` is the key under which a tool names its method.'
+time: 2026-12-29T05:00:00.000000002+01:00

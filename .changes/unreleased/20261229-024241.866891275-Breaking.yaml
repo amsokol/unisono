@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'MCP for Rust: `Server::with_service` takes the names of the methods and any service that answers them, so layers of tower around a `ConnectRpcService` count over MCP too. What to do: write `.with_service(TOOLS, service.dispatcher().methods(), service.clone())`.'
+time: 2026-12-29T02:42:41.866891275+01:00
