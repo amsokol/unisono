@@ -19,7 +19,7 @@ license = "Apache-2.0"
 publish = false
 repository = "https://github.com/amsokol/unisono"
 rust-version = "1.101"
-version = "0.2.0"
+version = "0.3.0"
 
 # Every dependency of every crate, with its version, stands here and nowhere else.
 [workspace.dependencies]

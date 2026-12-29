@@ -1,3 +1,0 @@
-kind: Breaking
-body: 'The check of the input is an extension, `unisono::InputCheck`, and stands in the list of the program where the program wants it. A contract with limits does not start without it. What to do: add `Arc::new(InputCheck)` to the list, at its end to have it where it was.'
-time: 2026-12-29T10:36:24.506374856+01:00

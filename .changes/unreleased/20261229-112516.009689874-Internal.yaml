@@ -1,3 +1,0 @@
-kind: Internal
-body: ARCHITECTURE.md says that no component waits for another to start, and where an extension belongs that has to stand inside of another.
-time: 2026-12-29T11:25:16.009689874+01:00
