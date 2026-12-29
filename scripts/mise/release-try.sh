@@ -13,6 +13,7 @@ trap 'rm -rf "$work"' EXIT
 tar -xzf "$archive" -C "$work"
 
 [[ -f "$work/proto/unisono/signin/v1/sign_in.proto" ]] || { echo "$archive has no protos" >&2; exit 1; }
+[[ -f "$work/skills/unisono-component/example/loans/rust/src/lib.rs.txt" ]] || { echo "$archive has no skills" >&2; exit 1; }
 [[ -f "$work/licenses/google.golang.org/protobuf/LICENSE" ]] || { echo "$archive has no licenses of others" >&2; exit 1; }
 for program in buf-plugin-unisono protoc-gen-unisono protoc-gen-unisono-rust; do
   said=$("$work/bin/$program" --version)

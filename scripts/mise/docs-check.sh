@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails when the tree in ARCHITECTURE.md, section "The folders", does not name a folder
-# at the root, or names one that is not there. Run it as `mise run docs:check`.
+# at the root, or names one that is not there, or when a skill links to what an application does not
+# get. Run it as `mise run docs:check`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -20,4 +21,7 @@ while read -r folder; do
     failed=1
   fi
 done < <(sed -nE 's|^([^/ ]+)/ .*|\1|p' <<<"$tree")
+skills=$(mktemp -d)
+trap 'rm -rf "$skills"' EXIT
+bash scripts/mise/release-skills.sh "$skills" 0.0.0 || failed=1
 exit "$failed"

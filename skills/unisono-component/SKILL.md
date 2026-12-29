@@ -1,0 +1,42 @@
+---
+name: unisono-component
+description: Write or change the logic behind a contract of unisono in Rust, call another component, or test a component alone. Use before touching a type that carries out a generated service or calls a generated client.
+license: Apache-2.0
+---
+
+# A component
+
+[This one](../../example/loans/rust/src/lib.rs) answers a contract, calls a neighbour and tells its errors apart, and [its tests](../../example/loans/rust/tests/loans.rs) need no neighbour. What they depend on is in their [Cargo.toml](../../example/loans/rust/Cargo.toml). Copy their form.
+
+1. Read the contract of the component and those of its neighbours. They say all that is needed. The code in `generated` is many times as long and says nothing more; its names are in the table below.
+2. Write a test for each rule of the contract and see it fail. In place of a neighbour stands a stand-in, also when the neighbour is there.
+3. Write the logic until the tests pass.
+4. Put the component into the program, `program.component(…)`, and into the list of `open` only when somebody outside may call it: [as here](../../example/library/rust/src/bin/library.rs). A new crate with logic goes into `deny.toml` with `wrappers`, so that nobody but a program takes it.
+
+## What a name in the contract is in Rust
+
+| In the contract | In Rust |
+| --- | --- |
+| `package library.loans.v1` | the crate of the contract, with all names at its root: `use loans_api::…` |
+| `service LoansService` | the trait `LoansService` for the logic, `LoansServiceExt::register`, the client `LoansServiceClient` |
+| `rpc LendBook` | `lend_book` in both, and `lend_book_with_options` in the client, for headers |
+| `problems = "BOOK_NOT_THERE"` | `loans_service::LendBook::BOOK_NOT_THERE` |
+| `string book_id` in what came | `request.book_id`, an `Option<&str>` |
+| `string book_id` in what you make | an `Option<String>`, set by `.with_book_id("…")` |
+| `Loan loan` | `loan.into()` puts it in, `.into_option()` takes it out |
+| `repeated Loan loans` | `Vec<Loan>` in what you make |
+| `GENRE_NOVEL` of `enum Genre` | `Genre::GENRE_NOVEL` |
+| a message of any kind | a literal ends with `..Loan::default()`, because a message has a field for what it does not know |
+
+## What is easily done wrong
+
+- **Checking the input again.** Its limits are checked before the logic. Only what needs data is checked here.
+- **Passing on an error of a neighbour.** The caller hears "internal" and learns nothing. Say what it means in this contract, in a `match` without `_`.
+- **A function that several methods share.** It may take the name of an error from any method of the same service, but each method that calls it has to declare that name, or its caller hears "internal". So each of them has a test for it.
+- **`unwrap` on a field that is `required`.** It is there, and still an `Option`: `unwrap_or_default` is enough.
+- **An answer that breaks the contract,** such as one without a title that is `required`. The caller hears "internal", and the log says which field it was.
+- **A test without the extensions of a neighbour.** The program in it carries out the options of every contract in its list, also of those that a stand-in answers. The error names the option that nobody carries out.
+- **`tokio::spawn`.** A task of its own calls neighbours in nobody's name, and they refuse it.
+- **Half of a change.** The program may be killed at any `await`: what has to happen as a whole is one transaction.
+- **Calling a neighbour while the program is put together.** It may not be there yet.
+- **The crate with the logic of a neighbour.** It is in the same workspace and still not for others. Its contract is.

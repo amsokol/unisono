@@ -37,6 +37,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - In Rust a caller tells the errors of a neighbour apart with `TakeCopy::of(&error)`, which also looks whose error it is. In a `match` without `_` the compiler says when the method has one more.
 - In Rust a test puts a stand-in in the place of a neighbour, also of one that is not written yet: `unisono::test_support::stand_in::<TakeCopy>(|wanted| …)`, behind the feature `test_support`. It needs only the methods that the test calls, and the program holds it to the contract as it holds the neighbour.
 - `buf breaking` finds changes of a contract that break its callers and that buf does not know of: an error or a tool that has gone, fewer who may call, a limit of the input that has become narrower, and something in an answer that may be missing now. The README says what an application writes into its `mise.toml` and `buf.yaml` for it.
+- Skills for the agents that write an application: how a contract, a component and an extension are written, and what is easily done wrong. They come in the archive with the plugins, and the README has the task that puts them into the repository of the application.
 
 ### Changed
 

@@ -89,7 +89,7 @@ The tests start the programs in every form and call them from outside, over ever
 
 Everything has one version, and the [changelog](CHANGELOG.md) says what is in it.
 
-- **The plugins and the protos with our options** come in an archive for Linux and Windows on x64 and ARM, and for macOS on ARM. [mise](https://mise.jdx.dev/) brings it, and nobody copies a file by hand. This goes into the `mise.toml` of the application once:
+- **The plugins, the protos with our options and the skills** come in an archive for Linux and Windows on x64 and ARM, and for macOS on ARM. [mise](https://mise.jdx.dev/) brings it, and nobody copies a file by hand. This goes into the `mise.toml` of the application once:
 
   ```toml
   [tools]
@@ -147,6 +147,19 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   The crate of a contract needs others too, the same for every contract, in the versions and with the features that the framework has: take them from the [Cargo.toml](example/books/api/Cargo.toml) of the books and the [one at the root](Cargo.toml).
 
 - **MCP for connect-go:** `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
+
+- **Skills for the agents that write the application** say how a contract, a component and an extension are written, and what is easily done wrong. They come in the archive too, in the form of [Agent Skills](https://agentskills.io). This task puts them where Claude Code looks for them; run it again with each new version, and commit what it brings, so that every agent has them from the start:
+
+  ```toml
+  [tasks.skills]
+  description = "Put the skills of unisono where agents find them"
+  shell = "bash -euc"
+  run = '''
+  rm -rf .claude/skills/unisono-*
+  mkdir -p .claude/skills
+  cp -R "$(mise where github:amsokol/unisono)"/skills/* .claude/skills/
+  '''
+  ```
 
 - **What agents had better not read** is the generated code. All that they need of a contract stands in its `.proto`, and what is made of it is many times as long: of the two contracts of the example, 184 lines, come 13,000 lines of Rust. With this in the `.claude/settings.json` of the application, Claude Code does not open, search or change a file in any folder `generated`:
 

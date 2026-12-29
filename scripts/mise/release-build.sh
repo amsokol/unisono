@@ -2,6 +2,7 @@
 # Builds what a release gives out, an archive for each system in target/release-files/:
 #   bin/    our plugins of protoc and buf
 #   proto/  the options of the framework, which the contracts of an application import
+#   skills/  what the agents of an application read before they write with the framework
 #   licenses/  those of Go and of the modules that are in the plugins
 # Go builds for every system on one machine. It has to be Linux, whose tar writes the same archive
 # each time. The archive for it is unpacked and tried.
@@ -45,9 +46,10 @@ pack() {
   mkdir -p "$folder"
   GOOS=$2 GOARCH=$3 bash scripts/mise/release-programs.sh "$folder/bin"
   cp -R proto LICENSE "$folder"
+  bash scripts/mise/release-skills.sh "$folder/skills" "$version"
   licenses "$folder"
   tar --create --directory="$folder" --sort=name --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
-    --mtime="@$(git log -1 --format=%ct)" bin licenses proto LICENSE |
+    --mtime="@$(git log -1 --format=%ct)" bin licenses proto skills LICENSE |
     gzip --no-name --best >"$out/unisono-v$version-$system.tar.gz"
 }
 packing=()

@@ -22,6 +22,7 @@ Look up the current [specification of MCP](https://modelcontextprotocol.io/speci
 
 - Short, in plain words, and each fact in one place; elsewhere a link.
 - A document changes in the same commit as what it describes. What is not built yet is said to be so.
+- What agents do wrong with the framework, here or in an application, goes in one line into the [skill](skills) that it belongs to, unless a check can find it: that is better.
 
 ## Commands
 
