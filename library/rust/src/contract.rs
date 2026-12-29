@@ -130,9 +130,8 @@ fn described(tools: &str) -> Result<BTreeSet<String>, StartError> {
         .collect())
 }
 
-/// What the framework carries out itself, as the beginnings of the names: the limits of fields, and
-/// which methods are tools of MCP.
-const OWN: [&str; 2] = ["buf.validate.", "unisono.mcp.v1."];
+/// The option that the framework carries out itself: which methods are tools of MCP.
+const OWN: &str = "unisono.mcp.v1.tool";
 
 /// Looks for options that nobody carries out, everywhere where a call of a method leads.
 struct Options<'a> {
@@ -152,8 +151,7 @@ impl Options<'_> {
                 || field.number.to_string(),
                 |option| option.full_name().to_owned(),
             );
-            let is_own = OWN.iter().any(|begins| option.starts_with(begins));
-            if !is_own && !self.carried_out.contains(&&*option) {
+            if option != OWN && !self.carried_out.contains(&&*option) {
                 return Err(StartError::NobodyCarriesOut {
                     option,
                     place: place.to_owned(),

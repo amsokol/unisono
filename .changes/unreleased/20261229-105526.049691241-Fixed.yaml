@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'An error of a wrong input stays below 8 KB, whatever a caller sends: it names the first fields that are wrong and says how many more there are. Before, one with many wrong fields did not arrive over gRPC, or arrived without its details.'
+time: 2026-12-29T10:55:26.049691241+01:00

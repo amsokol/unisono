@@ -6,7 +6,9 @@ go 1.27.5
 ignore ./target
 
 require (
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
 	buf.build/go/bufplugin v0.11.1
+	buf.build/go/protovalidate v1.4.1
 	connectrpc.com/connect/v2 v2.2.0
 	connectrpc.com/protoc-gen-connect-openapi v0.31.0
 	github.com/google/gnostic v0.7.1
@@ -18,9 +20,7 @@ require (
 
 require (
 	buf.build/gen/go/bufbuild/bufplugin/protocolbuffers/go v1.36.12-20261002170247-538130002972.2 // indirect
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 // indirect
 	buf.build/gen/go/pluginrpc/pluginrpc/protocolbuffers/go v1.36.12-20241007202033-cf42259fcbfc.1 // indirect
-	buf.build/go/protovalidate v1.4.1 // indirect
 	buf.build/go/spdx v0.2.0 // indirect
 	cel.dev/cel-go v0.33.4 // indirect
 	cel.dev/expr v0.25.3 // indirect

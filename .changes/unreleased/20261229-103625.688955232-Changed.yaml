@@ -1,0 +1,3 @@
+kind: Changed
+body: The limits of a message in proto are checked where it lies, without unpacking it. Of a call with an answer of 43 KB between two components of one program that saves about a sixth of the time.
+time: 2026-12-29T10:36:25.688955232+01:00

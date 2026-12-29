@@ -1,6 +1,6 @@
 openapi: "3.1.0"
 info:
-  title: "loans"
+  title: "library.loans"
   description: "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: its reason is the name."
   version: "v1"
 components:

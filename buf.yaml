@@ -21,6 +21,7 @@ lint:
     - COMMENT_SERVICE
     # Our own, from buf/buf-plugin-unisono.
     - UNISONO_CALLERS
+    - UNISONO_INPUT_LIMITS
     - UNISONO_PRESENCE
   ignore:
     - .cache/proto

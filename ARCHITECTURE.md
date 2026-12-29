@@ -18,7 +18,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 
 | Option                         | What it says                                               | Who carries it out                    |
 | ------------------------------ | ---------------------------------------------------------- | ------------------------------------- |
-| `(buf.validate.field)`         | the limits of a field, and that it has to be there         | the framework, with [protovalidate](https://protovalidate.com/) |
+| `(buf.validate.field)`         | the limits of a field, and that it has to be there         | the extension [`InputCheck`](#the-limits), with [protovalidate](https://protovalidate.com/) |
 | `(unisono.signin.v1.callers)`  | who may call the method; every method says it              | the extension for sign-in             |
 | `(unisono.problem.v1.problems)` | the names of its errors, by which a program tells them apart | the framework                         |
 | `(unisono.mcp.v1.tool)`        | the method is a tool for an agent                          | [MCP](#mcp)                           |
@@ -31,6 +31,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 - **An error has a name when whoever calls does something else because of it:** `NO_COPY_LEFT` means another book, `BOOK_NOT_FOUND` a wrong number. For all others the code of Connect and the text are enough. The code stands in the logic and not in the contract, and what any method may answer, such as `unauthenticated` or `unavailable`, is not declared.
 - **A comment above a method** is what an agent reads to know what the tool does. The one above a service it gets before that, as the instructions of the server: many agents see at first nothing but them and the names of the tools, so it says in a sentence or two what the service is about.
 - **What goes in and out of a method** is a message of the contract itself, not of another one and not one inside of a message. `google.protobuf.Any` stands nowhere in it: nobody could describe or check what comes there.
+- **Whatever a caller sends has a longest length:** each text and bytes, each list and map, at any depth. `UNISONO_INPUT_LIMITS`, a rule for `buf lint`, looks after it. A pattern alone is not enough, because nobody can see how long it lets a text be.
 - **An option counts wherever it stands,** also on a field, a message or an enum that a method uses. When nobody carries it out, the program does not start.
 - **Methods do not stream** yet.
 
@@ -50,6 +51,8 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 
 **Which folders all this lies in is said by `buf.gen.yaml` alone,** in the `out` of each plugin; the framework knows none. In the example it is `generated`, beside the contract, with a folder for each language. The code of one language is one crate in Rust and one package in Go. A contract is one package of proto.
 
+Where the two descriptions go is said for each: `openapi=books.openapi.yaml` and `mcp=books.mcp.json`. Whoever needs one alone names one.
+
 **An application may lay the code out in another way,** such as in a folder for each plugin, with the modules of `protoc-gen-buffa-packaging`. With `packaging=false` our plugin writes no `lib.rs` but the contract alone, and `proto_module=crate::messages` tells it where the messages are. A [test](tests/packaging) does it.
 
 **Messages that several contracts use** are a contract without services. In Rust it is a crate like the others, and the contracts that use it are generated with `extern_path=.common.v1=::common_api` for buffa and for connect-rust.
@@ -60,7 +63,8 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 
 It is the logic behind one or more services: a type with the interface that connect-rust has written from the contract, such as [the desk](example/loans/rust/src/lib.rs) where books are lent.
 
-- **It calls a neighbour** with the client that connect-rust has written, `books.client(CopiesServiceClient::new)`, and does not know where the neighbour is.
+- **It calls a neighbour** with the client that connect-rust has written, `books.client(CopiesServiceClient::new)`, and does not know where the neighbour is. The crate with the code of a neighbour is for the program alone, and Cargo would not say so: in the example [`deny.toml`](deny.toml) refuses it to everybody else, with `wrappers`.
+- **Its input has been checked** when it arrives, so a field with `required` is there. Rust does not know it: the field is an `Option` all the same.
 - **An error of its own** gets its name with `problem("NO_COPY_LEFT", error)`. It comes as the reason in `google.rpc.ErrorInfo`, the standard detail for it, which programs in any language can read. Both descriptions name the errors of a method, and an agent finds the name in the text of the error.
 - **An error of a neighbour** has the name that its contract gives it, `problem::name(&error)`. The logic says what it means for its own caller, as `problem("BOOK_NOT_THERE", error)`. One that it only passes on goes out as "unavailable", as "took too long" or as "internal", in other words: what a neighbour says, its names, details and headers are not for a stranger. The log has its code and its name.
 - **What an extension found out,** such as who calls, stands in the extensions of the call: `Caller::of(&call)`.
@@ -78,11 +82,11 @@ It is the logic behind one or more services: a type with the interface that conn
 | --------------- | ------------------------------------------------------------------------------- |
 | `with_mcp_at`   | answers MCP at another address than `/mcp`                                      |
 | `with_calls_at_once` | says how many calls it answers at once: 100, when it is not said           |
-| `component`     | puts the extensions and the limits around services                              |
+| `component`     | puts the extensions and the check of the answer around services                 |
 | `nearby`        | the way to a component of this program, through memory                          |
 | `at`            | the way to one in another program, over Connect; `.over_mcp("/mcp")` takes MCP instead |
 | `open`          | opens the components that it names, over every protocol, and gives the routes   |
-| `serve`         | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds |
+| `serve`         | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
 
 **A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing, and leaves no line in the log. A neighbour in the same program needs no place of its own.
 
@@ -91,6 +95,25 @@ It is the logic behind one or more services: a type with the interface that conn
 **Two programs that ask each other can wait for each other:** each answers with its last places the calls that need the other. Components that need each other belong into one program, or one of them does not wait for the answer.
 
 Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy. There is one exception: on Linux `SSL_CERT_FILE` and `SSL_CERT_DIR` say where the certificates of the system lie, as they do for other programs.
+
+### The log
+
+The library writes a few lines by itself, and none of them holds what a call says. A program that wants fewer names the part, such as `Log::new(…).with_at_most("unisono::places", LevelFilter::OFF)`; in the same way it makes any other library quieter. With the extension `log::Calls`, each line that is written during a call says its number and its method, whatever else the log leaves out:
+
+| Part | What it writes |
+| --- | --- |
+| `unisono::serve` | the program answers, it stops, calls did not finish in time |
+| `unisono::places` | a call waits, because the program answers as many as it can |
+| `unisono::limits` | an answer breaks the contract: its fields and the rules; an input cannot be checked, because a rule of the contract is wrong |
+| `unisono::problem` | the logic gives on an error of a neighbour, or one that its contract does not declare: the code and the name |
+| `unisono::panic` | where the code broke |
+| `unisono::health` | why the program is not ready |
+| `unisono_sign_in` | a call without a good token is refused; the keys of the issuer cannot be read |
+| `unisono::log` | the line of each call, only with the extension `log::Calls` |
+
+That an input was wrong is no line of its own. `log::Calls::new().with_wrong_fields()` adds to the line of the call which fields break which rules, such as `title: string.max_len`, and never what stands in them.
+
+axum, hyper, rmcp and others print whole calls when they are asked for details, so `Log` keeps them quiet at every level, and no setting makes them louder. A program may also start a log of its own.
 
 ### The addresses
 
@@ -101,6 +124,7 @@ All of them are at the one address of the program:
 | `/<package>.<Service>/<Method>`              | a method, over Connect, gRPC and gRPC-Web                   | `open`                              |
 | `/mcp`, or what `with_mcp_at` says           | the same methods over MCP                                   | `open`                              |
 | `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())` |
+| any that the application says, such as `/health/live` and `/health/ready` | whether the program runs, and whether it can work: `{"status":"UP"}`, or 503 and `DOWN`. What it needs for its work, the application checks; however many ask at once, one check is at work | the application, `.route("/health/ready", health::ready(check))` |
 
 ## An extension
 
@@ -120,11 +144,22 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 
 **What an extension does after the work may not happen:** a read whose caller hangs up is dropped at an `await`, and the rest of `intercept_unary` with it. What has to happen all the same stands in a `Drop`, as the line of the log does.
 
-Three come with the framework, and the [journal](example/journal) belongs to the example:
+Four come with the framework, and the [journal](example/journal) belongs to the example:
 
-- **Sign-in** is told the whole address under which agents reach MCP, and checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair. The tests of an application sign in with `unisono_sign_in::testing`, an issuer made up for them, behind the feature `testing`.
-- **`log::Calls`** writes a line for each call and gives it a number, `traceparent` of W3C Trace Context, which goes along to the neighbours. A call that was stopped has its line too, with `canceled` or `deadline_exceeded`. The log never holds what a call says: rmcp, hyper and others print whole calls when they are asked for details, so `log::start` keeps them quiet at every level.
+- **Sign-in** is told the whole address under which agents reach MCP, and checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair. The tests of an application sign in with `unisono_sign_in::test_support`, an issuer made up for them, behind the feature `test_support`.
+- **`InputCheck`** refuses an input that breaks a limit of the contract: [below](#the-limits).
+- **`log::Calls`** writes [a line](#the-log) for each call and gives it a number, `traceparent` of W3C Trace Context, which goes along to the neighbours. A call that was stopped has its line too, with `canceled` or `deadline_exceeded`.
 - **Problems** lets only those names of errors out that the method declares, and adds of which service they are. Every program has it.
+
+### The limits
+
+**Where the input is checked, the program says** by the place of `InputCheck` in its list. What stands further inside sees no input that breaks the contract, and neither does the logic, unless an extension in between puts another input in its place. Before a transaction, a wrong input opens none; after a journal, the journal knows of it. A contract with limits does not start without it.
+
+**Whoever sent a wrong input reads what is wrong with it,** field by field, up to about 2 KB, and then how many more there are. Over gRPC an error travels in headers, and many clients take no more than 8 KB of them.
+
+**An answer is checked always,** next to the logic and inside of all extensions, so the work of an answer that breaks the contract can still be undone. Whoever calls hears only that something is wrong inside; the log has the fields.
+
+**A message is checked where it lies.** Of proto nothing is copied for it: the check of an answer of 43 KB takes 15 microseconds of the 135 that the whole call takes between two components of one program, and took three times as much when the message was unpacked for it. `mise run measure` shows the whole call. JSON is unpacked for the check and once more for the logic, because the code that connect-rust generates takes only bytes.
 
 ## MCP
 

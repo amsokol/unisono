@@ -19,7 +19,7 @@ use reqwest::{Response, StatusCode, header::HeaderMap};
 use serde_json::Value;
 use tokio::{net::TcpStream, time::sleep};
 use unisono::problem;
-use unisono_sign_in::testing::{Issuer, Key};
+use unisono_sign_in::test_support::{Issuer, Key};
 
 /// For whom the tokens of the tests are meant.
 const AUDIENCE: &str = "library";

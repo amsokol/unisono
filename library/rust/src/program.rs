@@ -27,7 +27,7 @@ use tower::ServiceExt as _;
 use crate::{
     Contract, Extension, Method, Neighbour, Open,
     contract::{Methods, read},
-    limits::KeepLimits,
+    limits::AnswerCheck,
     panic::Panics,
     places::Places,
     problem::Problems,
@@ -176,7 +176,7 @@ impl Program {
             .map(|extension| Arc::clone(extension) as Arc<dyn Interceptor>)
             .collect();
         around.push(Arc::new(Panics));
-        around.push(Arc::new(KeepLimits));
+        around.push(Arc::new(AnswerCheck));
         let work = Work {
             services: Arc::new(services),
             around: around.into(),

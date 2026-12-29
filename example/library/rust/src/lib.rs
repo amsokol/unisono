@@ -6,7 +6,7 @@ use clap::Parser;
 use http::Uri;
 use journal::Journal;
 use tokio::net::TcpListener;
-use unisono::{Extension, Program, StartError, log, told_to_stop};
+use unisono::{Extension, InputCheck, Program, StartError, log};
 use unisono_sign_in::{Settings, SettingsError, SignIn};
 
 /// What every program has to know.
@@ -63,9 +63,10 @@ pub async fn program(
     ))?;
     let where_to_sign_in = sign_in.metadata();
     let extensions: Vec<Arc<dyn Extension>> = vec![
-        Arc::new(log::Calls),
+        Arc::new(log::Calls::new()),
         Arc::new(sign_in),
         Arc::new(journal.map_err(Failed::Journal)?),
+        Arc::new(InputCheck),
     ];
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
     let program = Program::new(name, env!("CARGO_PKG_VERSION"), &contracts, extensions)?;
@@ -81,10 +82,11 @@ pub async fn run(
     program: &Program,
     arguments: &Arguments,
     routes: axum::Router,
+    stop: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), Failed> {
     let listener = TcpListener::bind(arguments.listen).await;
     let listener = listener.map_err(Failed::Address)?;
-    let served = program.serve(listener, routes, told_to_stop()).await;
+    let served = program.serve(listener, routes, stop).await;
     served.map_err(Failed::Address)
 }
 

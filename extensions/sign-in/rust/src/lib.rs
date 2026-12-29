@@ -7,8 +7,8 @@
 //! whom it lets in.
 
 mod keys;
-#[cfg(any(test, feature = "testing"))]
-pub mod testing;
+#[cfg(any(test, feature = "test_support"))]
+pub mod test_support;
 mod token;
 
 use std::{fmt, sync::Arc};

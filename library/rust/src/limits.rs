@@ -1,18 +1,24 @@
-//! The limits that a contract sets for the fields. The logic never sees an input that breaks one,
-//! and nobody gets an answer that does.
+//! The limits that a contract sets for the fields. [`InputCheck`] holds the input against them, where
+//! the program puts it. The answer is held against them always, next to the logic, so nobody gets
+//! one that breaks the contract, and the work can still be undone.
+//!
+//! What lies there as proto is checked as it lies, without taking a copy of it. JSON is unpacked
+//! for the check.
 
-use std::{fmt, sync::Arc};
+use std::{borrow::Cow, fmt, sync::Arc};
 
-use buffa::{Message, MessageName as _};
+use buffa::{HasMessageView, Message as _, MessageName as _, ViewReborrow};
 use connectrpc::{
-    ConnectError, ErrorDetail, Interceptor, JsonDeserialize, JsonSerialize, Next, Payload,
-    async_trait,
+    CodecFormat, ConnectError, ErrorDetail, Interceptor, JsonDeserialize, JsonSerialize, Next,
+    Payload, async_trait,
     interceptor::{UnaryRequest, UnaryResponse},
 };
-use protovalidate_buffa::{Validate, ValidationError, proto::Violations};
+use protovalidate_buffa::{
+    FieldPath, Subscript, Validate, ValidationError, Violation, proto::Violations,
+};
 use tracing::error;
 
-use crate::Method;
+use crate::{Extension, Method};
 
 /// The limits of a method: those of its input and those of its answer.
 #[derive(Clone, Copy)]
@@ -35,8 +41,12 @@ impl Limits {
     #[must_use]
     pub const fn of<Input, Answer>(path: &'static str) -> Self
     where
-        Input: Message + JsonSerialize + JsonDeserialize + Validate + 'static,
-        Answer: Message + JsonSerialize + JsonDeserialize + Validate + 'static,
+        Input: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
+        Input::View<'static>: ViewReborrow,
+        for<'a> <Input::View<'static> as ViewReborrow>::Reborrowed<'a>: Validate,
+        Answer: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
+        Answer::View<'static>: ViewReborrow,
+        for<'a> <Answer::View<'static> as ViewReborrow>::Reborrowed<'a>: Validate,
     {
         Self {
             path,
@@ -52,56 +62,300 @@ impl fmt::Debug for Limits {
     }
 }
 
-fn check<Checked>(payload: &Payload) -> Result<(), Broken>
+fn check<Message>(payload: &Payload) -> Result<(), Broken>
 where
-    Checked: Message + JsonSerialize + JsonDeserialize + Validate + 'static,
+    Message: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
+    Message::View<'static>: ViewReborrow,
+    for<'a> <Message::View<'static> as ViewReborrow>::Reborrowed<'a>: Validate,
 {
-    let message: &Checked = payload.message().map_err(Broken::Unreadable)?;
-    message.validate().map_err(Broken::Limit)
+    let checked = if payload.format() == CodecFormat::Proto {
+        let view = payload.view::<Message::View<'static>>();
+        view.map_err(Broken::Unreadable)?.reborrow().validate()
+    } else {
+        let message = payload.message::<Message>();
+        message.map_err(Broken::Unreadable)?.validate()
+    };
+    checked.map_err(Broken::Limit)
 }
 
-/// Stands next to the logic.
-pub(crate) struct KeepLimits;
+fn method(request: &UnaryRequest) -> Result<Arc<Method>, ConnectError> {
+    let method = request.ctx.extensions().get::<Arc<Method>>().cloned();
+    method.ok_or_else(|| ConnectError::internal("The method is not known."))
+}
+
+/// The extension that refuses an input which breaks a limit of the contract. What stands further
+/// inside in the list of the program sees only inputs that keep them all, and so does the logic,
+/// unless an extension in between puts another one in its place. A wrong input is no line in the
+/// log: its error names the fields and the rules, and [`log::Calls`](crate::log::Calls) can write
+/// them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InputCheck;
+
+impl Extension for InputCheck {
+    fn options(&self) -> &'static [&'static str] {
+        &[
+            "buf.validate.field",
+            "buf.validate.message",
+            "buf.validate.oneof",
+        ]
+    }
+}
 
 #[async_trait]
-impl Interceptor for KeepLimits {
+impl Interceptor for InputCheck {
     async fn intercept_unary(
         &self,
         request: UnaryRequest,
         next: Next<'_>,
     ) -> Result<UnaryResponse, ConnectError> {
-        let method = request.ctx.extensions().get::<Arc<Method>>().cloned();
-        let method = method.ok_or_else(|| ConnectError::internal("The method is not known."))?;
-        (method.limits.input)(&request.payload).map_err(wrong_input)?;
-        let answer = next.run(request).await?;
-        match (method.limits.answer)(&answer.body) {
-            Ok(()) => Ok(answer),
-            Err(broken) => {
-                let why = match broken {
-                    Broken::Unreadable(error) => error.to_string(),
-                    Broken::Limit(error) => says(&error),
-                };
-                error!(method = method.path, why, "an answer breaks the contract");
-                Err(ConnectError::internal("The answer breaks the contract."))
+        let method = method(&request)?;
+        match (method.limits.input)(&request.payload) {
+            Ok(()) => next.run(request).await,
+            Err(Broken::Unreadable(error)) => Err(error),
+            Err(Broken::Limit(wrong)) if wrong.violations.is_empty() => {
+                let why = rules(&wrong);
+                error!(method = method.path, why, "an input cannot be checked");
+                Err(ConnectError::internal("The input cannot be checked."))
             }
+            Err(Broken::Limit(wrong)) => Err(wrong_input(wrong)),
         }
     }
 }
 
-fn wrong_input(broken: Broken) -> ConnectError {
-    match broken {
-        Broken::Unreadable(error) => error,
-        Broken::Limit(error) if error.violations.is_empty() => {
-            ConnectError::internal("The input could not be checked.").with_source(error)
+/// Stands next to the logic.
+pub(crate) struct AnswerCheck;
+
+#[async_trait]
+impl Interceptor for AnswerCheck {
+    async fn intercept_unary(
+        &self,
+        request: UnaryRequest,
+        next: Next<'_>,
+    ) -> Result<UnaryResponse, ConnectError> {
+        let method = method(&request)?;
+        let answer = next.run(request).await?;
+        if let Err(broken) = (method.limits.answer)(&answer.body) {
+            let why = match broken {
+                Broken::Unreadable(error) => error.to_string(),
+                Broken::Limit(wrong) => rules(&wrong),
+            };
+            error!(method = method.path, why, "an answer breaks the contract");
+            return Err(ConnectError::internal("The answer breaks the contract."));
         }
-        Broken::Limit(error) => ConnectError::invalid_argument(says(&error)).with_detail(
-            ErrorDetail::from_message(Violations::FULL_NAME, &error.to_proto()),
-        ),
+        Ok(answer)
     }
 }
 
-fn says(error: &ValidationError) -> String {
-    let violations = error.violations.iter();
-    let texts = violations.map(|one| format!("{}: {}", one.field, one.message));
-    texts.collect::<Vec<_>>().join("; ")
+/// Which fields of an input are wrong, and which rules they break. It goes along with the error and
+/// never leaves the program.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct WrongFields(String);
+
+pub(crate) fn wrong_fields(error: &ConnectError) -> Option<String> {
+    let source = error.source_arc()?;
+    let WrongFields(rules) = source.downcast_ref()?;
+    Some(rules.clone())
+}
+
+/// So many bytes tell a caller what is wrong. Over gRPC all of it goes as headers, once as a text and
+/// once more with the details, and many clients take no more than 8 KiB of them.
+const TOLD: usize = 2048;
+
+/// So many characters of a key of a map, and so many of what a rule says: both can come from whoever
+/// calls, and be as long as they like.
+const LONGEST: usize = 100;
+
+fn wrong_input(mut wrong: ValidationError) -> ConnectError {
+    let source = WrongFields(rules(&wrong));
+    let all = wrong.violations.len();
+    let (mut told, mut texts) = (Violations::default(), Vec::new());
+    let mut room = TOLD;
+    for mut one in wrong.violations.drain(..) {
+        shorten(&mut one);
+        let text = one_of(&one.field.to_string(), &one.message);
+        let single = ValidationError {
+            violations: vec![one],
+            ..ValidationError::default()
+        };
+        let detail = single.to_proto();
+        let size = text.len() + detail.encoded_len() as usize;
+        if size > room && !texts.is_empty() {
+            break;
+        }
+        room = room.saturating_sub(size);
+        told.violations.extend(detail.violations);
+        texts.push(text);
+    }
+    texts.extend(more(all, told.violations.len()));
+    ConnectError::invalid_argument(texts.join("; "))
+        .with_detail(ErrorDetail::from_message(Violations::FULL_NAME, &told))
+        .with_source(source)
+}
+
+fn shorten(violation: &mut Violation) {
+    let short = |text: &mut Cow<'static, str>| {
+        if let Some((end, _)) = text.char_indices().nth(LONGEST) {
+            *text = format!("{}…", &text[..end]).into();
+        }
+    };
+    short(&mut violation.message);
+    for element in &mut violation.field.elements {
+        if let Some(Subscript::StringKey(key)) = &mut element.subscript {
+            short(key);
+        }
+    }
+}
+
+/// So many of them stand in a line of the log, however many a caller breaks.
+const LOGGED: usize = 10;
+
+/// `books[2].title: string.max_len`. Never a value, and never the message of a rule: some of them
+/// quote it.
+fn rules(wrong: &ValidationError) -> String {
+    if wrong.violations.is_empty() {
+        let contract = wrong.compile_error.clone();
+        return contract.unwrap_or_else(|| "a rule cannot be applied to it".to_owned());
+    }
+    let first = wrong.violations.iter().take(LOGGED);
+    let rules = first.map(|one| one_of(&place(&one.field), &one.rule_id));
+    rules
+        .chain(more(wrong.violations.len(), LOGGED))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn more(all: usize, said: usize) -> Option<String> {
+    (all > said).then(|| format!("and {} more", all - said))
+}
+
+/// A rule for the whole message has no field.
+fn one_of(place: &str, what: &str) -> String {
+    if place.is_empty() {
+        what.to_owned()
+    } else {
+        format!("{place}: {what}")
+    }
+}
+
+/// Where the field is, for the log: a key of a map comes from whoever calls, so it is left out.
+fn place(path: &FieldPath) -> String {
+    let names = path.elements.iter().map(|element| {
+        let name = element.field_name.as_deref().unwrap_or_default();
+        match &element.subscript {
+            None => name.to_owned(),
+            Some(Subscript::Index(index)) => format!("{name}[{index}]"),
+            Some(_) => format!("{name}[…]"),
+        }
+    });
+    names.collect::<Vec<_>>().join(".")
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
+    use buffa::Message as _;
+    use connectrpc::ErrorDetail;
+    use protovalidate_buffa::{
+        FieldPath, FieldPathElement, Subscript, ValidationError, Violation, proto::Violations,
+    };
+
+    use super::{LONGEST, TOLD, rules, wrong_fields, wrong_input};
+
+    const PRIVATE: &str = "somebody@example.test";
+
+    fn element(name: &'static str, subscript: Option<Subscript>) -> FieldPathElement {
+        FieldPathElement {
+            field_name: Some(name.into()),
+            subscript,
+            ..FieldPathElement::default()
+        }
+    }
+
+    /// So many times that the title of a book is too long, in the shelves of whoever has this name.
+    fn wrong(times: u64, name: &str) -> ValidationError {
+        let shelves = Subscript::StringKey(name.to_owned().into());
+        let one = |index| Violation {
+            field: FieldPath {
+                elements: vec![
+                    element("shelves", Some(shelves.clone())),
+                    element("books", Some(Subscript::Index(index))),
+                    element("title", None),
+                ],
+            },
+            rule: FieldPath {
+                elements: vec![element("string", None), element("max_len", None)],
+            },
+            rule_id: "string.max_len".into(),
+            message: format!("{name} is too long").into(),
+            for_key: false,
+        };
+        ValidationError {
+            violations: (0..times).map(one).collect(),
+            ..ValidationError::default()
+        }
+    }
+
+    fn decoded(detail: &ErrorDetail) -> Violations {
+        let bytes = STANDARD_NO_PAD.decode(detail.value.as_deref().unwrap());
+        Violations::decode_from_slice(&bytes.unwrap()).unwrap()
+    }
+
+    /// Whoever calls may read their own words again, and the log may not have them.
+    #[test]
+    fn the_log_learns_which_fields_are_wrong_and_nothing_that_stands_in_them() {
+        let said = "shelves[…].books[0].title: string.max_len";
+        assert_eq!(rules(&wrong(1, PRIVATE)), said);
+        let error = wrong_input(wrong(1, PRIVATE));
+        assert_eq!(wrong_fields(&error).as_deref(), Some(said));
+        let told = format!("shelves[\"{PRIVATE}\"].books[0].title: {PRIVATE} is too long");
+        assert_eq!(error.message, Some(told));
+
+        let many = rules(&wrong(100, PRIVATE));
+        assert!(!many.contains(PRIVATE), "{many}");
+        assert_eq!(many.matches("string.max_len").count(), 10, "{many}");
+        assert!(many.ends_with("; and 90 more"), "{many}");
+        let whole = Violation {
+            field: FieldPath::default(),
+            ..wrong(1, "").violations.remove(0)
+        };
+        let whole = ValidationError {
+            violations: vec![whole],
+            ..ValidationError::default()
+        };
+        assert_eq!(
+            rules(&whole),
+            "string.max_len",
+            "a rule for the whole message"
+        );
+    }
+
+    /// Over gRPC an error that is larger than what a client takes for headers would not arrive at all.
+    #[test]
+    fn an_error_stays_small_whatever_a_caller_sends() {
+        for (times, name) in [
+            (100, PRIVATE),
+            (100, &"ä".repeat(1024)),
+            (1, &"ä".repeat(1024)),
+        ] {
+            let error = wrong_input(wrong(times, name));
+            let text = error.message.clone().unwrap();
+            let detail = &error.details[0];
+            let told: Violations = decoded(detail);
+            let size = text.len() + told.encoded_len() as usize;
+            assert!(size < TOLD + 100, "{size}");
+            let named = told.violations.len();
+            assert!(
+                named > 0 && text.matches("too long").count() <= named,
+                "{text}"
+            );
+            let left = usize::try_from(times).unwrap() - named;
+            assert_eq!(
+                text.ends_with(&format!("; and {left} more")),
+                left > 0,
+                "{text}"
+            );
+            assert!(text.matches('ä').count() <= 2 * LONGEST * named, "{text}");
+        }
+    }
 }

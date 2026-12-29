@@ -26,6 +26,13 @@ var rules = &check.Spec{Rules: []*check.RuleSpec{
 		Handler: checkutil.NewMethodRuleHandler(checkCallers, checkutil.WithoutImports()),
 	},
 	{
+		ID:      "UNISONO_INPUT_LIMITS",
+		Default: true,
+		Purpose: "Checks that whatever a caller sends has a longest length, so that nobody fills the memory.",
+		Type:    check.RuleTypeLint,
+		Handler: check.RuleHandlerFunc(checkInputLimits),
+	},
+	{
 		ID:      "UNISONO_PRESENCE",
 		Default: true,
 		Purpose: "Checks that a field knows whether it was set, so that a zero is sent and not left out.",

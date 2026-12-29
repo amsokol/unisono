@@ -231,7 +231,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::testing::{Issuer, Key};
+    use crate::test_support::{Issuer, Key};
 
     const NEVER: Duration = Duration::from_hours(1);
     const SOON: Duration = Duration::from_millis(50);

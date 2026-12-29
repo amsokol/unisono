@@ -1,0 +1,3 @@
+kind: Breaking
+body: '`buf lint` has a rule more, `UNISONO_INPUT_LIMITS`: whatever a caller sends has a longest length. It holds where the rules are not listed by name. What to do: give each text, list and map of an input a limit such as `max_len`, `max_items` or `max_pairs`, and add the rule to `buf.yaml` when it lists them.'
+time: 2026-12-29T10:36:25.228071948+01:00

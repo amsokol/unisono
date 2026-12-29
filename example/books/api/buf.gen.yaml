@@ -13,7 +13,7 @@ plugins:
   - local: target/plugins/protoc-gen-unisono
     out: example/books/api/generated
     strategy: all
-    opt: [name=books]
+    opt: [openapi=books.openapi.yaml, mcp=books.mcp.json]
   # The code in Go: the messages, then the interface of each service and its client.
   - local: target/plugins/protoc-gen-go
     out: example/books/api/generated/go

@@ -1,7 +1,10 @@
 // protoc-gen-unisono writes the two descriptions of a contract: for those who call it over Connect,
 // in OpenAPI, and for those who call it over MCP, as a server of MCP lists its tools.
 //
-// `opt: name=books` names the files: books.openapi.yaml and books.mcp.json.
+// Each is written when `opt` names its file, seen from the folder in `out`:
+//
+//   - openapi=books.openapi.yaml: the one in OpenAPI, in YAML.
+//   - mcp=books.mcp.json: the tools for MCP, in JSON. protoc-gen-unisono-rust is told where it is.
 package main
 
 import (
@@ -22,21 +25,65 @@ func main() {
 	}
 }
 
+// The files that the plugin is told to write.
+type files struct {
+	openapi, mcp string
+}
+
+func read(parameter string) (files, error) {
+	var says files
+	for option := range strings.SplitSeq(parameter, ",") {
+		key, file, _ := strings.Cut(strings.TrimSpace(option), "=")
+		var place *string
+		switch key {
+		case "":
+			continue
+		case "openapi":
+			place = &says.openapi
+		case "mcp":
+			place = &says.mcp
+		default:
+			return says, fmt.Errorf("there is no option %q, only openapi and mcp", key)
+		}
+		if file == "" {
+			return says, fmt.Errorf("say which file it is, such as `opt: %s=<file>`", key)
+		}
+		if *place != "" {
+			return says, fmt.Errorf("%s is one file, and both %q and %q are named", key, *place, file)
+		}
+		*place = file
+	}
+	if says.openapi == "" && says.mcp == "" {
+		return says, errors.New("say what to write, such as `opt: [openapi=books.openapi.yaml, mcp=books.mcp.json]`")
+	}
+	if says.openapi == says.mcp {
+		return says, fmt.Errorf("openapi and mcp are two files, and both are called %q", says.mcp)
+	}
+	return says, nil
+}
+
 func write(c *contract.Contract) (map[string]string, error) {
-	name, found := strings.CutPrefix(c.Parameter, "name=")
-	if !found || name == "" {
-		return nil, errors.New("say how to name the files, such as `opt: name=books`")
-	}
-	addresses, err := openAPI(c, name)
+	says, err := read(c.Parameter)
 	if err != nil {
 		return nil, err
 	}
-	agents, err := tools(c)
-	if err != nil {
+	if _, err := c.Package(); err != nil {
 		return nil, err
 	}
-	return map[string]string{
-		name + ".openapi.yaml": string(addresses),
-		name + ".mcp.json":     string(agents),
-	}, nil
+	written := map[string]string{}
+	if says.openapi != "" {
+		description, err := openAPI(c)
+		if err != nil {
+			return nil, err
+		}
+		written[says.openapi] = string(description)
+	}
+	if says.mcp != "" {
+		description, err := tools(c)
+		if err != nil {
+			return nil, err
+		}
+		written[says.mcp] = string(description)
+	}
+	return written, nil
 }

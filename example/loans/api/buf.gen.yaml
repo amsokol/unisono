@@ -8,7 +8,7 @@ plugins:
   - local: target/plugins/protoc-gen-unisono
     out: example/loans/api/generated
     strategy: all
-    opt: [name=loans]
+    opt: [openapi=loans.openapi.yaml, mcp=loans.mcp.json]
   # The messages.
   - local: protoc-gen-buffa
     out: example/loans/api/generated/rust

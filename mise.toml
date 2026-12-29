@@ -18,6 +18,12 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64", 
 GOPROXY = "https://proxy.golang.org"
 # mise brings Go, so Go brings none itself.
 GOTOOLCHAIN = "local"
+# What the shell of a person says of a build does not count here, or `measure` measures another one.
+CARGO_PROFILE_RELEASE_CODEGEN_UNITS = false
+CARGO_PROFILE_RELEASE_LTO = false
+CARGO_PROFILE_RELEASE_PANIC = false
+CARGO_PROFILE_RELEASE_STRIP = false
+RUSTFLAGS = false
 
 # Both plugins of buffa come from one release; `matching` picks each one's file.
 [tool_alias]
@@ -108,6 +114,10 @@ run = "cargo test --workspace --locked"
 [tasks.test]
 description = "Run all tests, which GitHub does on every system for a release"
 depends = ["test:go", "test:rust"]
+
+[tasks.measure]
+description = "Measure how long a call between two components of one program takes. Not in the gate"
+run = "cargo bench --package library --bench neighbour --locked"
 
 [tasks."deny:rust"]
 description = "Check the crates: vulnerabilities, licences, duplicates, sources (deny.toml)"

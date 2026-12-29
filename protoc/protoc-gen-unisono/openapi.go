@@ -17,7 +17,7 @@ import (
 const bearer = "bearer"
 
 // openAPI describes the methods as addresses that take and give JSON.
-func openAPI(c *contract.Contract, name string) ([]byte, error) {
+func openAPI(c *contract.Contract) ([]byte, error) {
 	methods, err := c.Methods()
 	if err != nil {
 		return nil, err
@@ -40,7 +40,7 @@ func openAPI(c *contract.Contract, name string) ([]byte, error) {
 	base, err := json.Marshal(object{
 		"openapi": "3.1.0",
 		"info": object{
-			"title": name,
+			"title": string(in.Parent()),
 			// A package ends in it, which buf lint looks after.
 			"version": string(in.Name()),
 			"description": "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: " +

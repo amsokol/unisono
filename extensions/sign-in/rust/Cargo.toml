@@ -13,7 +13,7 @@ workspace = true
 
 [features]
 # An issuer of tokens for tests. Never in a program.
-testing = ["dep:aws-lc-rs", "dep:jiff", "tokio/net"]
+test_support = ["dep:aws-lc-rs", "dep:jiff", "tokio/net"]
 
 [dependencies]
 unisono.workspace = true

@@ -12,18 +12,16 @@ use connectrpc::{
     interceptor::{UnaryRequest, UnaryResponse},
 };
 use http::{Extensions, HeaderMap, HeaderValue};
-use tracing::{Instrument as _, Span, info, info_span};
+use tracing::{Instrument as _, Span, error_span, info};
 use tracing_subscriber::{
-    filter::{LevelFilter, Targets},
-    fmt,
-    layer::SubscriberExt as _,
-    util::SubscriberInitExt as _,
+    filter::Targets, fmt, layer::SubscriberExt as _, util::SubscriberInitExt as _,
 };
 use uuid::Uuid;
 
 pub use tracing::Level;
+pub use tracing_subscriber::filter::LevelFilter;
 
-use crate::{Extension, Method, panic};
+use crate::{Extension, Method, limits::wrong_fields, panic};
 
 /// Libraries that see whole calls with their tokens, and the least important lines that each may
 /// write, whatever the settings are. When they are asked for details, they write calls out; rmcp
@@ -48,20 +46,73 @@ pub enum Format {
     Json,
 }
 
-/// Starts the log, with the lines of this level and those that matter more, and lets a panic be a
-/// line of it. A program calls it once, before anything else, or starts a log of its own.
-pub fn start(format: Format, level: Level) {
-    let level = LevelFilter::from_level(level);
-    let quiet = SEE_WHOLE_CALLS.map(|(library, most)| (library, level.min(most)));
-    let log =
-        tracing_subscriber::registry().with(Targets::new().with_default(level).with_targets(quiet));
-    match format {
-        Format::Text => log
-            .with(fmt::layer().with_ansi(io::stdout().is_terminal()))
-            .init(),
-        Format::Json => log.with(fmt::layer().json().flatten_event(true)).init(),
+/// What the log of a program takes in, and how it is written.
+#[derive(Clone, Debug)]
+#[must_use = "it is only started by `start`"]
+pub struct Log {
+    format: Format,
+    level: LevelFilter,
+    at_most: Vec<(String, LevelFilter)>,
+}
+
+impl Log {
+    /// A log with the lines of this level and those that matter more.
+    pub fn new(format: Format, level: Level) -> Self {
+        Self {
+            format,
+            level: LevelFilter::from_level(level),
+            at_most: SEE_WHOLE_CALLS
+                .map(|(library, most)| (library.to_owned(), most))
+                .into(),
+        }
     }
-    panic::log_the_place();
+
+    /// Takes only the more important lines of a library, or of a part of it such as
+    /// `unisono::places`, and none with [`LevelFilter::OFF`]. It never takes more than without it:
+    /// where two of these say something, the one that takes less holds.
+    pub fn with_at_most(mut self, library: &str, most: LevelFilter) -> Self {
+        self.at_most.push((library.to_owned(), most));
+        self
+    }
+
+    /// Which lines it takes.
+    fn taken(&self) -> Targets {
+        // Of several names that fit, the longest alone would count.
+        let holds = |library: &str| {
+            let names = self
+                .at_most
+                .iter()
+                .filter(|(name, _)| library.starts_with(name));
+            names
+                .map(|(_, most)| *most)
+                .fold(self.level, LevelFilter::min)
+        };
+        let names = self.at_most.iter();
+        let targets = names.map(|(library, _)| (library.as_str(), holds(library)));
+        Targets::new()
+            .with_default(self.level)
+            .with_targets(targets)
+    }
+
+    /// Starts it, and lets a panic be a line of it. A program calls it once, before anything else, or
+    /// starts a log of its own.
+    pub fn start(&self) {
+        let log = tracing_subscriber::registry().with(self.taken());
+        match self.format {
+            Format::Text => log
+                .with(fmt::layer().with_ansi(io::stdout().is_terminal()))
+                .init(),
+            Format::Json => log
+                .with(
+                    fmt::layer()
+                        .json()
+                        .flatten_event(true)
+                        .with_current_span(false),
+                )
+                .init(),
+        }
+        panic::log_the_place();
+    }
 }
 
 /// The header of W3C Trace Context, by which one call is known in every program that it goes
@@ -115,12 +166,30 @@ impl Trace {
 /// The extension that writes a line for each call, and gives each a number that goes along to the
 /// neighbours. It has no options.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Calls;
+pub struct Calls {
+    wrong_fields: bool,
+}
 
-/// What stands in each line that is written during the call.
+impl Calls {
+    /// The line of a call says its number, its method, how it ended and how long it took.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Writes also which fields of an input break the contract, and which rules, such as
+    /// `title: string.max_len`. Never what stands in them.
+    #[must_use]
+    pub fn with_wrong_fields(self) -> Self {
+        Self { wrong_fields: true }
+    }
+}
+
+/// What stands in each line that is written during the call, also in a log that takes only errors, or
+/// none of the lines of this module.
 fn call(method: &str, known: &Extensions) -> Span {
     let trace = known.get::<Trace>().map_or("", |trace| &trace.id);
-    info_span!("call", method, trace)
+    error_span!(target: "unisono::call", "call", method, trace)
 }
 
 #[async_trait]
@@ -158,12 +227,14 @@ impl Interceptor for Calls {
             begun: Instant::now(),
             until: request.ctx.deadline(),
             code: None,
+            wrong: None,
         };
         async {
             let mut line = line;
             let answer = next.run(request).await;
             let error = answer.as_ref().err();
             line.code = Some(error.map_or("ok", |error| error.code.as_str()));
+            line.wrong = error.filter(|_| self.wrong_fields).and_then(wrong_fields);
             answer
         }
         .instrument(span)
@@ -176,13 +247,14 @@ struct Line {
     begun: Instant,
     until: Option<Instant>,
     code: Option<&'static str>,
+    wrong: Option<String>,
 }
 
 impl Drop for Line {
     fn drop(&mut self) {
         let ms = self.begun.elapsed().as_secs_f64() * 1000.0;
         if let Some(code) = self.code {
-            info!(code, ms, "answered");
+            info!(code, ms, wrong = self.wrong, "answered");
             return;
         }
         let is_late = self.until.is_some_and(|until| until <= Instant::now());
@@ -199,7 +271,36 @@ impl Drop for Line {
 mod tests {
     use http::HeaderValue;
 
-    use super::Trace;
+    use tracing::Level;
+
+    use super::{Format, LevelFilter, Log, Trace};
+
+    /// A program can make a library quieter and never louder, however it names it.
+    #[test]
+    fn no_program_makes_a_library_louder_that_sees_whole_calls() {
+        let log = Log::new(Format::Json, Level::INFO)
+            .with_at_most("hyper::client", LevelFilter::TRACE)
+            .with_at_most("rmcp", LevelFilter::TRACE)
+            .with_at_most("everything", LevelFilter::TRACE)
+            .with_at_most("queue", LevelFilter::WARN)
+            .with_at_most("unisono::places", LevelFilter::OFF);
+        let taken = log.taken();
+        for (library, level, is_taken) in [
+            ("hyper::client", Level::WARN, true),
+            ("hyper::client", Level::INFO, false),
+            ("rmcp", Level::ERROR, true),
+            ("rmcp", Level::WARN, false),
+            ("everything", Level::INFO, true),
+            ("everything", Level::DEBUG, false),
+            ("queue::channel", Level::WARN, true),
+            ("queue::channel", Level::INFO, false),
+            ("unisono::places", Level::ERROR, false),
+            ("unisono::serve", Level::INFO, true),
+        ] {
+            let found = taken.would_enable(library, &level);
+            assert_eq!(found, is_taken, "{library} at {level}");
+        }
+    }
 
     const NUMBER: &str = "0af7651916cd43dd8448eb211c80319c";
 

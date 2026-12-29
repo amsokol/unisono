@@ -5,7 +5,7 @@ use std::time::Duration;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde_json::{Value, json};
 use tokio::time::sleep;
-use unisono_sign_in::testing::{Key, now};
+use unisono_sign_in::test_support::{Key, now};
 
 use crate::{
     LIST_LOANS,

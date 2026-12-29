@@ -1,0 +1,16 @@
+contract.proto:19:3:A caller can send "google.protobuf.Struct.fields" as long as they like: a contract that only imports its type cannot limit it, so take a type of your own.
+contract.proto:25:3:A caller can send "library.members.v1.Member.name" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:26:3:A caller can send "library.members.v1.Member.street" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:28:3:A caller can send "library.members.v1.Member.country" as long as they like: IGNORE_ALWAYS switches its limits off, and those inside of it.
+contract.proto:32:3:A caller can send "library.members.v1.Member.photo" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:34:3:A caller can send "library.members.v1.Member.books" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:35:3:A caller can send "library.members.v1.Member.friends" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:36:3:A caller can send "library.members.v1.Member.fines" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:38:3:A caller can send "library.members.v1.Member.cards" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:51:3:A caller can send "library.members.v1.Member.lost" as long as they like: IGNORE_ALWAYS switches its limits off, and those inside of it.
+contract.proto:52:3:A caller can send "library.members.v1.Member.old" as long as they like: IGNORE_ALWAYS switches its limits off, and those inside of it.
+contract.proto:56:3:A caller can send "library.members.v1.Member.others" as long as they like: IGNORE_ALWAYS switches its limits off, and those inside of it.
+contract.proto:60:3:A caller can send "library.members.v1.Member.found" as long as they like: IGNORE_ALWAYS switches its limits off, and those inside of it.
+contract.proto:64:3:A caller can send "library.members.v1.Member.motto" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.
+contract.proto:65:3:A caller can send "library.members.v1.Member.badge" as long as they like: IGNORE_ALWAYS switches its limits off, and those inside of it.
+contract.proto:67:3:A caller can send "library.members.v1.Member.wide" as long as they like: set a limit such as max_len, and max_items or max_pairs for how many.

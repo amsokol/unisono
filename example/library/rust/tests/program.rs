@@ -40,12 +40,12 @@ mod program {
         time::{self, sleep},
     };
     use unisono::{
-        CancellationToken, Component, Extension, Method, Neighbour, Open, Program, StartError, log,
-        problem::problem,
+        CancellationToken, Component, Extension, InputCheck, Method, Neighbour, Open, Program,
+        StartError, log, problem::problem, told_to_stop,
     };
     use unisono_sign_in::{
         Caller, Settings, SignIn,
-        testing::{Issuer, Key, PERSON},
+        test_support::{Issuer, Key, PERSON},
     };
 
     /// What a caller sent, as an error or a panic would quote it.
@@ -394,6 +394,7 @@ mod program {
         ) -> Self {
             let sees = Sees::default();
             extensions.push(Arc::new(sees.clone()));
+            extensions.push(Arc::new(InputCheck));
             let contracts = [books_api::CONTRACT];
             let program = Program::new("test", "0.0.0", &contracts, extensions).unwrap();
             let program = before(program);
@@ -476,6 +477,12 @@ mod program {
                     copies.take_copy(asked).await.unwrap();
                 }
             })
+        }
+
+        fn grpc(&self) -> BooksServiceClient<HttpClient> {
+            let config = ClientConfig::new(format!("http://{}", self.address).parse().unwrap());
+            let config = config.with_protocol(Protocol::Grpc);
+            BooksServiceClient::new(HttpClient::plaintext_http2_only(), config)
         }
 
         /// Sends the beginning of a call, and never the rest.
@@ -712,9 +719,7 @@ mod program {
     #[tokio::test]
     async fn a_panic_is_an_error_over_grpc_too() {
         let running = Running::start().await;
-        let config = ClientConfig::new(format!("http://{}", running.address).parse().unwrap());
-        let config = config.with_protocol(Protocol::Grpc);
-        let books = BooksServiceClient::new(HttpClient::plaintext_http2_only(), config);
+        let books = running.grpc();
         let broken = books.get_book(GetBookRequest::default().with_id("panic"));
         assert_eq!(broken.await.unwrap_err().code, ErrorCode::Internal);
     }
@@ -722,9 +727,13 @@ mod program {
     /// The log is one for the whole program, so a test of it runs itself again as a program of
     /// its own: there it gets nothing, and here what that program has said.
     fn said_by(test: &str) -> Option<String> {
+        said_in(&log::Log::new(log::Format::Json, log::Level::INFO), test)
+    }
+
+    fn said_in(log: &log::Log, test: &str) -> Option<String> {
         const INSIDE: &str = "TEST_OF_THE_LOG";
         if env::var_os(INSIDE).is_some() {
-            log::start(log::Format::Json, log::Level::INFO);
+            log.start();
             return None;
         }
         let program = process::Command::new(env::current_exe().unwrap())
@@ -741,7 +750,7 @@ mod program {
     async fn the_log_says_where_the_code_broke_and_not_what_a_caller_sent() {
         let this = "the_log_says_where_the_code_broke_and_not_what_a_caller_sent";
         let Some(said) = said_by(this) else {
-            let running = Running::start_with(vec![Arc::new(log::Calls)]).await;
+            let running = Running::start_with(vec![Arc::new(log::Calls::new())]).await;
             for how in ["panic", "not-declared"] {
                 assert_eq!(running.get_book(how).await.0, 500);
             }
@@ -754,17 +763,51 @@ mod program {
         assert!(!said.contains(PRIVATE), "{said}");
     }
 
+    /// The number of a call, and the header by which it comes.
+    const NUMBER: &str = "0af7651916cd43dd8448eb211c80319c";
+    const PARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    /// Also in a log that takes neither the lines of calls nor anything that is no warning.
+    #[tokio::test]
+    async fn an_error_in_the_log_says_of_which_call_it_is_and_nothing_of_the_answer() {
+        let this = "an_error_in_the_log_says_of_which_call_it_is_and_nothing_of_the_answer";
+        let quiet = log::Log::new(log::Format::Json, log::Level::WARN)
+            .with_at_most("unisono::log", log::LevelFilter::OFF);
+        let Some(said) = said_in(&quiet, this) else {
+            let running = Running::start_with(vec![Arc::new(log::Calls::new())]).await;
+            let asked = json!({ "id": "no-title" }).to_string();
+            let call = running.post(GET_BOOK, asked).header("traceparent", PARENT);
+            assert_eq!(call.send().await.unwrap().status(), 500);
+            return;
+        };
+        let lines = said.lines().filter(|line| line.starts_with('{'));
+        let lines: Vec<Value> = lines
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let [line] = &lines[..] else {
+            panic!("one line: {said}")
+        };
+        assert_eq!(line["target"], "unisono::limits", "{said}");
+        assert_eq!(line["why"], "book.title: required", "{said}");
+        let call = &line["spans"][0];
+        assert_eq!(
+            (&call["method"], &call["trace"]),
+            (&json!(GET_BOOK), &json!(NUMBER)),
+            "{said}"
+        );
+        assert!(!said.contains("Somebody"), "{said}");
+    }
+
     #[tokio::test]
     async fn the_log_has_a_line_for_a_call_that_is_refused_before_it_is_read() {
-        const NUMBER: &str = "0af7651916cd43dd8448eb211c80319c";
         let this = "the_log_has_a_line_for_a_call_that_is_refused_before_it_is_read";
         let Some(said) = said_by(this) else {
-            let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(log::Calls), Arc::new(Refuses)];
+            let extensions: Vec<Arc<dyn Extension>> =
+                vec![Arc::new(log::Calls::new()), Arc::new(Refuses)];
             let running = Running::start_with(extensions).await;
             for path in [GET_BOOK, "/mcp"] {
                 let call = running.post(path, "{}".to_owned());
-                let parent = format!("00-{NUMBER}-b7ad6b7169203331-01");
-                let answer = call.header("traceparent", parent).send().await;
+                let answer = call.header("traceparent", PARENT).send().await;
                 assert_eq!(answer.unwrap().status(), 429);
             }
             return;
@@ -776,10 +819,77 @@ mod program {
         let code = json!("resource_exhausted");
         let told: Vec<_> = lines
             .iter()
-            .map(|line| (&line["span"]["method"], &line["code"]))
+            .map(|line| (&line["spans"][0]["method"], &line["code"]))
             .collect();
         let method = json!(GET_BOOK);
         assert_eq!(told, [(&method, &code), (&json!("/mcp"), &code)], "{said}");
+    }
+
+    /// The names of the fields and of the rules, and only when the program wants them.
+    #[tokio::test]
+    async fn the_log_says_which_fields_of_an_input_are_wrong_when_it_is_asked_to() {
+        let this = "the_log_says_which_fields_of_an_input_are_wrong_when_it_is_asked_to";
+        let wrong = || json!({ "id": PRIVATE }).to_string();
+        let Some(said) = said_by(this) else {
+            for calls in [log::Calls::new(), log::Calls::new().with_wrong_fields()] {
+                let running = Running::start_with(vec![Arc::new(calls)]).await;
+                let refused = running.post(GET_BOOK, wrong()).send().await.unwrap();
+                assert_eq!(refused.status(), 400);
+                let books = running.grpc();
+                let refused = books.get_book(GetBookRequest::default()).await;
+                assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidArgument);
+            }
+            return;
+        };
+        let lines = said.lines().filter(|line| line.starts_with('{'));
+        let lines: Vec<Value> = lines
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|line: &Value| line["target"] != "unisono::serve")
+            .collect();
+        let wrong: Vec<_> = lines.iter().map(|line| &line["wrong"]).collect();
+        let [pattern, required] = [json!("id: string.pattern"), json!("id: required")];
+        assert_eq!(
+            wrong,
+            [&Value::Null, &Value::Null, &pattern, &required],
+            "{said}"
+        );
+        assert!(!said.contains(PRIVATE), "{said}");
+    }
+
+    /// The program says where the input is checked, and what stands inside of that place sees none that
+    /// breaks the contract.
+    #[tokio::test]
+    async fn a_wrong_input_goes_no_further_than_its_check() {
+        #[derive(Clone, Default)]
+        struct Counts(Arc<AtomicUsize>);
+        impl Extension for Counts {}
+        #[async_trait]
+        impl Interceptor for Counts {
+            async fn intercept_unary(
+                &self,
+                request: UnaryRequest,
+                next: Next<'_>,
+            ) -> Result<UnaryResponse, ConnectError> {
+                self.0.fetch_add(1, Relaxed);
+                next.run(request).await
+            }
+        }
+        let (outside, inside) = (Counts::default(), Counts::default());
+        let running = Running::start_with(vec![
+            Arc::new(outside.clone()),
+            Arc::new(InputCheck),
+            Arc::new(inside.clone()),
+        ]);
+        let running = running.await;
+        let seen = || (outside.0.load(Relaxed), inside.0.load(Relaxed));
+        assert_eq!(running.get_book("NOT A NUMBER").await.0, 400);
+        assert_eq!(seen(), (1, 0), "as JSON");
+        let asked = GetBookRequest::default().with_id("NOT A NUMBER");
+        let refused = running.grpc().get_book(asked).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidArgument);
+        assert_eq!(seen(), (2, 0), "as proto");
+        assert_eq!(running.get_book("good").await.0, 200);
+        assert_eq!(seen(), (3, 1), "a good one");
     }
 
     /// An input of MCP is read into many small pieces, which take far more memory than its text.
@@ -1331,13 +1441,28 @@ mod program {
         assert_eq!(outside.await.get_book("good").await.0, 200);
     }
 
+    /// Whoever stops a program that still prepares itself is heard.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_hears_that_it_is_stopped_before_it_answers() {
+        let stop = told_to_stop();
+        let told = process::Command::new("sh")
+            .args(["-c", "kill -TERM $PPID"])
+            .status();
+        assert!(told.unwrap().success());
+        // Now it could have been missed.
+        sleep(Duration::from_millis(100)).await;
+        let stopped = time::timeout(Duration::from_secs(5), stop).await;
+        stopped.expect("the program is told to stop");
+    }
+
     #[tokio::test]
     async fn the_log_has_a_line_for_a_call_that_was_stopped() {
         let this = "the_log_has_a_line_for_a_call_that_was_stopped";
         let Some(said) = said_by(this) else {
             let slow = Slow::default();
             let logic = slow.clone();
-            let calls: Vec<Arc<dyn Extension>> = vec![Arc::new(log::Calls)];
+            let calls: Vec<Arc<dyn Extension>> = vec![Arc::new(log::Calls::new())];
             let running = Running::start_as(calls, move |program| {
                 program.component(BooksServiceExt::register(Arc::new(logic), Router::new()))
             });
@@ -1361,7 +1486,7 @@ mod program {
         let codes: Vec<_> = lines.iter().map(|line| &line["code"]).collect();
         assert_eq!(codes, ["canceled", "deadline_exceeded"], "{said}");
         for line in lines {
-            assert_eq!(line["span"]["method"], GET_BOOK, "{said}");
+            assert_eq!(line["spans"][0]["method"], GET_BOOK, "{said}");
         }
     }
 }

@@ -28,7 +28,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 
 [dev-dependencies]
-unisono-sign-in = { workspace = true, features = ["testing"] }
+unisono-sign-in = { workspace = true, features = ["test_support"] }
 
 base64.workspace = true
 buffa.workspace = true
@@ -46,3 +46,7 @@ tokio = { workspace = true, features = ["io-util", "test-util", "time"] }
 [[test]]
 name = "outside"
 path = "../../../tests/outside/main.rs"
+
+[[bench]]
+name = "neighbour"
+harness = false

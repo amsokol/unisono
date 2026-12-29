@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'The issuer made up for tests is in `unisono_sign_in::test_support`, behind the feature `test_support`, and no longer in `testing`. What to do: write the new name in the code and in `Cargo.toml`.'
+time: 2026-12-29T10:36:24.898094066+01:00

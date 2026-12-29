@@ -72,28 +72,60 @@ impl Program {
     }
 }
 
-/// Waits until the system or a person at the keyboard tells the program to stop.
-pub async fn told_to_stop() {
-    let keyboard = async {
-        // Without it there is nothing to wait for on this way.
-        if tokio::signal::ctrl_c().await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    };
+/// Ends when the system or a person at the keyboard tells the program to stop. It listens from the
+/// moment it is called, so a program calls it first, and then nothing that it is told while it still
+/// prepares itself is lost. From then on that alone does not end the program any more, so a
+/// preparation that can take long is waited for together with it:
+///
+/// ```no_run
+/// # async fn wait_for_the_database() {}
+/// # async fn start(program: unisono::Program, listener: tokio::net::TcpListener, routes: axum::Router) -> std::io::Result<()> {
+/// let mut stop = Box::pin(unisono::told_to_stop());
+/// tokio::select! {
+///     () = &mut stop => return Ok(()),
+///     () = wait_for_the_database() => {}
+/// }
+/// program.serve(listener, routes, stop).await
+/// # }
+/// ```
+///
+/// # Panics
+///
+/// Outside of a runtime of Tokio.
+pub fn told_to_stop() -> impl Future<Output = ()> + Send + 'static {
+    // Where the system does not let the program listen, nothing comes on this way.
     #[cfg(unix)]
-    let system = async {
+    let (keyboard, system) = {
         use tokio::signal::unix::{SignalKind, signal};
-        match signal(SignalKind::terminate()) {
-            Ok(mut told) => {
-                told.recv().await;
+        let listen = |kind| {
+            let signal = signal(kind);
+            async move {
+                match signal {
+                    Ok(mut signal) => drop(signal.recv().await),
+                    Err(_) => future::pending().await,
+                }
             }
-            Err(_) => std::future::pending().await,
-        }
+        };
+        (
+            listen(SignalKind::interrupt()),
+            listen(SignalKind::terminate()),
+        )
     };
-    #[cfg(not(unix))]
-    let system = std::future::pending::<()>();
-    tokio::select! {
-        () = keyboard => {}
-        () = system => {}
+    #[cfg(windows)]
+    let (keyboard, system) = {
+        let signal = tokio::signal::windows::ctrl_c();
+        let keyboard = async move {
+            match signal {
+                Ok(mut signal) => drop(signal.recv().await),
+                Err(_) => future::pending().await,
+            }
+        };
+        (keyboard, future::pending::<()>())
+    };
+    async {
+        tokio::select! {
+            () = keyboard => {}
+            () = system => {}
+        }
     }
 }

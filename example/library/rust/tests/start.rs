@@ -9,7 +9,7 @@ mod start {
     use buffa_descriptor::generated::descriptor::{FileDescriptorProto, FileDescriptorSet};
     use http::Uri;
     use journal::Journal;
-    use unisono::{Contract, Extension, Program, StartError};
+    use unisono::{Contract, Extension, InputCheck, Program, StartError};
     use unisono_sign_in::{Settings, SignIn};
 
     const CONTRACTS: [Contract; 2] = [books_api::CONTRACT, loans_api::CONTRACT];
@@ -25,10 +25,12 @@ mod start {
         Arc::new(Journal::open(&temp_dir().join(name)).await.unwrap())
     }
 
+    /// With the check of the input, which every contract here needs.
     fn program(
         contracts: &[Contract],
-        extensions: Vec<Arc<dyn Extension>>,
+        mut extensions: Vec<Arc<dyn Extension>>,
     ) -> Result<Program, StartError> {
+        extensions.push(Arc::new(InputCheck));
         Program::new("library", "0.0.0", contracts, extensions)
     }
 
@@ -49,6 +51,13 @@ mod start {
         let without_sign_in = why(program(&CONTRACTS, vec![journal().await]));
         let option = "has the option unisono.signin.v1.callers";
         assert!(without_sign_in.contains(option), "{without_sign_in}");
+        let others = vec![journal().await, sign_in()];
+        let without_check = Program::new("library", "0.0.0", &CONTRACTS, others);
+        assert_eq!(
+            why(without_check),
+            "library.books.v1.FindBooksRequest.title has the option buf.validate.field, and no \
+             extension of the program carries it out"
+        );
     }
 
     /// Whoever writes a contract may put an option anywhere, and nowhere does it say in silence what

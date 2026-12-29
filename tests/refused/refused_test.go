@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,8 @@ const root = "../.."
 
 type object = map[string]any
 
-// Every folder here holds a contract that breaks one rule, and the message that says so.
+// Every folder here holds a contract that breaks one rule, and what is said of it: a line for each
+// place, and no other one.
 func TestRefused(t *testing.T) {
 	programs := t.TempDir()
 	run(t, "go", "build", "-o", programs, "./buf/...", "./protoc/...")
@@ -34,15 +36,16 @@ func TestRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			refused := refuse(t, filepath.ToSlash(filepath.Join("tests/refused", folder)), programs)
-			if !strings.Contains(refused, strings.TrimSpace(string(message))) {
-				t.Errorf("expected: %s\nsaid:     %s", message, refused)
+			if !slices.EqualFunc(refused, lines(string(message)), strings.Contains) {
+				t.Errorf("expected: %s\nsaid:     %s", message, strings.Join(refused, "\n"))
 			}
 		})
 	}
 }
 
-// refuse gives what is said of a contract by the rules, or by the programs that write the files.
-func refuse(t *testing.T, folder, programs string) string {
+// refuse gives what is said of a contract by the rules, a line for each place, or by the programs that
+// write the files: these end at the first mistake, and what more is said is of their end.
+func refuse(t *testing.T, folder, programs string) []string {
 	t.Helper()
 	protos, err := filepath.Glob(filepath.Join(root, folder, "*.proto"))
 	if err != nil || len(protos) == 0 {
@@ -55,16 +58,16 @@ func refuse(t *testing.T, folder, programs string) string {
 	config := inline(t, object{
 		"version": "v2",
 		"modules": []object{{"path": folder}, {"path": "proto"}, {"path": ".cache/proto"}},
-		"lint":    object{"use": []string{"UNISONO_CALLERS", "UNISONO_PRESENCE"}},
+		"lint":    object{"use": []string{"UNISONO_CALLERS", "UNISONO_INPUT_LIMITS", "UNISONO_PRESENCE"}},
 		"plugins": []object{{"plugin": filepath.Join(programs, "buf-plugin-unisono")}},
 	})
 	if said, good := try(t, "buf", append([]string{"lint", "--config", config}, paths...)...); !good {
-		return said
+		return lines(said)
 	}
 	template := inline(t, object{
 		"version": "v2",
 		"plugins": []object{
-			{"local": filepath.Join(programs, "protoc-gen-unisono"), "out": ".", "strategy": "all", "opt": "name=a"},
+			{"local": filepath.Join(programs, "protoc-gen-unisono"), "out": ".", "strategy": "all", "opt": "openapi=a.yaml,mcp=a.json"},
 			{"local": filepath.Join(programs, "protoc-gen-unisono-rust"), "out": ".", "strategy": "all", "opt": "tools=a"},
 		},
 	})
@@ -75,7 +78,11 @@ func refuse(t *testing.T, folder, programs string) string {
 	if good {
 		t.Fatal("nothing refuses the contract")
 	}
-	return said
+	return []string{said}
+}
+
+func lines(text string) []string {
+	return strings.Split(strings.TrimSpace(text), "\n")
 }
 
 func inline(t *testing.T, value object) string {

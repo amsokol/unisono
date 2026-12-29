@@ -1,0 +1,82 @@
+edition = "2024";
+
+package library.members.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+import option "buf/validate/validate.proto";
+import option "unisono/signin/v1/sign_in.proto";
+
+service MembersService {
+  rpc AddMember(AddMemberRequest) returns (AddMemberResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+}
+
+message AddMemberRequest {
+  Member member = 1;
+  google.protobuf.Struct notes = 2;
+  google.protobuf.Timestamp since = 3;
+}
+
+message Member {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  string name = 2;
+  string street = 3 [(buf.validate.field).string.pattern = "^[a-z]+$"];
+  string town = 4 [(buf.validate.field).string.max_len = 100];
+  string country = 5 [(buf.validate.field) = {
+    ignore: IGNORE_ALWAYS
+    string: {max_len: 2}
+  }];
+  bytes photo = 6 [(buf.validate.field).bytes.min_len = 1];
+  bytes stamp = 7 [(buf.validate.field).bytes.len = 16];
+  repeated string books = 8 [(buf.validate.field).repeated.items.string.max_len = 40];
+  repeated string friends = 9 [(buf.validate.field).repeated.max_items = 10];
+  repeated int32 fines = 10;
+  repeated Member family = 11 [(buf.validate.field).repeated.max_items = 10];
+  map<string, string> cards = 12 [(buf.validate.field).map = {
+    max_pairs: 10
+    keys: {
+      string: {max_len: 10}
+    }
+  }];
+  map<string, int32> visits = 13 [(buf.validate.field).map = {
+    max_pairs: 10
+    keys: {
+      string: {max_len: 10}
+    }
+  }];
+  bool is_child = 14;
+  Card lost = 15 [(buf.validate.field).ignore = IGNORE_ALWAYS];
+  repeated Card old = 16 [(buf.validate.field).repeated = {
+    max_items: 10
+    items: {ignore: IGNORE_ALWAYS}
+  }];
+  map<int32, Card> others = 17 [(buf.validate.field).map = {
+    max_pairs: 10
+    values: {ignore: IGNORE_ALWAYS}
+  }];
+  repeated Card found = 18 [(buf.validate.field).ignore = IGNORE_ALWAYS];
+  Fine fine = 19 [(buf.validate.field).ignore = IGNORE_ALWAYS];
+  Card card = 20;
+  google.protobuf.StringValue nickname = 21 [(buf.validate.field).string.max_len = 40];
+  google.protobuf.StringValue motto = 22;
+  google.protobuf.BytesValue badge = 23 [(buf.validate.field).ignore = IGNORE_ALWAYS];
+  string home = 24 [(buf.validate.field).string.hostname = true];
+  string wide = 25 [(buf.validate.field).string.ipv6 = true];
+  bytes address = 26 [(buf.validate.field).bytes.ip = true];
+}
+
+message Card {
+  string code = 1 [(buf.validate.field).string.max_len = 5];
+}
+
+message Fine {
+  int32 cents = 1;
+  Fine before = 2;
+}
+
+message AddMemberResponse {
+  string greeting = 1;
+}

@@ -46,7 +46,7 @@ mod tests {
     use connectrpc::{
         ErrorCode, Interceptor, RequestContext, Response, Router, ServiceRequest, ServiceResult,
     };
-    use unisono::{Extension, Program};
+    use unisono::{Extension, InputCheck, Program};
 
     use crate::{
         CONTRACT,
@@ -95,7 +95,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_program_takes_the_contract_with_its_methods_and_limits() {
-        let program = Program::new("test", "1.0.0", &[CONTRACT], vec![Arc::new(Anything)]).unwrap();
+        let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(Anything), Arc::new(InputCheck)];
+        let program = Program::new("test", "1.0.0", &[CONTRACT], extensions).unwrap();
         let services = LoansServiceExt::register(Arc::new(Closed), Router::new());
         let loans = program.component(services).unwrap();
         // It opens the tools too.

@@ -7,6 +7,7 @@
 mod contract;
 mod current;
 mod extension;
+pub mod health;
 mod limits;
 pub mod log;
 mod neighbour;
@@ -19,7 +20,7 @@ mod work;
 
 pub use contract::{Contract, Method, Open};
 pub use extension::Extension;
-pub use limits::Limits;
+pub use limits::{InputCheck, Limits};
 pub use neighbour::Neighbour;
 pub use program::{Component, Program, StartError};
 pub use serve::told_to_stop;
