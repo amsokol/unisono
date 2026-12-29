@@ -1,3 +1,0 @@
-kind: Breaking
-body: 'A program answers with `program.serve(listener, routes, stop)`, so that it can wait for work whose caller has hung up. The function `serve` is gone. What to do: call the method of the program.'
-time: 2026-12-29T02:42:41.854174789+01:00
