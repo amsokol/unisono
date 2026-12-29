@@ -14,11 +14,13 @@ workspace = true
 [lib]
 path = "generated/rust/lib.rs"
 
+# The same for every contract, whatever stands in it.
 [dependencies]
 unisono.workspace = true
 
 buffa.workspace = true
 buffa-descriptor.workspace = true
+buffa-types.workspace = true
 connectrpc.workspace = true
 protovalidate-buffa.workspace = true
 serde.workspace = true

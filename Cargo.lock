@@ -232,6 +232,7 @@ version = "0.3.0"
 dependencies = [
  "buffa",
  "buffa-descriptor",
+ "buffa-types",
  "connectrpc",
  "protovalidate-buffa",
  "serde",

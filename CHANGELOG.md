@@ -41,6 +41,14 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - MCP for Rust and for Go: an agent that names a field which the tool does not have is told so, and the method is not called; in Rust it also hears which fields there are. Before, the field was passed over and the answer was one to another question. For a program that calls over MCP nothing changes, as over Connect.
 
+### Fixed
+
+- `cargo fmt` leaves the code that is generated for Rust as it is, whatever widths and tabs it is told, so an application needs no `rustfmt.toml` beside it.
+
+### Internal
+
+- The example and the README show the crates that every contract needs, `buffa-types` among them.
+
 ## 0.3.0 - 2026-12-29
 
 ### Breaking

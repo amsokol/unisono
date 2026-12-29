@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -12,6 +13,26 @@ import (
 
 	"github.com/amsokol/unisono/protoc/contract"
 )
+
+// Cargo formats the root of the crate as the application has set it, and no other file that is
+// generated. What it changes is not what was generated, so nothing may be left for it to change.
+func TestTheRootOfTheCrateHasEveryForm(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"library.desk.v1", "library.a_quite_long_name.of_a_part.that_nobody_would_choose.v1alpha1",
+	} {
+		root := crate(name, true)
+		for _, form := range []string{
+			"max_width=100", "max_width=60", "max_width=160,use_small_heuristics=Max", "hard_tabs=true", "tab_spaces=2",
+		} {
+			rustfmt := exec.CommandContext(t.Context(), "rustfmt", "--edition", "2024", "--config", form)
+			rustfmt.Stdin = strings.NewReader(root)
+			if formatted, err := rustfmt.Output(); err != nil || string(formatted) != root {
+				t.Errorf("%s, %s: %v\n%s", name, form, err, formatted)
+			}
+		}
+	}
+}
 
 // The plugins of others write the modules, so a name has to be the one that they give.
 func TestANameThatRustKeepsForItself(t *testing.T) {

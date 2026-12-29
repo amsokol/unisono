@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`cargo fmt` leaves the code that is generated for Rust as it is, whatever widths and tabs it is told, so an application needs no `rustfmt.toml` beside it.'
+time: 2026-12-29T12:01:07.076048265+01:00

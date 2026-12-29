@@ -122,7 +122,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   unisono = { git = "https://github.com/amsokol/unisono", tag = "v<version>" }
   ```
 
-  The crate of a contract needs others too, in the versions that the framework has: see the [Cargo.toml](example/books/api/Cargo.toml) of the books and the [one at the root](Cargo.toml).
+  The crate of a contract needs others too, the same for every contract, in the versions and with the features that the framework has: take them from the [Cargo.toml](example/books/api/Cargo.toml) of the books and the [one at the root](Cargo.toml).
 
 - **MCP for connect-go:** `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
 

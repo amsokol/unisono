@@ -3,15 +3,13 @@
 //! The contract `library.loans.v1`. Those who carry it out take the interface of a service from here,
 //! and those who call it, its client.
 
-#![allow(
-    warnings,
-    clippy::all,
-    clippy::expect_used,
-    clippy::pedantic,
-    missing_docs,
-    reason = "it is generated"
-)]
+#![allow(warnings, reason = "it is generated")]
+#![allow(clippy::all, reason = "it is generated")]
+#![allow(clippy::expect_used, reason = "it is generated")]
+#![allow(clippy::pedantic, reason = "it is generated")]
+#![allow(missing_docs, reason = "it is generated")]
 
+#[rustfmt::skip]
 mod proto {
     pub mod library {
         pub mod loans {
@@ -26,6 +24,7 @@ mod proto {
     }
 }
 
+#[rustfmt::skip]
 include!("library.loans.v1.contract.rs");
 
 pub use proto::library::loans::v1::*;
