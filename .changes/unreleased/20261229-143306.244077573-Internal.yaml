@@ -1,0 +1,3 @@
+kind: Internal
+body: 'The table of where proto gets in the way says why fields that are always there are not made plain types in Rust: nobody would find one that was not sent.'
+time: 2026-12-29T14:33:06.244077573+01:00

@@ -91,7 +91,7 @@ _Decide:_ whether the contracts are written in Smithy, and one program of ours m
 | --- | --- | --- | --- |
 | Several fields have the same limits, such as the number of a book | The limits again at each field. protovalidate can give a rule a name; not tried yet, nor what the descriptions make of it | One type with its limits, used by its name | the example, an application |
 | One of these values, and no other | A value zero that means nothing, and at each field a rule that refuses it | An enum has only the values that mean something | the example, an application |
-| The field is always there | `(buf.validate.field).required = true` at almost every field of an answer, longer than the field itself. The code in Rust has an `Option` all the same, so the logic says what to do when it is not there, and that never happens | `@required`, and code in which the field is always there | the example, an application |
+| The field is always there | `(buf.validate.field).required = true` at almost every field of an answer, longer than the field itself. The code in Rust has an `Option` all the same, so the logic says what to do when it is not there, and that never happens. `features.field_presence = LEGACY_REQUIRED` gives plain types, and does not help: with buffa 0.9.2 a field that was not sent is then empty or zero, and no check finds it | `@required`, and code in which the field is always there | the example, an application |
 | A list in an option, such as the errors of a method | The whole option again for each item | A list | the example, an application |
 
 ## What an agent can use
