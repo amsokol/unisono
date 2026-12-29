@@ -393,6 +393,71 @@ url = "https://github.com/mathematic-inc/protovalidate-buffa/releases/download/p
 url_api = "https://api.github.com/repos/mathematic-inc/protovalidate-buffa/releases/assets/927798274"
 provenance = "github-attestations"
 
+[[tools.python]]
+version = "3.15.3"
+backend = "core:python"
+specifiers = ["latest"]
+
+[tools.python."platforms.linux-arm64"]
+checksum = "sha256:f3cc37a6c2bc9e6e7b1dbae6c4b831a9c40721e06030b8421d0dc1669057e46d"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.linux-x64"]
+checksum = "sha256:8b24d2ebd7326059c68fabc9101526523421fc54b3a56e89e77b113111677da5"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.macos-arm64"]
+checksum = "sha256:84b278fa787bc1df60ca98b94e717170ac663718e63e0babaa5777d152578646"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.windows-arm64"]
+checksum = "sha256:a42d463c7183f29fcdcacae8ffec343afd54d2479e0e756e60dae9b54e223254"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-pc-windows-msvc-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.windows-x64"]
+checksum = "sha256:54093039080d089b12c3f769ce81cbe7f5b1508de1b228acd9f336d5d41d01ae"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[[tools.ruff]]
+version = "0.17.8"
+backend = "aqua:astral-sh/ruff"
+specifiers = ["latest"]
+
+[tools.ruff."platforms.linux-arm64"]
+checksum = "sha256:331d7d3e4a1c2f2faf54336f796c5b77f31befd57fab370b9eeec02b29c46e19"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881366"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.linux-x64"]
+checksum = "sha256:eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881758"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.macos-arm64"]
+checksum = "sha256:4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881325"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.windows-arm64"]
+checksum = "sha256:fddc23e264ebc264a3cb9bd756de5790aebf207537a21c29b135e8895dedf6b3"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881326"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.windows-x64"]
+checksum = "sha256:ed862f3aa59beac013c20006dc283b2b8db9ffe2eae04d2fbe36e2ada9c2bed0"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881727"
+provenance = "github-attestations"
+
 [[tools.rumdl]]
 version = "0.4.4"
 backend = "aqua:rvben/rumdl"
@@ -471,3 +536,38 @@ checksum = "sha256:42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418
 checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569174"
+
+[[tools.ty]]
+version = "1.5.0"
+backend = "aqua:astral-sh/ty"
+specifiers = ["latest"]
+
+[tools.ty."platforms.linux-arm64"]
+checksum = "sha256:c36bc9968dcc9dd8788bd220eef0b3d988e9e160cb4326ef43fb2796466eddd2"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251932"
+provenance = "github-attestations"
+
+[tools.ty."platforms.linux-x64"]
+checksum = "sha256:de0fbbcdecc1de7c6afc6f27719e342786113836ee1dc493c998b5a311e95e2e"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252428"
+provenance = "github-attestations"
+
+[tools.ty."platforms.macos-arm64"]
+checksum = "sha256:96d7d389ffea673a1e5e2c4123a47eb59ea5726af0ffa120f9f7e3925afc2d0b"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251829"
+provenance = "github-attestations"
+
+[tools.ty."platforms.windows-arm64"]
+checksum = "sha256:2a5545b2275ccaaff7e77967090c321ca4473c6005e1e7eb0f936e36aa7c86d0"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251885"
+provenance = "github-attestations"
+
+[tools.ty."platforms.windows-x64"]
+checksum = "sha256:6178f2e7631fff8021a6cdcb89a0720ea5139c73a90c765988e75d6fbba5da41"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252377"
+provenance = "github-attestations"

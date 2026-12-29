@@ -29,8 +29,11 @@ rustc-ice-*.txt
 # Settings of Claude Code for one machine
 .claude/settings.local.json
 
-# Names that must not get into this public repository: scripts/mise/words.sh
+# Names that must not get into this public repository: scripts/mise/words.py
 .private-words
 
-# The protos of others: scripts/mise/protos.sh
+# What Python keeps of the scripts that it has read
+__pycache__/
+
+# The protos of others: scripts/mise/protos.py
 /.cache/

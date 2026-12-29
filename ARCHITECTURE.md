@@ -38,7 +38,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 
 ### When it changes
 
-Others have written their code against a contract, so what has been released only grows. `buf breaking` holds it against the last release, in the example by [one script](scripts/mise/lint-breaking.sh). The rules of buf, `PACKAGE`, see what has gone or has another type. Our own, `UNISONO_BREAKING`, see what buf cannot know:
+Others have written their code against a contract, so what has been released only grows. `buf breaking` holds it against the last release, in the example by [one script](scripts/mise/lint_breaking.py). The rules of buf, `PACKAGE`, see what has gone or has another type. Our own, `UNISONO_BREAKING`, see what buf cannot know:
 
 - an error that the method had, and a tool that an agent had, are still there;
 - whoever could call a method still can;
@@ -73,7 +73,7 @@ Where the two descriptions go is said for each: `openapi=books.openapi.yaml` and
 
 **Messages that several contracts use** are a contract without services. In Rust it is a crate like the others, and the contracts that use it are generated with `extern_path=.common.v1=::common_api` for buffa and for connect-rust.
 
-**buf takes nothing from the Buf Schema Registry,** neither here nor in an application: no `deps`, no `remote`. mise brings the plugins and the protos of others, and [one script](scripts/mise/protos.sh) puts these where buf finds them.
+**buf takes nothing from the Buf Schema Registry,** neither here nor in an application: no `deps`, no `remote`. mise brings the plugins and the protos of others, and [one script](scripts/mise/protos.py) puts these where buf finds them.
 
 ## A component
 
@@ -231,7 +231,7 @@ library/     what a program is made with
 mcp/         MCP as one more protocol of Connect
 proto/       the options of the framework
 protoc/      our plugins of protoc, in Go: they write the descriptions, and the code by which Rust takes a contract
-scripts/     the tasks of mise that are longer than one command
+scripts/     the tasks of mise that are longer than one command, in Python
 skills/      what the agents of an application read before they write a contract, a component or an extension
 tests/       the example called from outside, the same for every language, contracts that are refused, and code laid out in another way
 ```

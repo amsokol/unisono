@@ -1,5 +1,5 @@
 # Every folder with contracts, for `buf lint`, `buf generate` and editors. There are no `deps`, and
-# there never will be: nothing comes from the Buf Schema Registry (scripts/mise/protos.sh).
+# there never will be: nothing comes from the Buf Schema Registry (scripts/mise/protos.py).
 version: v2
 modules:
   # The options of the framework.

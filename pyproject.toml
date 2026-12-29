@@ -1,0 +1,20 @@
+# The scripts of the tasks, scripts/mise/*.py. `mise run lint:python` checks them. They need nothing but
+# Python itself; a package that one of them needs some day is named here.
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+cache-dir = "target/ruff"
+
+[tool.ruff.lint]
+select = ["A", "ANN", "ARG", "B", "BLE", "C4", "C90", "D", "E", "F", "FURB", "I", "N", "PERF", "PL", "PTH", "RET", "RUF", "S", "SIM", "TRY", "UP", "W"]
+# A script here runs programs by their names: mise says which ones those are.
+ignore = ["S603", "S607"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ty.environment]
+root = ["scripts/mise"]
+
+[tool.ty.terminal]
+error-on-warning = true

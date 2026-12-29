@@ -54,26 +54,32 @@ protoc-gen-protovalidate-buffa = { version = "0.13.2", version_prefix = "protoc-
 go = "latest"
 golangci-lint = "latest"
 
-# The repository: records of changes, documents, scripts, workflows, secrets.
+# The repository: records of changes, documents, workflows, secrets.
+# actionlint checks the shell in a workflow with shellcheck, and is silent about it where that is missing.
 actionlint = "latest"
 changie = "latest"
 gitleaks = "latest"
 rumdl = "latest"
 shellcheck = "latest"
 
+# The scripts of the tasks, and what checks them.
+python = "latest"
+ruff = "latest"
+ty = "latest"
+
 [tasks.gen]
 description = "Write the generated files: the descriptions and the code of each contract"
 depends = ["plugins"]
-run = "bash scripts/mise/gen.sh"
+run = "python scripts/mise/gen.py"
 
 [tasks."gen:check"]
 description = "Fail when a generated file is not what the current tools write"
 depends = ["plugins"]
-run = "bash scripts/mise/gen-check.sh"
+run = "python scripts/mise/gen_check.py"
 
 [tasks.protos]
 description = "Put the protos of others into .cache/proto, where buf and editors find them"
-run = "bash scripts/mise/protos.sh"
+run = "python scripts/mise/protos.py"
 
 [tasks.plugins]
 description = "Build the plugins of protoc and buf that are in Go, ours too, into target/plugins"
@@ -81,8 +87,8 @@ depends = ["protos"]
 run = "go build -o target/plugins/ ./buf/... ./protoc/... tool"
 
 [tasks.fmt]
-description = "Format the code and the contracts in place"
-run = ["cargo fmt --all", "golangci-lint fmt", "buf format -w"]
+description = "Format the code, the contracts and the scripts in place"
+run = ["cargo fmt --all", "golangci-lint fmt", "buf format -w", "ruff format scripts"]
 
 [tasks."fmt:rust"]
 description = "Fail on Rust code that rustfmt would change"
@@ -91,12 +97,12 @@ run = "cargo fmt --all --check"
 [tasks."lint:proto"]
 description = "Check the contracts: their form, the rules of buf and our own"
 depends = ["plugins"]
-run = "bash scripts/mise/lint-proto.sh"
+run = "python scripts/mise/lint_proto.py"
 
 [tasks."lint:breaking"]
 description = "Fail when a contract breaks whoever calls it as it was in the last release"
 depends = ["plugins"]
-run = "bash scripts/mise/lint-breaking.sh"
+run = "python scripts/mise/lint_breaking.py"
 
 [tasks."lint:go"]
 description = "Lint the Go code, and fail on what its formatter would change"
@@ -132,29 +138,33 @@ run = "cargo deny --locked check --hide-inclusion-graph -D unnecessary-skip -D u
 description = "Check the Markdown files"
 run = "rumdl check ."
 
-[tasks."lint:sh"]
-description = "Check the shell scripts"
-run = "find scripts -name '*.sh' -exec shellcheck {} +"
+[tasks."lint:python"]
+description = "Check the scripts of the tasks, and fail on what their formatter would change"
+run = ["ruff check scripts", "ruff format --check scripts", "ty check scripts"]
 
 [tasks."lint:words"]
 description = "Fail on words that must not stand in the repository, in its history or in the logic"
-run = "bash scripts/mise/words.sh"
+run = "python scripts/mise/words.py"
 
 [tasks."lint:ci"]
 description = "Check the workflows of GitHub Actions"
 run = "actionlint"
 
 [tasks."docs:check"]
-description = "Fail when ARCHITECTURE.md does not name the folders at the root as they are"
-run = "bash scripts/mise/docs-check.sh"
+description = "Fail when the documents do not say how the repository is laid out"
+run = "python scripts/mise/docs_check.py"
 
 [tasks.secrets]
 description = "Look for secrets in the history and in the working tree"
-run = "bash scripts/mise/secrets.sh"
+# --verbose names the file and the line, --redact keeps the secret out of the log.
+run = [
+  "gitleaks git --no-banner --no-color --redact --verbose --log-level=warn .",
+  "gitleaks dir --no-banner --no-color --redact --verbose --log-level=warn .",
+]
 
 [tasks.change]
 description = "Record a change and rebuild CHANGELOG.md: mise run change -- -k <kind> -b <text>"
-run = "bash scripts/mise/change.sh"
+run = "python scripts/mise/change.py"
 
 [tasks.changelog]
 description = "Rebuild CHANGELOG.md from the records of changes"
@@ -162,19 +172,19 @@ run = 'changie merge -u "## Unreleased"'
 
 [tasks."changelog:check"]
 description = "Fail when a change has no record, or CHANGELOG.md is not what the records give"
-run = "bash scripts/mise/changelog-check.sh"
+run = "python scripts/mise/changelog_check.py"
 
 [tasks.release]
 description = "Make a version ready to be committed and tagged: mise run release -- <version>"
-run = "bash scripts/mise/release.sh"
+run = "python scripts/mise/release.py"
 
 [tasks."release:programs"]
 description = "Build our plugins for this system as a release gives them out: mise run release:programs -- <folder>"
-run = "bash scripts/mise/release-programs.sh"
+run = "python scripts/mise/release_programs.py"
 
 [tasks."release:build"]
 description = "Build what a release gives out for every system, and try it on this one: Linux only"
-run = "bash scripts/mise/release-build.sh"
+run = "python scripts/mise/release_build.py"
 
 [tasks.gate]
 description = "The gate before a commit: every check"
@@ -189,8 +199,8 @@ depends = [
   "lint:go",
   "lint:md",
   "lint:proto",
+  "lint:python",
   "lint:rust",
-  "lint:sh",
   "lint:words",
   "secrets",
   "test:go",

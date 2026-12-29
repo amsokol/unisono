@@ -5,4 +5,4 @@
 - **Every file that names dependencies lies at the root:** one Cargo workspace, one module of Go, one `mise.toml`. Every version of a crate stands once, in `[workspace.dependencies]`, and every level of a lint in `[workspace.lints]`; a crate refers to them with `workspace = true`.
 - **The order of dependencies:** our own crates first, then the others, each block by the alphabet, in every table of every `Cargo.toml`.
 - **Settings of tools** lie at the root, where the tool allows it.
-- **A task longer than one command** is a script, `scripts/mise/<task>.sh`, with `-` for `:` in the name. `mise.toml` holds the list of tasks with their descriptions.
+- **A task longer than one command** is a script in Python, `scripts/mise/<task>.py`, with `_` for `:` in the name. A script of the shell is refused: its commands are not the same on Linux, macOS and Windows, and that shows only where it breaks. What several of them do is in `repository.py`, and a package that one needs is named in `pyproject.toml`. `mise.toml` holds the list of tasks with their descriptions.

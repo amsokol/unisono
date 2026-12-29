@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- The scripts behind the tasks are in Python, not in the shell, so that they do the same on Linux, macOS and Windows. mise brings Python, and `ruff` and `ty` check them.
+
 ## 0.4.1 - 2026-12-29
 
 ### Added

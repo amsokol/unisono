@@ -29,5 +29,5 @@ Look up the current [specification of MCP](https://modelcontextprotocol.io/speci
 - `mise run protos`: once after a checkout, so that editors know every name in a contract.
 - `mise run gate`: every check, before each commit.
 - `cargo test`, `cargo clippy --all-targets`: the quick loop. `cargo test --package library` calls the example from outside.
-- `mise run gen`: writes the generated files. `mise run fmt`: formats the code and the contracts.
+- `mise run gen`: writes the generated files. `mise run fmt`: formats the code, the contracts and the scripts.
 - `mise run change -- -k <kind> -b "<text>"`: records a change.

@@ -4,4 +4,4 @@ useDefault = true
 
 [[allowlists]]
 description = "What the tools build and keep, never committed"
-paths = ['''(^|/)target/''', '''(^|/)\.git/''', '''(^|/)\.rumdl_cache/''']
+paths = ['''(^|/)target/''', '''(^|/)\.git/''', '''(^|/)\.rumdl_cache/''', '''(^|/)__pycache__/''']
