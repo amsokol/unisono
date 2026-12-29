@@ -111,9 +111,31 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   description = "Write the descriptions and the code of the contracts"
   depends = ["protos"]
   run = "buf generate"
+
+  [tasks."lint:breaking"]
+  description = "Fail when a contract breaks whoever calls it as it was in the last release"
+  depends = ["protos"]
+  shell = "bash -euc"
+  run = '''
+  before=$(mktemp -d)
+  trap 'rm -rf "$before"' EXIT
+  git archive "$(git describe --tags --abbrev=0 --match 'v*')" | tar -x -C "$before"
+  cp -R .cache "$before"
+  buf breaking --exclude-imports --against "$before"
+  '''
   ```
 
-  From then on `mise run gen` does it all. The task `protos` runs by itself before it, because buf reads only what lies in the project. In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it.
+  From then on `mise run gen` does it all. The task `protos` runs by itself before it, because buf reads only what lies in the project. In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it. The rules for contracts, and for [changes of them](ARCHITECTURE.md#when-it-changes), stand there too:
+
+  ```yaml
+  lint:
+    use: [STANDARD, UNISONO_CALLERS, UNISONO_INPUT_LIMITS, UNISONO_PRESENCE]
+    ignore: [.cache/proto]
+  breaking:
+    use: [PACKAGE, UNISONO_BREAKING]
+  plugins:
+    - plugin: buf-plugin-unisono
+  ```
 
 - **The crates** `unisono`, `unisono-sign-in` and `connectrpc-mcp` come by the tag:
 
@@ -134,7 +156,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
   It is there against mistakes, not against intent: a command of the shell that reads a whole tree, such as `grep -r`, still finds what is in there. A review sees each change of it with `git diff`.
 
-What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and how `buf lint` holds a contract to our rules in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
+What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and all that `buf lint` looks at in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
 
 ## Read on
 

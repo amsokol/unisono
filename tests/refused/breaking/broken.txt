@@ -1,0 +1,37 @@
+Method "Open" may break its callers: anyone could call it, and now only who has signed in.
+Method "Refuse" may break its callers: they may look for the error BOOK_IS_LENT, which is gone.
+Method "Help" may break its callers: it was a tool of MCP, and is none now.
+Method "Narrow" may break its callers: it may take less than it did: NarrowRequest: cel_expression has this.days > 2 now.
+Method "Narrow" may break its callers: it may take less than it did: NarrowRequest: oneof has at most one of shorter, longer, needed now.
+Method "Narrow" may break its callers: it may take less than it did: below: it was gt -5 and is gt -4.
+Method "Narrow" may break its callers: it may take less than it did: days: it was lte 30 and is lte 14.
+Method "Narrow" may break its callers: it may take less than it did: header: strict was false, and is true when it is not said.
+Method "Narrow" may break its callers: it may take less than it did: inner.deep: max_len was 40 and is 20.
+Method "Narrow" may break its callers: it may take less than it did: longer: min_len is new.
+Method "Narrow" may break its callers: it may take less than it did: looked_at: it is new and has to be there.
+Method "Narrow" may break its callers: it may take less than it did: needed: required is new.
+Method "Narrow" may break its callers: it may take less than it did: new: it is new and has to be there.
+Method "Narrow" may break its callers: it may take less than it did: new_list: it is new and has to be there.
+Method "Narrow" may break its callers: it may take less than it did: none_of: not_in has b now.
+Method "Narrow" may break its callers: it may take less than it did: notes: keys: max_len was 40 and is 20.
+Method "Narrow" may break its callers: it may take less than it did: notes: max_pairs was 5 and is 4.
+Method "Narrow" may break its callers: it may take less than it did: notes: values: max_len was 40 and is 30.
+Method "Narrow" may break its callers: it may take less than it did: one_of: in has lost a.
+Method "Narrow" may break its callers: it may take less than it did: only: in is new.
+Method "Narrow" may break its callers: it may take less than it did: open: it was gte 0 and is gt 0.
+Method "Narrow" may break its callers: it may take less than it did: outside: it has a range that goes around what is refused, and that is not the same.
+Method "Narrow" may break its callers: it may take less than it did: pattern: pattern was ^[a-z]+$ and is ^[a-z]{3}$.
+Method "Narrow" may break its callers: it may take less than it did: shorter: max_len was 40 and is 20.
+Method "Narrow" may break its callers: it may take less than it did: tags: items: max_len was 40 and is 20.
+Method "Narrow" may break its callers: it may take less than it did: tags: max_items was 5 and is 4.
+Method "Narrow" may break its callers: it may take less than it did: unchecked: IGNORE_ALWAYS has switched its limits off, and does so no longer.
+Method "Narrow" may break its callers: it may take less than it did: wait: it was lte "5.000000001s" and is lte "5s".
+Method "Narrow" may break its callers: it may take less than it did: way: required is new.
+Method "Narrow" may break its callers: it may take less than it did: weight: it was lt 2.5 and is lt 2.25.
+Method "Narrow" may break its callers: it may take less than it did: zero: a zero was let through whatever the limits say, and now they hold for it too.
+Method "Narrow" may break its callers: its answer always had given.deep, which may be missing now.
+Method "Narrow" may break its callers: its answer always had never_empty, which may be missing now.
+Method "Narrow" may break its callers: its answer always had never_empty_either, which may be missing now.
+Method "Narrow" may break its callers: its answer always had one of title, given, which may be missing now.
+Method "Narrow" may break its callers: its answer always had title, which may be missing now.
+Method "Narrow" may break its callers: its answer always had way, which may be missing now.

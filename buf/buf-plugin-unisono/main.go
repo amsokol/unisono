@@ -17,7 +17,9 @@ func main() {
 	check.Main(rules)
 }
 
-var rules = &check.Spec{Rules: []*check.RuleSpec{
+var rules = &check.Spec{Rules: append(lintRules, breakingRules...), Categories: []*check.CategorySpec{breaking}}
+
+var lintRules = []*check.RuleSpec{
 	{
 		ID:      "UNISONO_CALLERS",
 		Default: true,
@@ -39,7 +41,7 @@ var rules = &check.Spec{Rules: []*check.RuleSpec{
 		Type:    check.RuleTypeLint,
 		Handler: checkutil.NewFieldRuleHandler(checkPresence, checkutil.WithoutImports()),
 	},
-}}
+}
 
 func checkCallers(
 	_ context.Context, answer check.ResponseWriter, _ check.Request, method protoreflect.MethodDescriptor,

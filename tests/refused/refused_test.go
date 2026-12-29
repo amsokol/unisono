@@ -43,6 +43,31 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+// In the folder `breaking` a contract stands as it was and as it is, with a line for each change that
+// breaks whoever calls. No other change may be named.
+func TestBreaking(t *testing.T) {
+	programs := t.TempDir()
+	run(t, "go", "build", "-o", programs, "./buf/...")
+	message, err := os.ReadFile("breaking/broken.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := func(when string) string {
+		return inline(t, object{
+			"version":  "v2",
+			"modules":  []object{{"path": "tests/refused/breaking/" + when}, {"path": "proto"}, {"path": ".cache/proto"}},
+			"breaking": object{"use": []string{"UNISONO_BREAKING"}},
+			"plugins":  []object{{"plugin": filepath.Join(programs, "buf-plugin-unisono")}},
+		})
+	}
+	said, good := try(t, "buf", "breaking", "--config", config("is"), "--against", ".", "--against-config", config("was"))
+	refused := lines(said)
+	slices.Sort(refused)
+	if good || !slices.EqualFunc(refused, lines(string(message)), strings.Contains) {
+		t.Errorf("expected: %s\nsaid:     %s", message, strings.Join(refused, "\n"))
+	}
+}
+
 // refuse gives what is said of a contract by the rules, a line for each place, or by the programs that
 // write the files: these end at the first mistake, and what more is said is of their end.
 func refuse(t *testing.T, folder, programs string) []string {

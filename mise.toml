@@ -93,6 +93,11 @@ description = "Check the contracts: their form, the rules of buf and our own"
 depends = ["plugins"]
 run = "bash scripts/mise/lint-proto.sh"
 
+[tasks."lint:breaking"]
+description = "Fail when a contract breaks whoever calls it as it was in the last release"
+depends = ["plugins"]
+run = "bash scripts/mise/lint-breaking.sh"
+
 [tasks."lint:go"]
 description = "Lint the Go code, and fail on what its formatter would change"
 run = ["golangci-lint run", "go mod tidy -diff", "go mod verify"]
@@ -179,6 +184,7 @@ depends = [
   "docs:check",
   "fmt:rust",
   "gen:check",
+  "lint:breaking",
   "lint:ci",
   "lint:go",
   "lint:md",

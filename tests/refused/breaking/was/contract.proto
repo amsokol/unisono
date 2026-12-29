@@ -1,0 +1,217 @@
+edition = "2024";
+
+// How the contract was.
+package test.v1;
+
+import "google/protobuf/duration.proto";
+import option "buf/validate/validate.proto";
+import option "unisono/mcp/v1/tool.proto";
+import option "unisono/problem/v1/problem.proto";
+import option "unisono/signin/v1/sign_in.proto";
+
+service BooksService {
+  rpc Open(OpenRequest) returns (OpenResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+  }
+  rpc Refuse(RefuseRequest) returns (RefuseResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+    option (unisono.problem.v1.problems) = "BOOK_IS_LENT";
+  }
+  rpc Help(HelpRequest) returns (HelpResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+  }
+  rpc Narrow(NarrowRequest) returns (NarrowResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+  rpc Widen(WidenRequest) returns (WidenResponse) {
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+}
+
+message OpenRequest {}
+message OpenResponse {}
+message RefuseRequest {}
+message RefuseResponse {}
+message HelpRequest {}
+message HelpResponse {}
+
+message NarrowRequest {
+  option (buf.validate.message).oneof = {
+    fields: [
+      "shorter",
+      "longer"
+    ]
+  };
+  option (buf.validate.message).cel_expression = "this.days > 1";
+  string shorter = 1 [(buf.validate.field).string.max_len = 40];
+  string longer = 2 [(buf.validate.field).string.max_len = 40];
+  string needed = 3 [(buf.validate.field).string.max_len = 40];
+  string pattern = 4 [(buf.validate.field).string = {
+    max_len: 40
+    pattern: "^[a-z]+$"
+  }];
+  string one_of = 5 [(buf.validate.field).string = {
+    in: [
+      "a",
+      "b"
+    ]
+  }];
+  string only = 6 [(buf.validate.field).string.max_len = 40];
+  string none_of = 7 [(buf.validate.field).string = {
+    max_len: 40
+    not_in: "a"
+  }];
+  int32 days = 8 [(buf.validate.field).int32.lte = 30];
+  sint64 below = 9 [(buf.validate.field).sint64.gt = -5];
+  double weight = 10 [(buf.validate.field).double.lt = 2.5];
+  google.protobuf.Duration wait = 11 [(buf.validate.field).duration.lte = {
+    seconds: 5
+    nanos: 1
+  }];
+  repeated string tags = 12 [(buf.validate.field).repeated = {
+    max_items: 5
+    items: {
+      string: {max_len: 40}
+    }
+  }];
+  map<string, string> notes = 13 [(buf.validate.field).map = {
+    max_pairs: 5
+    keys: {
+      string: {max_len: 40}
+    }
+    values: {
+      string: {max_len: 40}
+    }
+  }];
+  Inner inner = 14;
+  repeated Inner inners = 15 [(buf.validate.field).repeated.max_items = 5];
+  bool unchecked = 16 [
+    (buf.validate.field).ignore = IGNORE_ALWAYS,
+    (buf.validate.field).bool.const = true
+  ];
+  string zero = 17 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.len = 5
+  ];
+  oneof way {
+    string by_name = 18 [(buf.validate.field).string.max_len = 40];
+    string by_number = 19 [(buf.validate.field).string.max_len = 40];
+  }
+  // Whatever does not lie between 5 and 10.
+  int32 outside = 23 [(buf.validate.field).int32 = {
+    lt: 5
+    gt: 10
+  }];
+  int32 open = 24 [(buf.validate.field).int32.gte = 0];
+  string header = 25 [(buf.validate.field).string = {
+    max_len: 40
+    well_known_regex: KNOWN_REGEX_HTTP_HEADER_NAME
+    strict: false
+  }];
+}
+
+message Inner {
+  string deep = 1 [(buf.validate.field).string.max_len = 40];
+  // It leads back.
+  Inner inner = 2;
+}
+
+message NarrowResponse {
+  option (buf.validate.message).oneof = {
+    fields: [
+      "title",
+      "given"
+    ]
+    required: true
+  };
+  string title = 1 [(buf.validate.field).required = true];
+  Given given = 2;
+  oneof way {
+    option (buf.validate.oneof).required = true;
+
+    string by_name = 3;
+    string by_number = 4;
+  }
+  repeated string never_empty = 5 [(buf.validate.field).repeated.min_items = 1];
+  map<string, string> never_empty_either = 6 [(buf.validate.field).map.min_pairs = 1];
+}
+
+message Given {
+  string deep = 1 [(buf.validate.field).required = true];
+}
+
+message WidenRequest {
+  option (buf.validate.message).cel = {
+    id: "days"
+    message: "At most three."
+    expression: "this.days < 4"
+  };
+  option (buf.validate.message).oneof = {
+    fields: [
+      "first",
+      "second"
+    ]
+    required: true
+  };
+  option (buf.validate.message).oneof = {
+    fields: [
+      "first",
+      "second",
+      "third"
+    ]
+  };
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 2
+      max_len: 40
+      pattern: "^[a-z]+$"
+      not_in: [
+        "a",
+        "b"
+      ]
+      example: "c"
+    }
+  ];
+  string kind = 2 [(buf.validate.field).string.in = "a"];
+  int32 days = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 30
+  }];
+  google.protobuf.Duration wait = 4 [(buf.validate.field).duration.lte = {seconds: 5}];
+  repeated string tags = 5 [(buf.validate.field).repeated = {
+    max_items: 5
+    unique: true
+    items: {
+      string: {max_len: 40}
+    }
+  }];
+  string unchecked = 6 [(buf.validate.field).string.max_len = 40];
+  int32 open = 7 [(buf.validate.field).int32 = {
+    gt: 0
+    lt: 15
+  }];
+  string first = 9 [(buf.validate.field).string.max_len = 40];
+  string second = 10 [(buf.validate.field).string.max_len = 40];
+  string third = 11 [
+    (buf.validate.field).ignore = IGNORE_ALWAYS,
+    (buf.validate.field).string.max_len = 4
+  ];
+}
+
+message WidenResponse {
+  option (buf.validate.message).oneof = {
+    fields: [
+      "words",
+      "given",
+      "never_empty"
+    ]
+    required: true
+  };
+  string title = 1;
+  string words = 2 [(buf.validate.field).string.max_len = 40];
+  repeated string never_empty = 3 [(buf.validate.field).repeated.min_items = 2];
+  string given = 4;
+}

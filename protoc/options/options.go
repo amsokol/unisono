@@ -17,8 +17,13 @@ const (
 	Tool protowire.Number = 50130
 )
 
-// SignedIn is CALLERS_SIGNED_IN, the value of Callers for a method that lets no stranger in.
-const SignedIn = 2
+// The values of Callers.
+const (
+	// Anyone is CALLERS_ANYONE.
+	Anyone = 1
+	// SignedIn is CALLERS_SIGNED_IN: the method lets no stranger in.
+	SignedIn = 2
+)
 
 // Number gives the value of an option that is a bool or an enum, and 0 when the method does not say
 // it.

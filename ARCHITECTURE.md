@@ -33,7 +33,23 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 - **What goes in and out of a method** is a message of the contract itself, not of another one and not one inside of a message. `google.protobuf.Any` stands nowhere in it: nobody could describe or check what comes there.
 - **Whatever a caller sends has a longest length:** each text and bytes, each list and map, at any depth. `UNISONO_INPUT_LIMITS`, a rule for `buf lint`, looks after it. A pattern alone is not enough, because nobody can see how long it lets a text be.
 - **An option counts wherever it stands,** also on a field, a message or an enum that a method uses. When nobody carries it out, the program does not start.
+- **An `import option` that nothing uses any more** has to go. All that buf 1.76 says of it is `got dependency index of 2 but length of imports is 1`, without the name of the file.
 - **Methods do not stream** yet.
+
+### When it changes
+
+Others have written their code against a contract, so what has been released only grows. `buf breaking` holds it against the last release, in the example by [one script](scripts/mise/lint-breaking.sh). The rules of buf, `PACKAGE`, see what has gone or has another type. Our own, `UNISONO_BREAKING`, see what buf cannot know:
+
+- an error that the method had, and a tool that an agent had, are still there;
+- whoever could call a method still can;
+- a method takes whatever it took: no limit of its input is narrower or new, and no new field has to be there. How two patterns stand to each other, or a pattern and a longest length, nobody can see, so such a change is named too: it _may_ take less. So is the same limit in other words, such as `const` written as `in`;
+- what an answer always had, it still has: a field, one of several, a list that is not empty.
+
+They do not say that a value in an answer may be longer or larger now, or one that was not there before, and they do not look into the predefined rules that an application has written for protovalidate.
+
+One more error breaks nobody: a `match` without `_` stops compiling, and that is how a caller in the same repository hears of it. To any other caller it is an error without a name that they know.
+
+**A change that breaks goes into a new version of the package,** `v2` beside `v1`. When it is known that nobody is hurt, `ignore_only` in `buf.yaml` names the rule and the file with the method. There the rule is silent for the whole file, so it goes out again with the next release. A package that is still tried out is called `v1alpha1`, and `ignore_unstable_packages: true` leaves it alone.
 
 ### What is made of it
 
@@ -188,7 +204,7 @@ Common to all are the contracts, what the rules of buf say, the two descriptions
 .changes/    a record of each change; CHANGELOG.md is built from them
 .claude/     rules for whoever writes the code, person or agent
 .github/     a release: the checks on every system, and the archives
-buf/         our plugin of buf, in Go: the rules that `buf lint` holds contracts to
+buf/         our plugin of buf, in Go: the rules that `buf lint` and `buf breaking` hold contracts to
 example/     a library that lends books: its contracts, two components, an extension of its own, and the programs
 extensions/  the code of the extensions that come with the framework
 library/     what a program is made with
