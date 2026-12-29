@@ -37,6 +37,7 @@ license: Apache-2.0
 - **An answer that breaks the contract,** such as one without a title that is `required`. The caller hears "internal", and the log says which field it was.
 - **A test without the extensions of a neighbour.** The program in it carries out the options of every contract in its list, also of those that a stand-in answers. The error names the option that nobody carries out.
 - **`tokio::spawn`.** A task of its own calls neighbours in nobody's name, and they refuse it.
+- **Checking first and changing later.** Calls come at the same moment, and two of them see the same last piece. Check and change in one step: under one lock, or in one statement or with the row locked in a database. When a neighbour has to be asked in between, take the place first and give it back when the neighbour refuses. The test makes many such calls at once, many times, because this mistake shows only now and then.
 - **Half of a change.** The program may be killed at any `await`: what has to happen as a whole is one transaction.
 - **Calling a neighbour while the program is put together.** It may not be there yet.
 - **The crate with the logic of a neighbour.** It is in the same workspace and still not for others. Its contract is.
