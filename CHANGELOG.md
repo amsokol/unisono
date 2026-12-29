@@ -25,6 +25,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- Cases where proto gets in the way of a contract are kept in a table of ROADMAP.md, to decide by them whether contracts are written in Smithy one day.
+- ROADMAP.md names what the first application has found missing, and puts first that a message is unpacked once and not twice.
+
 ## 0.2.0 - 2026-12-29
 
 ### Breaking

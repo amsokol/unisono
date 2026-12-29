@@ -34,6 +34,11 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 
 - [x] A change whose caller hangs up is carried to its end, and the logic learns of it.
 - [x] How many calls a program answers at once can be set, and at which address it answers MCP.
+- [ ] **Next, before everything else here:** a message is unpacked once and not twice. Now the check of the limits unpacks it, and then the logic does so again; either the check gives on what it has unpacked, or the logic gets what was checked. Measured on 2026-12-29 between two components of one program: a call with an answer of 50 KB takes 412 microseconds, and the second unpacking about 95 of them; with 48 bytes the whole call takes 3. The packing itself stays, because the generated client speaks in bytes, and by it the same client works in memory and over the network. Done when the measurement shows the difference and stands in the repository.
+- [ ] A caller who never reads an answer is let go. Now such a connection stays open for as long as the caller likes, nobody has to sign in for one, and how many connections there are is not limited either. When the program stops, one of them holds it up for the whole 20 seconds, though no call is at work any more. So does a connection that has begun to say something and then falls silent: half a request, or a client of HTTP/2 that has gone without a word. Found on 2026-12-29 by a test of the first application.
+- [ ] Every call leaves its line in the log, also one that breaks off before its work. Now none is written, and the extensions hear nothing, when a caller hangs up while an extension still looks at the head of the call, such as to ask another service about rights. Over Connect it is the same with a call that is let in and whose body then does not arrive, is too large or cannot be unpacked. Found on 2026-12-29 by a review of the first application.
+- [ ] An agent hears that it has named a field which is not there. The schema of a tool says that there are no others, and yet such a field is passed over in silence, in Rust and in Go. So an agent that writes `day` for `days` gets the usual number of days and never learns why. Over Connect it stays as it is, because there a caller may be newer than the program. Found on 2026-12-29 by a test of the first application.
+- [ ] A new contract needs nothing beside it that nobody has told of. Now the crate of a contract with a `Timestamp` does not build until somebody adds `buffa-types` with the right features, and `cargo fmt` changes the generated code unless a `rustfmt.toml` beside it says otherwise. Either the generator sees to it, or its message says what to add.
 - [ ] The times and sizes of a program can be set.
 - [ ] _Decide:_ how a program proves to its neighbours who it is, before an application has a second program. Two things wait for it. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. And a component has to call a neighbour in its own name when no person is behind it, as a job of the night does.
 - [ ] An address by which a system that runs programs sees that one is alive and ready.
@@ -59,6 +64,17 @@ What comes in which order. How the framework works is in [ARCHITECTURE.md](ARCHI
 - [ ] Several addresses of MCP in one program, each with the components that the program names for it, when tools for different people have to stand apart, such as those of an administrator. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address.
 - [ ] The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again.
 - [ ] _Decide:_ whether MCP is offered to the projects of Connect.
+
+## Where proto gets in the way
+
+_Decide:_ whether the contracts are written in Smithy, and one program of ours makes the proto from them. Everything below the proto stays as it is, so this can be done at any time, and now it would be one layer more for the same meaning. The table is what to decide by, when three or four real contracts are written. [How it is kept](.claude/rules/where-proto-hinders.md).
+
+| What the contract wants to say | What proto needs for it | In Smithy | Where |
+| --- | --- | --- | --- |
+| Several fields have the same limits, such as the number of a book | The limits again at each field. protovalidate can give a rule a name; not tried yet, nor what the descriptions make of it | One type with its limits, used by its name | the example, an application |
+| One of these values, and no other | A value zero that means nothing, and at each field a rule that refuses it | An enum has only the values that mean something | the example, an application |
+| The field is always there | `(buf.validate.field).required = true` at almost every field of an answer, longer than the field itself | `@required` | the example, an application |
+| A list in an option, such as the errors of a method | The whole option again for each item | A list | the example, an application |
 
 ## What an agent can use
 
