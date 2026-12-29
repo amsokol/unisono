@@ -20,3 +20,11 @@ unisono-sign-in.workspace = true
 buffa-types.workspace = true
 connectrpc.workspace = true
 jiff.workspace = true
+
+[dev-dependencies]
+journal.workspace = true
+unisono = { workspace = true, features = ["test_support"] }
+unisono-sign-in = { workspace = true, features = ["test_support"] }
+
+http.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -28,6 +28,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 
 [dev-dependencies]
+unisono = { workspace = true, features = ["test_support"] }
 unisono-sign-in = { workspace = true, features = ["test_support"] }
 
 base64.workspace = true

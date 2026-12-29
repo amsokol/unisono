@@ -1,0 +1,80 @@
+//! The loans alone. Somebody else writes the books, so nothing here needs their code: a stand-in answers
+//! for them, and the program holds it to their contract, as it will hold the books.
+
+#![allow(clippy::unwrap_used, reason = "a test fails by them")]
+
+use std::{path::Path, sync::Arc};
+
+use books_api::{Book, Genre, TakeCopyResponse, copies_service::TakeCopy};
+use connectrpc::{ConnectError, Router, client::CallOptions};
+use http::Uri;
+use journal::Journal;
+use loans::Desk;
+use loans_api::{LendBookRequest, ListLoansRequest, LoansServiceClient, loans_service::LendBook};
+use unisono::{
+    Extension, InputCheck, Neighbour, Program, problem::Problem as _, test_support::stand_in,
+};
+use unisono_sign_in::{
+    Settings, SignIn,
+    test_support::{Issuer, Key},
+};
+
+/// The way to the loans in a program with these books, and what a call needs so that a reader makes it.
+async fn loans(name: &str, books: Router) -> (LoansServiceClient<Neighbour>, CallOptions) {
+    let (issuer, key) = (Issuer::start("test", "a-program").await, Key::new("one"));
+    issuer.publish(Some(vec![key.published()]));
+    let mcp = Uri::from_static("http://library.test/mcp");
+    let journal = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("loans-{name}.jsonl"));
+    let extensions: Vec<Arc<dyn Extension>> = vec![
+        Arc::new(SignIn::new(&Settings::new(&issuer.url, "test", mcp)).unwrap()),
+        Arc::new(Journal::open(&journal).await.unwrap()),
+        Arc::new(InputCheck),
+    ];
+    let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
+    let program = Program::new("loans", "0.0.0", &contracts, extensions).unwrap();
+    let books = program.component(books).unwrap();
+    let desk = Desk::new(&program.nearby(&books));
+    let loans = program.component(desk.loans()).unwrap();
+    let token = format!("Bearer {}", key.sign(&issuer.claims()));
+    let signed_in = CallOptions::default().with_header("authorization", token);
+    (
+        program.nearby(&loans).client(LoansServiceClient::new),
+        signed_in,
+    )
+}
+
+fn dracula() -> LendBookRequest {
+    LendBookRequest::default().with_book_id("dracula")
+}
+
+#[tokio::test]
+async fn a_book_is_lent_when_the_library_has_a_copy() {
+    let books = stand_in::<TakeCopy>(|wanted| {
+        let book = Book::default()
+            .with_id(wanted.id.unwrap())
+            .with_title("Dracula");
+        let book = book.with_author("Bram Stoker").with_copies(1);
+        Ok(TakeCopyResponse {
+            book: book.with_genre(Genre::GENRE_NOVEL).into(),
+            ..TakeCopyResponse::default()
+        })
+    });
+    let (loans, signed_in) = loans("lent", books).await;
+    let lent = loans.lend_book_with_options(dracula(), signed_in.clone());
+    let lent = lent.await.unwrap().into_owned();
+    let mine = loans.list_loans_with_options(ListLoansRequest::default(), signed_in);
+    let mine = mine.await.unwrap().into_owned();
+    assert_eq!(mine.loans, [lent.loan.into_option().unwrap()]);
+}
+
+#[tokio::test]
+async fn a_book_without_a_copy_is_not_there() {
+    let books = stand_in::<TakeCopy>(|_| {
+        let none = ConnectError::failed_precondition("All copies are lent.");
+        Err(TakeCopy::NO_COPY_LEFT.with(none))
+    });
+    let (loans, signed_in) = loans("without-a-copy", books).await;
+    let refused = loans.lend_book_with_options(dracula(), signed_in).await;
+    let refused = LendBook::of(&refused.unwrap_err());
+    assert_eq!(refused, Some(LendBook::BOOK_NOT_THERE));
+}

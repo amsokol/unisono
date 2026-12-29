@@ -1,0 +1,3 @@
+kind: Added
+body: 'In Rust a test puts a stand-in in the place of a neighbour, also of one that is not written yet: `unisono::test_support::stand_in::<TakeCopy>(|wanted| …)`, behind the feature `test_support`. It needs only the methods that the test calls, and the program holds it to the contract as it holds the neighbour.'
+time: 2026-12-29T11:31:36.389026304+01:00

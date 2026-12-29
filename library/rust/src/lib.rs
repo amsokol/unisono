@@ -17,6 +17,8 @@ pub mod problem;
 mod program;
 mod rpc;
 mod serve;
+#[cfg(feature = "test_support")]
+pub mod test_support;
 mod work;
 
 pub use contract::{Contract, Method, Open};

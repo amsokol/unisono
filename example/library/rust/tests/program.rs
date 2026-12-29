@@ -42,7 +42,7 @@ mod program {
     };
     use unisono::{
         CancellationToken, Component, Extension, InputCheck, Method, Neighbour, Open, Program,
-        StartError, log, problem::Problem,
+        StartError, log, problem::Problem, test_support::stand_in,
     };
     use unisono_sign_in::{
         Caller, Settings, SignIn,
@@ -729,6 +729,48 @@ mod program {
                 }
             }
         }
+    }
+
+    /// So a test does not pass with what the contract forbids to the neighbour.
+    #[tokio::test]
+    async fn a_stand_in_is_held_to_the_contract() {
+        let extensions: Vec<Arc<dyn Extension>> =
+            vec![Arc::new(Sees::default()), Arc::new(InputCheck)];
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
+        let books = stand_in::<TakeCopy>(|wanted| {
+            let error = ConnectError::not_found("It is gone.");
+            let mut book = some_book();
+            match &*wanted.id.unwrap() {
+                "declared" => return Err(TakeCopy::BOOK_NOT_FOUND.with(error)),
+                "of-another-service" => return Err(GetBook::BOOK_NOT_FOUND.with(error)),
+                "no-title" => book.title = None,
+                _ => {}
+            }
+            Ok(TakeCopyResponse {
+                book: book.into(),
+                ..TakeCopyResponse::default()
+            })
+        });
+        let books = program.nearby(&program.component(books).unwrap());
+        let copies = books.client(CopiesServiceClient::new);
+        let too_long = "a".repeat(1000);
+        for (id, code, name) in [
+            ("declared", ErrorCode::NotFound, Some("BOOK_NOT_FOUND")),
+            ("of-another-service", ErrorCode::Internal, None),
+            ("no-title", ErrorCode::Internal, None),
+            (&too_long, ErrorCode::InvalidArgument, None),
+        ] {
+            let refused = copies.take_copy(TakeCopyRequest::default().with_id(id));
+            let refused = refused.await.unwrap_err();
+            let named = TakeCopy::of(&refused).map(Problem::name);
+            assert_eq!((refused.code, named), (code, name), "{id}");
+        }
+        let taken = copies.take_copy(TakeCopyRequest::default().with_id("good"));
+        assert!(taken.await.is_ok());
+        // Of what it does not have the test hears nothing else.
+        let books = books.client(BooksServiceClient::new);
+        let missing = books.find_books(FindBooksRequest::default()).await;
+        assert_eq!(missing.unwrap_err().code, ErrorCode::Unimplemented);
     }
 
     #[tokio::test]

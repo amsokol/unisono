@@ -1304,8 +1304,11 @@ dependencies = [
  "books-api",
  "buffa-types",
  "connectrpc",
+ "http",
  "jiff 1.1.1",
+ "journal",
  "loans-api",
+ "tokio",
  "unisono",
  "unisono-sign-in",
 ]
