@@ -1,0 +1,3 @@
+kind: Security
+body: 'Nobody holds a connection or the end of a program for as long as they like any more. A caller who never sends the rest of a call, or never takes the answer, is let go when nothing has moved for 100 seconds; before, one over HTTP/2 stayed for ever. When the program is told to stop, it waits for calls at work alone, up to 20 seconds as before: half a request, an answer that nobody takes or a client that has gone without a word no longer hold it up for all of them. When the system gives no connection, the log of `unisono::serve` says so and the program tries again, where some such errors ended it before.'
+time: 2026-12-29T22:44:43.405236503+01:00

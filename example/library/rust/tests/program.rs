@@ -2,6 +2,10 @@
 //! breaks in ways that no contract describes.
 
 #[cfg(test)]
+#[path = "../../../../tests/outside/strangers.rs"]
+mod strangers;
+
+#[cfg(test)]
 mod program {
     use std::{
         env,
@@ -48,6 +52,8 @@ mod program {
         Caller, Settings, SignIn,
         test_support::{Issuer, Key, PERSON},
     };
+
+    use crate::strangers::{half_of_a_call, strangers};
 
     /// What a caller sent, as an error or a panic would quote it.
     const PRIVATE: &str = "somebody@example.test";
@@ -191,6 +197,7 @@ mod program {
                     pending::<()>().await;
                 }
                 Some("for-ever") => pending::<()>().await,
+                Some("five-seconds") => sleep(Duration::from_secs(5)).await,
                 _ => sleep(Duration::from_millis(300)).await,
             }
             busy.done = true;
@@ -373,6 +380,11 @@ mod program {
         }
     }
 
+    /// The least that the contract of the books needs.
+    fn ignores() -> Vec<Arc<dyn Extension>> {
+        vec![Arc::new(Sees::default()), Arc::new(InputCheck)]
+    }
+
     /// A program that runs until it is told to stop.
     struct Running {
         address: SocketAddr,
@@ -425,6 +437,19 @@ mod program {
             let books = logic(&program).unwrap();
             let program = after(program);
             let routes = program.open(&[books]).unwrap();
+            Self::answer(program, routes, sees).await
+        }
+
+        /// Beside the methods there are addresses of the application itself.
+        async fn start_beside(more: axum::Router) -> Self {
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
+            let program = program.unwrap();
+            let books = program.component(Arc::new(Logic).register(Router::new()));
+            let routes = program.open(&[books.unwrap()]).unwrap().merge(more);
+            Self::answer(program, routes, Sees::default()).await
+        }
+
+        async fn answer(program: Program, routes: axum::Router, sees: Sees) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let (stop, stopped) = oneshot::channel::<()>();
@@ -1206,6 +1231,89 @@ mod program {
         let begun = time::Instant::now();
         running.ends.await.unwrap().expect("a good end");
         assert!(begun.elapsed() <= Duration::from_secs(21));
+    }
+
+    /// Its work may be silent for longer than a connection without one.
+    #[tokio::test]
+    async fn the_program_waits_for_an_answer_that_takes_a_while() {
+        for over in PROTOCOLS {
+            let slow = Slow::default();
+            let running = slow.start().await;
+            let call = running.call(over, GET_BOOK, "five-seconds");
+            slow.0.begun.notified().await;
+            running.stop.send(()).unwrap();
+            time::pause();
+            running.ends.await.unwrap().expect("a good end");
+            call.await.expect("an answer");
+            assert_eq!(slow.0.counts(), (1, 0), "{over:?}");
+            time::resume();
+        }
+    }
+
+    /// Each connection takes memory and an open file, and nobody has to sign in to have one.
+    #[tokio::test]
+    async fn a_connection_on_which_nothing_moves_is_let_go() {
+        let takes = |_: axum::body::Bytes| async {};
+        let takes = axum::Router::new().route("/takes", axum::routing::post(takes));
+        let running = Running::start_beside(takes).await;
+        let mut there = Vec::new();
+        for stranger in strangers()
+            .into_iter()
+            .chain([half_of_a_call("half of what no method takes", "/takes")])
+        {
+            let who = stranger.who;
+            there.push((
+                who,
+                tokio::spawn(stranger.come(running.address).await.stay()),
+            ));
+        }
+        sleep(Duration::from_millis(200)).await;
+        time::pause();
+        let until = time::Instant::now() + Duration::from_mins(4);
+        let mut stay = Vec::new();
+        for (who, there) in there {
+            match time::timeout_at(until, there).await {
+                Ok(ended) => ended.expect(who),
+                Err(_) => stay.push(who),
+            }
+        }
+        assert!(stay.is_empty(), "{stay:?}");
+    }
+
+    /// Only whoever calls can be too slow for that.
+    #[tokio::test]
+    async fn a_connection_stays_while_the_program_is_at_work() {
+        let works = || async { sleep(Duration::from_mins(5)).await };
+        let works = axum::Router::new().route("/works", axum::routing::post(works));
+        let running = Running::start_beside(works).await;
+        let call = tokio::spawn(running.post("/works", "{}".to_owned()).send());
+        sleep(Duration::from_millis(100)).await;
+        time::pause();
+        assert_eq!(call.await.unwrap().unwrap().status(), 200);
+    }
+
+    /// Whoever takes it slowly would not know what has become of their call.
+    #[tokio::test]
+    async fn an_answer_that_is_on_its_way_arrives_whole_though_the_program_stops() {
+        // More than the system takes at once from the one side for the other.
+        const LENGTH: usize = 24 << 20;
+        let much = || async { "x".repeat(LENGTH) };
+        let much = axum::Router::new().route("/much", axum::routing::get(much));
+        let running = Running::start_beside(much).await;
+        let mut call = TcpStream::connect(running.address).await.unwrap();
+        let head = b"GET /much HTTP/1.1\r\nhost: x\r\n\r\n";
+        call.write_all(head).await.unwrap();
+        sleep(Duration::from_millis(100)).await;
+        running.stop.send(()).unwrap();
+        let (mut part, mut arrived) = (vec![0; 1 << 20], 0);
+        for _ in 0..12 {
+            sleep(Duration::from_millis(200)).await;
+            arrived += call.read_exact(&mut part).await.expect("the next part");
+        }
+        assert!(!running.ends.is_finished(), "it waits");
+        arrived += call.read_to_end(&mut Vec::new()).await.expect("the rest");
+        assert!(arrived > LENGTH, "{arrived}");
+        running.ends.await.unwrap().expect("a good end");
     }
 
     fn at_once(most: u32) -> impl FnOnce(Program) -> Program {

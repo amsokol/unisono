@@ -11,6 +11,7 @@ mod follow;
 pub mod health;
 mod limits;
 pub mod log;
+mod moves;
 mod neighbour;
 mod panic;
 mod places;

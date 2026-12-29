@@ -9,13 +9,19 @@ mod programs;
 #[cfg(test)]
 mod protocols;
 #[cfg(test)]
+mod strangers;
+#[cfg(test)]
 mod telemetry;
 #[cfg(test)]
 mod tokens;
 
-use std::env;
+use std::{
+    env,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
+use tokio::time::sleep;
 
 use crate::programs::{FORMS, Form, Library, Reply, ends, free};
 
@@ -285,6 +291,30 @@ async fn a_component_that_the_program_does_not_open_is_not_there() {
         let nothing = library.call(nothing, None, &json!({})).await;
         assert_eq!(nothing.refusal(), (404, "unimplemented"), "{form:?}");
     }
+}
+
+/// Nobody has to sign in for any of this, so anybody could make each stop of a program long.
+#[cfg(unix)]
+#[tokio::test]
+async fn strangers_do_not_hold_up_the_end() {
+    let mut held_up = Vec::new();
+    for stranger in strangers::strangers() {
+        let mut library = Library::open(Form::Together).await;
+        let who = stranger.who;
+        let address = library.books.strip_prefix("http://").unwrap();
+        let there = stranger.come(address.parse().unwrap()).await;
+        let there = tokio::spawn(there.stay());
+        sleep(Duration::from_millis(200)).await;
+        assert!(!there.is_finished(), "{who}: the program lets them stay");
+        let told = Instant::now();
+        assert!(library.tell_to_stop("library").await.success(), "{who}");
+        let took = told.elapsed();
+        if took > Duration::from_secs(5) {
+            held_up.push((who, took));
+        }
+        there.await.expect(who);
+    }
+    assert!(held_up.is_empty(), "{held_up:?}");
 }
 
 #[test]

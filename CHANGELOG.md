@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Security
+
+- Nobody holds a connection or the end of a program for as long as they like any more. A caller who never sends the rest of a call, or never takes the answer, is let go when nothing has moved for 100 seconds; before, one over HTTP/2 stayed for ever. When the program is told to stop, it waits for calls at work alone, up to 20 seconds as before: half a request, an answer that nobody takes or a client that has gone without a word no longer hold it up for all of them. When the system gives no connection, the log of `unisono::serve` says so and the program tries again, where some such errors ended it before.
+
 ### Internal
 
 - The roadmap is a list that goes from top to bottom: first that nobody holds a program up from outside, then one time for a chain of calls, long work and approvals, a token for the program itself. What waits for its case stands apart, with the case.
