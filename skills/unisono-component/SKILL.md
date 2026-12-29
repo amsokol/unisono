@@ -32,7 +32,7 @@ license: Apache-2.0
 
 - **Checking the input again.** Its limits are checked before the logic. Only what needs data is checked here.
 - **Passing on an error of a neighbour.** The caller hears "internal" and learns nothing. Say what it means in this contract, in a `match` without `_`.
-- **A function that several methods share.** It may take the name of an error from any method of the same service, but each method that calls it has to declare that name, or its caller hears "internal". So each of them has a test for it.
+- **An error in a function that several methods share.** Taken from one of them it compiles, and the callers of a method that does not declare it hear "internal". So the function takes it as a parameter, `problem: impl Problem`, and each method gives its own, `GetBook::BOOK_NOT_FOUND`: one that is not in its contract does not compile. [The books](../../example/books/rust/src/lib.rs) do so.
 - **`unwrap` on a field that is `required`.** It is there, and still an `Option`: `unwrap_or_default` is enough.
 - **An answer that breaks the contract,** such as one without a title that is `required`. The caller hears "internal", and the log says which field it was.
 - **A test without the extensions of a neighbour.** The program in it carries out the options of every contract in its list, also of those that a stand-in answers. The error names the option that nobody carries out.

@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Changed
+
+- The skill for components says how methods share an error so that the compiler finds a name which is not in the contract of one of them.
+
 ### Internal
 
 - The table of where proto gets in the way says why fields that are always there are not made plain types in Rust: nobody would find one that was not sent.
