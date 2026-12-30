@@ -61,8 +61,8 @@ The owner has decided it: how many connections there are, and which of them has 
 
 ### 5. An application is set up on every system
 
-- [ ] **What the [README](README.md#how-to-take-it) gives an application needs no shell.** Its tasks are in bash, and the framework itself has left it, because it is not the same on Linux, macOS and Windows. The owner has decided: the archive brings one more program, and `unisono skills` puts the skills of its version into the application and takes out those that are no more. The protos of others an application puts into itself, and `buf breaking` it runs itself; the README says how, and the framework has no program for them.
-  **Done when** an application on Windows without bash has the protos, the skills and the check for breaking changes.
+- [x] **What the [README](README.md#how-to-take-it) gives an application needs no shell.** Its tasks were in bash, and the framework itself has left it, because it is not the same on Linux, macOS and Windows. The owner has decided: the archive brings one more program, and `unisono skills` puts the skills of its version into the application and takes out those that are no more. The protos of others an application puts into itself, and `buf breaking` it runs itself; the README says how, and the framework has no program for them.
+  **Done when** an application on Windows without bash has the protos, the skills and the check for breaking changes. `mise run test:application` sets one up as the README says: the gate where it runs, and a release on every system.
 
 ## Agents side by side
 

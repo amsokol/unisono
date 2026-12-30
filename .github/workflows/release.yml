@@ -1,6 +1,7 @@
 # The only workflow, started by hand on main when a version is ready: `mise run release`. It checks
 # the commit on every system. Only when all of it is green, it sets the tag, such as v0.1.0, and
-# publishes an archive for each system with our plugins and protos, with checksums and attestations.
+# publishes an archive for each system with our programs, protos and skills, with checksums and
+# attestations.
 # Rust and Go take their code by the same tag and need no file.
 #
 # Nothing runs for a commit: the gate has run before it on the machine where it was made. And each
@@ -90,7 +91,7 @@ jobs:
         uses: ./.github/actions/mise
 
       - name: Test
-        # Rust and Go both tell what is wrong, and not only the one that fails first.
+        # Each of them tells what is wrong, and not only the one that fails first.
         run: mise run --continue-on-error test
 
       - name: Look whether the generated files come out the same
@@ -98,7 +99,7 @@ jobs:
         if: ${{ !cancelled() && matrix.name != 'windows-arm64' }}
         run: mise run gen:check
 
-      - name: Run our plugins as a release gives them out
+      - name: Run our programs as a release gives them out
         # Go builds the same bytes on every system, so but for the version these are those of the
         # archive.
         if: ${{ !cancelled() }}
@@ -202,6 +203,8 @@ jobs:
           mise install
           [[ "$(mise exec -- protoc-gen-unisono --version)" == "protoc-gen-unisono v$VERSION" ]]
           [[ -d "$(mise where "github:$GITHUB_REPOSITORY")/proto/unisono" ]]
+          mise exec -- unisono skills
+          [[ -f .claude/skills/unisono-contract/SKILL.md ]]
           for system in linux-x64 linux-arm64 macos-arm64 windows-x64 windows-arm64; do
             mise lock --platform "$system"
             grep -qF "/v$VERSION/unisono-v$VERSION-$system.tar.gz" mise.lock

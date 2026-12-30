@@ -1,7 +1,7 @@
 """Build what a release gives out, an archive for each system in target/release-files/.
 
-bin/       our plugins of protoc and buf
-licenses/  those of Go and of the modules that are in the plugins
+bin/       our plugins of protoc and buf, and `unisono`, which puts the skills into an application
+licenses/  those of Go and of the modules that are in the programs
 proto/     the options of the framework, which the contracts of an application import
 skills/    what the agents of an application read before they write with the framework
 
@@ -118,7 +118,7 @@ def main() -> None:
     ]
     (OUT / "SHA256SUMS").write_text("".join(sums), newline="\n")
 
-    try_archive(OUT / f"unisono-v{version}-{here}.tar.gz", tag)
+    try_archive(OUT / f"unisono-v{version}-{here}.tar.gz", version, tag)
     for file in sorted(OUT.iterdir()):
         print(f"{file.stat().st_size:>10}  {file}")
 

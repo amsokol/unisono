@@ -260,7 +260,7 @@ mcp/         MCP as one more protocol of Connect
 proto/       the options of the framework
 protoc/      our plugins of protoc, in Go: they write the descriptions, and the code by which Rust takes a contract
 scripts/     the tasks of mise that are longer than one command, in Python
-skills/      what the agents of an application read before they write a contract, a component or an extension
+skills/      what the agents of an application read before they write a contract, a component or an extension, and `unisono`, our program in Go that puts it there
 tests/       the example called from outside, the same for every language, contracts that are refused, and code laid out in another way
 ```
 

@@ -97,17 +97,23 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   ```toml
   [tools]
   buf = "latest"
+  python = "latest"
   "github:amsokol/unisono" = "<version>"
   "http:protovalidate" = { version = "1.3.0", url = "https://github.com/bufbuild/protovalidate/releases/download/v{{ version }}/protovalidate-{{ version }}.tar.gz" }
 
   [tasks.protos]
   description = "Put the protos of others into .cache/proto, where buf and editors find them"
-  shell = "bash -euc"
+  shell = "python -c"
   run = '''
-  rm -rf .cache/proto
-  mkdir -p .cache/proto/buf/validate
-  cp -R "$(mise where github:amsokol/unisono)"/proto/* .cache/proto/
-  cp "$(mise where http:protovalidate)"/proto/protovalidate/buf/validate/*.proto .cache/proto/buf/validate/
+  import shutil, subprocess
+
+  def copy(tool, inside, to):
+      brought = subprocess.check_output(["mise", "where", tool], text=True).strip()
+      shutil.copytree(f"{brought}/{inside}", to)
+
+  shutil.rmtree(".cache/proto", ignore_errors=True)
+  copy("github:amsokol/unisono", "proto", ".cache/proto")
+  copy("http:protovalidate", "proto/protovalidate/buf/validate", ".cache/proto/buf/validate")
   '''
 
   [tasks.gen]
@@ -118,17 +124,27 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   [tasks."lint:breaking"]
   description = "Fail when a contract breaks whoever calls it as it was in the last release"
   depends = ["protos"]
-  shell = "bash -euc"
+  shell = "python -c"
   run = '''
-  before=$(mktemp -d)
-  trap 'rm -rf "$before"' EXIT
-  git archive "$(git describe --tags --abbrev=0 --match 'v*')" | tar -x -C "$before"
-  cp -R .cache "$before"
-  buf breaking --exclude-imports --against "$before"
+  import shutil, subprocess, sys, tempfile
+
+  last = ["git", "describe", "--tags", "--abbrev=0", "--match", "v*"]
+  last = subprocess.check_output(last, text=True).strip()
+  with tempfile.TemporaryDirectory() as folder:
+      archive, before = f"{folder}/before.tar", f"{folder}/before"
+      subprocess.run(["git", "archive", "--output", archive, last], check=True)
+      shutil.unpack_archive(archive, before, filter="data")
+      shutil.copytree(".cache/proto", f"{before}/.cache/proto")
+      check = ["buf", "breaking", "--exclude-imports", "--against", before]
+      sys.exit(subprocess.run(check).returncode)
   '''
+
+  [tasks.skills]
+  description = "Put the skills of unisono into .claude/skills, where agents find them"
+  run = "unisono skills"
   ```
 
-  From then on `mise run gen` does it all. The task `protos` runs by itself before it, because buf reads only what lies in the project. In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it. The rules for contracts, and for [changes of them](ARCHITECTURE.md#when-it-changes), stand there too:
+  From then on `mise run gen` does it all. The two longer tasks are in Python because it does the same on Linux, macOS and Windows; any other language that the application has will do. The task `protos` runs by itself before it, because buf reads only what lies in the project. In `buf.yaml` the folder `.cache/proto` is one more of the modules, and git ignores it. The rules for contracts, and for [changes of them](ARCHITECTURE.md#when-it-changes), stand there too:
 
   ```yaml
   lint:
@@ -151,18 +167,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
 - **MCP for connect-go:** `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
 
-- **Skills for the agents that write the application** say how a contract, a component and an extension are written, and what is easily done wrong. They come in the archive too, in the form of [Agent Skills](https://agentskills.io). This task puts them where Claude Code looks for them; run it again with each new version, and commit what it brings, so that every agent has them from the start:
-
-  ```toml
-  [tasks.skills]
-  description = "Put the skills of unisono where agents find them"
-  shell = "bash -euc"
-  run = '''
-  rm -rf .claude/skills/unisono-*
-  mkdir -p .claude/skills
-  cp -R "$(mise where github:amsokol/unisono)"/skills/* .claude/skills/
-  '''
-  ```
+- **Skills for the agents that write the application** say how a contract, a component and an extension are written, and what is easily done wrong. They come in the archive too, in the form of [Agent Skills](https://agentskills.io), and `mise run skills` puts them where Claude Code looks for them, `.claude/skills`. `unisono skills <folder>` takes another folder of the application. What begins with `unisono-` in there belongs to the framework: a skill that a new version has no more is taken out. Run it again with each new version, and commit what it brings, so that every agent has them from the start.
 
 - **What agents had better not read** is the generated code. All that they need of a contract stands in its `.proto`, and what is made of it is many times as long: of the two contracts of the example, 184 lines, come 13,000 lines of Rust. With this in the `.claude/settings.json` of the application, Claude Code does not open, search or change a file in any folder `generated`:
 

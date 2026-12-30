@@ -1,4 +1,4 @@
-"""Build our plugins of protoc and buf the way a release gives them out.
+"""Build our programs, two plugins of protoc, one of buf and `unisono`, as a release has them.
 
 They are for the system that GOOS and GOARCH name, or for this one.
 Run it as `mise run release:programs -- <folder>`.
@@ -16,7 +16,7 @@ def build_programs(folder: Path, system: dict[str, str]) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     run(
         *("go", "build", "-trimpath", "-ldflags=-s -w", "-o", f"{folder}{os.sep}"),
-        *("./buf/...", "./protoc/..."),
+        *("./buf/...", "./protoc/...", "./skills/..."),
         env={**os.environ, **system, "CGO_ENABLED": "0"},
     )
 

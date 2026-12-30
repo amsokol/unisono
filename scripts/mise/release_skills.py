@@ -15,8 +15,11 @@ from pathlib import Path
 def write_skills(out: Path, version: str) -> Iterator[str]:
     """Write them into a folder, and give each link that leads nowhere in an application."""
     for skill in sorted(Path("skills").iterdir()):
-        if not skill.is_dir():
+        # Beside them lies the program that puts them into an application.
+        if not (skill / "SKILL.md").is_file():
             continue
+        if not skill.name.startswith("unisono-"):
+            yield f"{skill}: `unisono skills` knows ours by their names, which begin with unisono-"
         text = (skill / "SKILL.md").read_text()
         into = out / skill.name
         into.mkdir(parents=True)

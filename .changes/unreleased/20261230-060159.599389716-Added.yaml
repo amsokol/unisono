@@ -1,0 +1,3 @@
+kind: Added
+body: 'The archive of a release brings one more program: `unisono skills` puts the skills of its version into `.claude/skills` of an application, or into the folder that is named, and takes out those that are no more. What the README gives an application needs no bash any more, so it works on Windows too: the tasks `protos` and `lint:breaking` are in Python.'
+time: 2026-12-30T06:01:59.599389716+01:00
