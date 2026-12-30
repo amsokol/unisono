@@ -87,7 +87,7 @@ pub struct Outgoing<'call> {
 #[derive(Default)]
 pub(crate) struct Followers {
     those: Vec<Box<dyn Follow>>,
-    /// Whoever calls waits until then.
+    /// From then on it is because of the time when whoever calls waits no longer.
     until: Option<Instant>,
 }
 
@@ -109,9 +109,14 @@ impl Followers {
         (Self { those, until }, span)
     }
 
+    /// Whoever calls waits until then. They have begun to count before it is known here for how long,
+    /// and on a busy machine that is more than a moment, so they may give up a little earlier.
     pub(crate) fn until(self, until: Option<Instant>) -> Self {
         let mut followers = self;
-        followers.until = until;
+        followers.until = until.and_then(|until| {
+            let time = until.saturating_duration_since(Instant::now());
+            until.checked_sub((time / 20).min(Duration::from_millis(50)))
+        });
         followers
     }
 
@@ -127,14 +132,9 @@ impl Followers {
     }
 }
 
-/// Whoever calls has begun to count so much before it is known here how long they wait.
-const BEFORE: Duration = Duration::from_millis(5);
-
 impl Drop for Followers {
     fn drop(&mut self) {
-        let is_late = self
-            .until
-            .is_some_and(|until| until <= Instant::now() + BEFORE);
+        let is_late = self.until.is_some_and(|until| until <= Instant::now());
         self.tell(End::Stopped(if thread::panicking() {
             ErrorCode::Internal
         } else if is_late {
@@ -283,17 +283,21 @@ mod tests {
         }
     }
 
+    /// On a busy machine the moment is long.
     #[test]
     fn a_call_is_late_also_when_its_caller_began_to_count_a_moment_before() {
-        for (left, code) in [
-            (Duration::from_millis(2), ErrorCode::DeadlineExceeded),
-            (Duration::from_mins(1), ErrorCode::Canceled),
+        const TIME: Duration = Duration::from_secs(1);
+        for (after, code) in [
+            (Duration::from_millis(965), ErrorCode::DeadlineExceeded),
+            (Duration::ZERO, ErrorCode::Canceled),
         ] {
             let heard = Arc::default();
-            let those: Vec<Box<dyn Follow>> = vec![Box::new(Hears(Arc::clone(&heard)))];
-            let until = Some(Instant::now() + left);
-            drop(Followers { those, until });
-            assert_eq!(*heard.lock().unwrap(), Some(code), "{left:?}");
+            let mut followers = Followers::default();
+            followers.those.push(Box::new(Hears(Arc::clone(&heard))));
+            let followers = followers.until(Some(Instant::now() + TIME));
+            thread::sleep(after);
+            drop(followers);
+            assert_eq!(*heard.lock().unwrap(), Some(code), "{after:?}");
         }
     }
 }

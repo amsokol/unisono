@@ -33,7 +33,15 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ### Changed
 
-- A call to a neighbour from a task that no call has begun, such as a job of the night, ends by itself: after the second number of `with_time_for_a_call`, 60 seconds when the program says nothing else, with `deadline_exceeded`. Before, a neighbour in another program that fell silent, also in the middle of its answer, held the task for ever. The neighbour hears of this time, so a read may take 60 seconds there and not 30. Who needs another time gives it to the client by `with_default_timeout`, and a longer one helps only when the program of the neighbour allows as much. The way to another program that `Program::at` gives keeps the times that the program has then, so set them before. Those who follow a call that ends for its time hear `deadline_exceeded` also when its caller gave up a moment before.
+- A call to a neighbour from a task that no call has begun, such as a job of the night, ends by itself: after the second number of `with_time_for_a_call`, 60 seconds when the program says nothing else, with `deadline_exceeded`. Before, a neighbour in another program that fell silent, also in the middle of its answer, held the task for ever. The neighbour hears of this time, so a read may take 60 seconds there and not 30. Who needs another time gives it to the client by `with_default_timeout`, and a longer one helps only when the program of the neighbour allows as much. The way to another program that `Program::at` gives keeps the times that the program has then, so set them before.
+
+### Fixed
+
+- Whoever follows a call hears `deadline_exceeded` when its caller has waited no longer, and not now and then `canceled`: a caller begins to count a moment before the program knows how long they wait, and on a busy machine that moment is long.
+
+### Internal
+
+- The test that the time of a read does not begin anew with its place has seconds of room and not a tenth of one, so a busy machine does not fail it.
 
 ## 0.7.2 - 2026-12-30
 

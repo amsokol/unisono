@@ -277,6 +277,7 @@ mod program {
                     pending::<()>().await;
                 }
                 Some("for-ever") => pending::<()>().await,
+                Some("two-seconds") => sleep(Duration::from_secs(2)).await,
                 Some("five-seconds") => sleep(Duration::from_secs(5)).await,
                 _ => sleep(Duration::from_millis(300)).await,
             }
@@ -2594,19 +2595,28 @@ mod program {
     /// The time that a call has waited for its place is a part of what its caller gives it.
     #[tokio::test]
     async fn the_time_of_a_read_does_not_begin_anew_with_its_place() {
+        let mut ways = JoinSet::new();
         for over in [Over::Connect, MCP] {
-            let slow = Slow::default();
-            let running = slow.start_set(at_once(1)).await;
-            let first = running.call(Over::Connect, TAKE_COPY, "a-book");
-            slow.0.begun.notified().await;
-            let begun = time::Instant::now();
-            let read = running.ask(over, GET_BOOK, "a-book");
-            let read = read.header("connect-timeout-ms", "450").send();
-            let said = read.await.unwrap().text().await.unwrap();
-            // It waited for up to 300 milliseconds and needs as many.
-            assert!(said.contains("deadline_exceeded"), "{over:?}: {said}");
-            assert!(begun.elapsed() < Duration::from_millis(550), "{over:?}");
-            first.await.unwrap();
+            ways.spawn(async move {
+                let slow = Slow::default();
+                let running = slow.start_set(at_once(1)).await;
+                let first = running.call(Over::Connect, TAKE_COPY, "two-seconds");
+                slow.0.begun.notified().await;
+                let begun = time::Instant::now();
+                let read = running.ask(over, GET_BOOK, "for-ever");
+                let read = read.header("connect-timeout-ms", "3000").send();
+                let said = read.await.unwrap().text().await.unwrap();
+                let took = begun.elapsed();
+                assert!(said.contains("deadline_exceeded"), "{over:?}: {said}");
+                // Anew it would be five seconds. A busy machine is late too, but not by so much.
+                assert!(took < Duration::from_secs(4), "{over:?}: {took:?}");
+                first.await.unwrap();
+                // It had its place, and was not only waiting for it.
+                assert_eq!(slow.0.counts(), (1, 1), "{over:?}");
+            });
+        }
+        while let Some(way) = ways.join_next().await {
+            way.unwrap();
         }
     }
 
