@@ -16,12 +16,9 @@ pub(crate) struct Bounds {
     pub(crate) at_most: Duration,
     /// How long the calls that have begun may still take when the program stops.
     pub(crate) to_finish: Duration,
-    /// How long a connection stays on which nothing moves. A client that keeps connections for later
-    /// calls gives them up before this.
+    /// How long a connection stays without a call. A client that keeps connections for later calls gives
+    /// them up before this.
     pub(crate) to_rest: Duration,
-    /// How many connections there may be. Whoever has nothing to say to the program needs none, and a
-    /// system often lets a program have no more than 1024 open files.
-    pub(crate) connections: usize,
     /// How many bytes a message may have, one that comes and the answer of a neighbour.
     pub(crate) message: usize,
     /// How many a message of MCP may have.
@@ -44,7 +41,6 @@ impl Default for Bounds {
             at_most: Duration::from_mins(1),
             to_finish: Duration::from_secs(20),
             to_rest: Duration::from_secs(100),
-            connections: 500,
             message: 4 * 1024 * 1024,
             message_over_mcp: LARGEST_MESSAGE,
         }

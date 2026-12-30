@@ -1,25 +1,30 @@
 //! How a program answers, until it is told to stop.
 
-use std::{future, io};
+use std::{
+    future::{self, IntoFuture as _},
+    io,
+    time::Duration,
+};
 
-use axum::middleware;
-use tokio::{net::TcpListener, time::timeout};
+use connectrpc::server::ConnectionConfig;
+use tokio::{net::TcpListener, time::sleep};
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::{Program, connections::Connections, moves::seen};
+use crate::Program;
 
 impl Program {
     /// Answers with these routes, which [`Self::open`] gives, until the program is told to stop. The
     /// calls that have begun may then finish, also those whose callers have hung up, for as long as
-    /// [`Self::with_time_to_finish`] has it. Nobody else is waited for: a connection without a call at
-    /// work ends when nothing moves on it for a second.
+    /// [`Self::with_time_to_finish`] has it.
     ///
-    /// When the system gives no connection, such as when the program has too many open files, the log
-    /// says so, one is closed as [`Self::with_connections_at_once`] has it, and the program tries again.
+    /// How many connections there are is the work of a proxy, such as Envoy, and so is keeping off
+    /// whoever does not take their answer. A program that strangers can reach needs one beside it.
     ///
     /// # Errors
     ///
-    /// When the listener has no address.
+    /// When the listener has no address, or the system says that it can give no connections any more. That
+    /// the program has too many files open is none: it takes the next connection when one is closed.
     pub async fn serve(
         &self,
         listener: TcpListener,
@@ -27,22 +32,37 @@ impl Program {
         stop: impl Future<Output = ()> + Send + 'static,
     ) -> io::Result<()> {
         info!(address = %listener.local_addr()?, "the program answers");
-        let routes = routes.layer(middleware::from_fn(seen));
-        let mut connections = Connections::new(&self.bounds, routes);
-        tokio::select! {
-            biased;
-            () = stop => {}
-            () = connections.take_all(&listener) => {}
-        }
-        info!("the program stops");
-        drop(listener);
+        let connections = ConnectionConfig::new()
+            .with_header_read_timeout(self.bounds.to_rest)
+            .with_max_connection_idle(self.bounds.to_rest)
+            // A connection rests for connect-rust as soon as the program has handed over the answer, also
+            // when the caller has not taken it yet.
+            .with_max_connection_age_grace(self.bounds.at_most)
+            .with_http2_keepalive_interval(Duration::from_secs(30));
+        let stopped = CancellationToken::new();
+        let tells = stopped.clone();
+        let served = connectrpc::axum::serve(listener, routes)
+            .with_connection_config(connections)
+            .with_graceful_shutdown(async move {
+                stop.await;
+                info!("the program stops");
+                tells.cancel();
+            });
         let finished = async {
-            connections.end().await;
+            let served = served.into_future().await.map_err(io::Error::other);
             self.places.all_done().await;
+            served
         };
-        let in_time = timeout(self.bounds.to_finish, finished).await.is_ok();
+        let too_late = async {
+            stopped.cancelled().await;
+            sleep(self.bounds.to_finish).await;
+        };
+        tokio::select! {
+            ended = finished => return ended,
+            () = too_late => {}
+        }
         // Whoever only stays connected has nothing to finish.
-        if !in_time && (connections.have_calls() || self.places.are_taken()) {
+        if self.places.are_taken() {
             warn!("calls did not finish in time");
         }
         Ok(())

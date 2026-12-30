@@ -13,19 +13,13 @@ mod programs;
 #[cfg(test)]
 mod protocols;
 #[cfg(test)]
-mod strangers;
-#[cfg(test)]
 mod telemetry;
 #[cfg(test)]
 mod tokens;
 
-use std::{
-    env,
-    time::{Duration, Instant},
-};
+use std::env;
 
 use serde_json::{Value, json};
-use tokio::time::sleep;
 
 use crate::programs::{FORMS, Form, Library, Reply, ends, free};
 
@@ -299,54 +293,6 @@ async fn a_component_that_the_program_does_not_open_is_not_there() {
         let nothing = library.call(nothing, None, &json!({})).await;
         assert_eq!(nothing.refusal(), (404, "unimplemented"), "{form:?}");
     }
-}
-
-/// Nobody has to sign in for any of this, so anybody could make each stop of a program long.
-#[cfg(unix)]
-#[tokio::test]
-async fn strangers_do_not_hold_up_the_end() {
-    let mut held_up = Vec::new();
-    for stranger in strangers::strangers() {
-        let mut library = Library::open(Form::Together).await;
-        let who = stranger.who;
-        let address = library.books.strip_prefix("http://").unwrap();
-        let there = stranger.come(address.parse().unwrap()).await;
-        let there = tokio::spawn(there.stay());
-        sleep(Duration::from_millis(200)).await;
-        assert!(!there.is_finished(), "{who}: the program lets them stay");
-        let told = Instant::now();
-        assert!(library.tell_to_stop("library").await.success(), "{who}");
-        let took = told.elapsed();
-        if took > Duration::from_secs(5) {
-            held_up.push((who, took));
-        }
-        there.await.expect(who);
-    }
-    assert!(held_up.is_empty(), "{held_up:?}");
-}
-
-/// Nobody has told the program how many may come. Elsewhere a test has often not enough files itself.
-#[cfg(target_os = "linux")]
-#[tokio::test]
-async fn strangers_who_only_connect_keep_nobody_out() {
-    let library = Library::open(Form::Together).await;
-    let (stay, log) = library.with_silent_ones(600).await;
-    // One is that of whoever has called.
-    assert_eq!(stay, 499);
-    let told = log.matches("there are as many connections as may be");
-    assert_eq!(told.count(), 1, "{log}");
-}
-
-/// Each connection is a file, and the system may give the program fewer than it would take.
-#[cfg(unix)]
-#[tokio::test]
-async fn strangers_who_use_up_all_files_keep_nobody_out() {
-    let mut library = Library::open(Form::Together).await;
-    library.start_with_files("library", 64).await;
-    let (stay, log) = library.with_silent_ones(100).await;
-    assert!(stay < 64, "{stay}");
-    let told = log.matches("the system gives no connection");
-    assert_eq!(told.count(), 1, "{log}");
 }
 
 #[test]

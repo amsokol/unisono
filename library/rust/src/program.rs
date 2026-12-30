@@ -180,21 +180,6 @@ impl Program {
         Self { places, ..self }
     }
 
-    /// Lets at most so many connections stay at once instead of 500, each time that [`Self::serve`] is
-    /// called. When there are as many and another one comes, that one has to go which was answered the
-    /// longest time ago; without any answer it counts from when it came. Up to a tenth more may be there
-    /// while others go, which takes a second at most. Whoever is taking an answer goes only when there
-    /// is no other, and has a second for the rest. While calls are at work on all, the new one waits.
-    ///
-    /// Each connection is an open file for the system. When it lets the program have fewer of them, often
-    /// 1024 on Linux, a larger number here is of no use alone. What an application has made something else
-    /// of, such as a WebSocket, is its own and not counted.
-    #[must_use]
-    pub fn with_connections_at_once(mut self, most: NonZeroU32) -> Self {
-        self.bounds.connections = most.get() as usize;
-        self
-    }
-
     /// Gives a call so much time when its caller does not say how long they wait, instead of 30
     /// seconds, and no call more than `at_most`, instead of 60, whatever they say. It begins when the
     /// call begins to arrive, and the wait for a place is a part of it.
@@ -227,17 +212,21 @@ impl Program {
     }
 
     /// Gives the calls that have begun so much time to finish when the program stops, instead of 20
-    /// seconds. Then they are broken off. What runs the program, such as Kubernetes or systemd, waits
-    /// for its end for some time too and then kills it: tell it a longer one than this.
+    /// seconds. Then they are broken off. Whoever sends only a part of a call, does not take the answer
+    /// or has gone from HTTP/2 without a word holds up the end for up to so long, when no proxy keeps
+    /// them off. What runs the program, such as Kubernetes or systemd, waits for its end for some time
+    /// too and then kills it: tell it a longer one than this.
     #[must_use]
     pub fn with_time_to_finish(mut self, most: Duration) -> Self {
         self.bounds.to_finish = bounds::time(most);
         self
     }
 
-    /// Lets a connection on which nothing moves stay for so long instead of 100 seconds. It may take
-    /// up to twice that until it is let go. While a call is at work on it, it stays. With zero none
-    /// rests at all, not even until its first call comes.
+    /// Lets a connection without a call stay for so long instead of 100 seconds, and gives the head of a
+    /// call as much to arrive. It may take up to twice that until the connection is let go. While the
+    /// program works on a call of it, it stays. A call that comes just then, and an answer that the
+    /// caller has not taken yet, have the longest time for a call to arrive, and are cut off after it.
+    /// With zero none rests at all, not even until its first call comes.
     ///
     /// Whoever keeps connections for their next call has to give them up before this, or loses a call
     /// with one now and then, `unavailable`. [`Self::at`] keeps them for 90 seconds, and so do many

@@ -5,7 +5,6 @@
 use std::{
     env,
     fs::{self, File},
-    io,
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::PathBuf,
     process::{Child, Command, Output},
@@ -18,10 +17,10 @@ use std::{
 
 use connectrpc::ConnectError;
 use reqwest::{Response, StatusCode, header::HeaderMap};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::{
     net::{TcpSocket, TcpStream},
-    time::{sleep, timeout},
+    time::sleep,
 };
 use unisono::problem;
 use unisono_otel::test_support::Collector;
@@ -81,22 +80,6 @@ fn program(name: &str, arguments: &[String]) -> Command {
         ("OTEL_TRACES_SAMPLER", "always_off"),
     ] {
         command.env(name, value);
-    }
-    command
-}
-
-/// The same, and the system gives it no more open files than so many.
-#[cfg(unix)]
-fn with_files(most: u32, program: &Command) -> Command {
-    let mut command = Command::new("sh");
-    let then = "ulimit -n \"$0\" && exec \"$@\"";
-    command.args(["-c", then, &most.to_string()]);
-    command.arg(program.get_program()).args(program.get_args());
-    for (name, value) in program.get_envs() {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
     }
     command
 }
@@ -161,9 +144,6 @@ pub struct Library {
     running: Vec<(&'static str, Vec<String>, SocketAddr, Option<Running>)>,
     /// What every program gets besides.
     more: Vec<String>,
-    /// How many files each may have open, when it is not what the system says.
-    #[cfg(unix)]
-    files: Option<u32>,
 }
 
 impl Library {
@@ -190,8 +170,6 @@ impl Library {
             journals: Vec::new(),
             running: Vec::new(),
             more,
-            #[cfg(unix)]
-            files: None,
         };
         if form == Form::Together {
             library.books = library.start("library", &[]).await;
@@ -236,14 +214,6 @@ impl Library {
             .collect()
     }
 
-    /// Starts the program anew, and the system gives it no more open files than so many.
-    #[cfg(unix)]
-    pub async fn start_with_files(&mut self, name: &str, most: u32) {
-        self.stop(name);
-        self.files = Some(most);
-        self.start_again(name).await;
-    }
-
     /// Stops the program as somebody would who pulls the plug.
     pub fn stop(&mut self, name: &str) {
         let program = self.running.iter_mut().find(|one| one.0 == name);
@@ -255,10 +225,6 @@ impl Library {
         let program = self.running.iter_mut().find(|one| one.0 == name);
         let (name, arguments, address, running) = program.unwrap();
         let mut command = self::program(name, arguments);
-        #[cfg(unix)]
-        if let Some(most) = self.files {
-            command = with_files(most, &command);
-        }
         let log = File::create(file_of(*address, "log")).unwrap();
         *running = Some(Running(command.stdout(log).spawn().unwrap()));
         for _ in 0..500 {
@@ -327,28 +293,6 @@ impl Library {
             request = request.bearer_auth(token);
         }
         Reply::read(request.send().await.unwrap()).await
-    }
-
-    /// So many come who say nothing, and afterwards the program has to answer a call. Gives how many of
-    /// them are still there, and the log.
-    #[cfg(unix)]
-    pub async fn with_silent_ones(&self, many: usize) -> (usize, String) {
-        let address = self.books.strip_prefix("http://").unwrap();
-        let mut there = Vec::new();
-        for _ in 0..many {
-            there.push(TcpStream::connect(address).await.unwrap());
-        }
-        let everything = json!({});
-        let call = self.call("library.books.v1.BooksService/FindBooks", None, &everything);
-        let answer = timeout(Duration::from_secs(5), call).await;
-        answer.expect("the program answers").good();
-        // Those that go may take a moment for it.
-        sleep(Duration::from_millis(500)).await;
-        let is_there = |one: &&TcpStream| {
-            let read = one.try_read(&mut [0]);
-            read.is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
-        };
-        (there.iter().filter(is_there).count(), self.log("library"))
     }
 
     /// Every line of the journals, those of each program after the other.

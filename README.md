@@ -51,6 +51,8 @@ It has no database, no migrations, no jobs, no events between components and no 
 
 It hides no network either: every call of a neighbour can end with "unavailable", and no transaction reaches over two components.
 
+It keeps no crowd away. A program limits how many calls it works on at once, but how many connections there are, and who has been silent on one for too long, is the work of a proxy. We recommend [Envoy](https://www.envoyproxy.io/) beside each program that strangers can reach: it holds the connections, lets the calls of a rush wait their turn and lets go whoever says nothing. [What a program without one does not keep off](ARCHITECTURE.md#a-program).
+
 ## How it looks
 
 A method of a contract, with an option of an extension of the application's own:

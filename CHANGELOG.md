@@ -29,8 +29,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ### Added
 
-- A program says how many connections it takes at once, `Program::with_connections_at_once`, and takes 500 when it does not say it. Before there was no such limit, so anybody could use up the open files of a program without signing in. When one more comes, or the system has no file left, the one that was answered the longest time ago is closed, and never one with a call at work. A program that needs more than 500 at once says so, and its system has to give it as many files.
-- A program sets its times and sizes: `Program::with_time_for_a_call`, how long a call may take when its caller names no time and how long at most, `with_time_to_wait` for a place, `with_time_to_finish` when the program stops, `with_time_to_rest` for a connection on which nothing moves, `with_largest_message`, and `with_largest_message_over_mcp`. Whoever sets none keeps those of before. The answer of a neighbour may be as large as a call that the program takes, wherever the neighbour is. A message of many small parts may take eight times as much memory as the largest message has bytes, and at least 32 MiB as before. `connectrpc-mcp` has two of its own: `Server::with_largest_message` and `McpTransport::with_largest_answer`.
+- A program sets its times and sizes: `Program::with_time_for_a_call`, how long a call may take when its caller names no time and how long at most, `with_time_to_wait` for a place, `with_time_to_finish` when the program stops, `with_time_to_rest` for a connection without a call, `with_largest_message`, and `with_largest_message_over_mcp`. Whoever sets none keeps those of before. The answer of a neighbour may be as large as a call that the program takes, wherever the neighbour is. A message of many small parts may take eight times as much memory as the largest message has bytes, and at least 32 MiB as before. `connectrpc-mcp` has two of its own: `Server::with_largest_message` and `McpTransport::with_largest_answer`.
 - An agent hears by itself how work ends that goes on after the answer, such as an order that a person has to approve. In the contract `(unisono.mcp.v1.goes_on_in)` at the method that begins the work names the one that tells how it stands, and `(unisono.mcp.v1.goes_on)` marks the states in which it goes on. An agent that knows the tasks of MCP gets one then. For everybody else these stay two methods, and in Go they do so for every agent so far.
 - An agent hears by itself what has happened, also what it has not begun, such as that an order made on a page is decided. In the contract `(unisono.mcp.v1.event)` gives a method that tells what is new the name of an event of MCP, and says how it is delivered: `DELIVERY_POLL`, the agent asks every 5 seconds, is the only way so far. An agent that knows the events of MCP can subscribe then, and each question is a call of the method in its name. `buf breaking` with the plugin of unisono finds an event that is gone. A server of `connectrpc-mcp` offers the events that its description names, in Go they are not offered yet.
 
@@ -39,17 +38,14 @@ Every change of unisono, newest first. The whole repository has one version: the
 - An answer over MCP that is larger than the client takes is `resource_exhausted`, as over Connect. Before it was `unavailable`, which asks whoever calls to try again, and that would never have helped.
 - The log says that calls did not finish in time only when there were some, and not when somebody had only stayed connected. Over gRPC a call may now have as many bytes as over Connect: before it was five fewer.
 
-### Security
-
-- Nobody holds a connection or the end of a program for as long as they like any more. A caller who never sends the rest of a call, or never takes the answer, is let go when nothing has moved for 100 seconds; before, one over HTTP/2 stayed for ever. When the program is told to stop, it waits for calls at work alone, up to 20 seconds as before: half a request, an answer that nobody takes or a client that has gone without a word no longer hold it up for all of them. When the system gives no connection, the log of `unisono::connections` says so and the program tries again, where some such errors ended it before.
-
 ### Internal
 
-- The roadmap is a list that goes from top to bottom: first that nobody holds a program up from outside, then one time for a chain of calls, long work and approvals, a token for the program itself. What waits for its case stands apart, with the case.
+- The roadmap is a list that goes from top to bottom: long work and approvals, one time for a chain of calls, a token for the program itself, an application on every system. What waits for its case stands apart, with the case.
 - The roadmap has a new order: first long work as tasks of MCP, then the rest. What the owner has decided stands in the tasks.
 - The example has orders: one person wishes for a book, and another one decides about it.
 - MCP for Rust writes the times of a task with jiff, which rmcp brings already.
 - The example tells which orders have been decided, and an agent can subscribe to it.
+- A program leaves its connections to connect-rust, as in 0.6.0. What was built to limit them has been in no release. How many there are is the work of a proxy, and ARCHITECTURE.md says what a program without one does not keep off.
 
 ## 0.6.0 - 2026-12-29
 

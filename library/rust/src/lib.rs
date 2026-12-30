@@ -5,7 +5,6 @@
 //! Connect with options of its own.
 
 mod bounds;
-mod connections;
 mod contract;
 mod current;
 mod extension;
@@ -13,7 +12,6 @@ mod follow;
 pub mod health;
 mod limits;
 pub mod log;
-mod moves;
 mod neighbour;
 mod panic;
 mod places;
