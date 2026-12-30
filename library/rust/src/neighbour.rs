@@ -4,7 +4,7 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll, ready},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use axum::body::Bytes;
@@ -22,10 +22,10 @@ use tracing::Instrument as _;
 use crate::{
     Component, End, Extension, Outgoing, Program, StartError,
     bounds::Bounds,
-    current,
+    current::{self, Call},
     follow::{Followed, Followers},
     places::{self, Places},
-    program::{TIME, is_path},
+    program::{is_path, said_time, say_time},
 };
 
 /// The way to another component. A client that connect-rust has generated takes it as its
@@ -129,14 +129,18 @@ impl ClientTransport for Neighbour {
         &self,
         mut request: Request<ClientBody>,
     ) -> BoxFuture<'static, Result<Response<Body>, ConnectError>> {
-        let answered = current::current();
+        let Call {
+            known: answered,
+            until,
+        } = current::current();
         let method = method(request.uri().path()).to_owned();
-        let until = request
-            .headers()
-            .get(TIME)
-            .and_then(|time| time.to_str().ok());
-        let until = until.and_then(|time| time.parse().ok());
-        let until = until.map(|time| Instant::now() + Duration::from_millis(time));
+        let now = Instant::now();
+        // Whoever asks may wait for less than the call has left, and never for more.
+        let left = until.map(|until| until.saturating_duration_since(now));
+        let time = said_time(request.headers()).into_iter().chain(left).min();
+        if let Some(time) = time {
+            say_time(request.headers_mut(), time);
+        }
         let is_here = matches!(self.place, Place::Here(_));
         let address = (!is_here).then(|| self.config.base_uri());
         let (followers, span) = Followers::begin(&self.extensions, |extension| {
@@ -147,7 +151,7 @@ impl ClientTransport for Neighbour {
                 headers: request.headers_mut(),
             })
         });
-        let followers = followers.until(until);
+        let followers = followers.until(time.map(|time| now + time));
         for extension in self.extensions.iter() {
             extension.send(&answered, request.headers_mut());
         }

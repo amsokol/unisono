@@ -45,7 +45,7 @@ The owner has decided it: how many connections there are, and which of them has 
 
 ### 3. One time for a whole chain of calls
 
-- [ ] **A neighbour gets no more time than the call that needs it has left.** Now each has 30 seconds by itself, or a change up to 60, so the last one may still work when the first caller has long had an error. A change is carried to its end although its caller has gone, and that stays: what counts for it is the time of its own work.
+- [x] **A neighbour gets no more time than the call that needs it has left.** Each had 30 seconds by itself, or a change up to 60, so the last one could still work when the first caller had long had an error. A change is carried to its end although its caller has gone, and that stays: what counts for it is the time of its own work.
   **Done when** a chain of three ends in the time of the first call, in memory, over Connect and over MCP. It is wanted before an application has components that call each other.
 
 ### 4. A program has a token of its own
@@ -78,6 +78,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | What | When |
 | --- | --- |
 | _Decide:_ how a program proves to its neighbours who it is. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. The [token of its own](#4-a-program-has-a-token-of-its-own) is one half of it | before an application has a second program |
+| _Decide:_ whether a call that a task of its own makes ends by itself, after the 60 seconds that a call may take at most. Now it [has no time](ARCHITECTURE.md#a-component) unless its client is given one, and a neighbour over the network that never answers holds it for ever | an application with work that no call has begun, such as a job of the night |
 | TLS to a neighbour, with the certificates that the system trusts. Now only `http://` is taken | a neighbour behind a network that is not trusted |
 | _Decide:_ the word for a component that another one calls, now "neighbour". A new word breaks every program, so later is dearer | before a second application |
 | In JSON a program in Rust refuses the whole answer when it holds a value of an enum that is newer than the program. In the binary form of proto it does not | a program in Rust that calls another over MCP |

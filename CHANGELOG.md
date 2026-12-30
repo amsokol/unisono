@@ -33,6 +33,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 - An agent hears by itself how work ends that goes on after the answer, such as an order that a person has to approve. In the contract `(unisono.mcp.v1.goes_on_in)` at the method that begins the work names the one that tells how it stands, and `(unisono.mcp.v1.goes_on)` marks the states in which it goes on. An agent that knows the tasks of MCP gets one then. For everybody else these stay two methods, and in Go they do so for every agent so far.
 - An agent hears by itself what has happened, also what it has not begun, such as that an order made on a page is decided. In the contract `(unisono.mcp.v1.event)` gives a method that tells what is new the name of an event of MCP, and says how it is delivered: `DELIVERY_POLL`, the agent asks every 5 seconds, is the only way so far. An agent that knows the events of MCP can subscribe then, and each question is a call of the method in its name. `buf breaking` with the plugin of unisono finds an event that is gone. A server of `connectrpc-mcp` offers the events that its description names, in Go they are not offered yet.
 
+### Changed
+
+- A call to a neighbour takes no longer than what is left of the work that needs it, in memory, over Connect and over MCP. So a chain of calls ends in the time of the first one, and no read goes on behind work that has ended. Until now each call in it had 30 seconds by itself. A change that a neighbour does still has a time of its own.
+
 ### Fixed
 
 - An answer over MCP that is larger than the client takes is `resource_exhausted`, as over Connect. Before it was `unavailable`, which asks whoever calls to try again, and that would never have helped.

@@ -14,7 +14,7 @@ mod program {
             Arc, Mutex,
             atomic::{AtomicUsize, Ordering::Relaxed},
         },
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     use books_api::{
@@ -134,7 +134,8 @@ mod program {
     }
 
     /// Asks a neighbour for each book, also in the method that is open to strangers. An error goes on
-    /// as it came, or gets a name of the own contract when the number begins with `named-`.
+    /// as it came, or gets a name of the own contract when the number begins with `named-`. When it
+    /// begins with `slowly-`, the neighbour is asked a while later.
     struct Asks(BooksServiceClient<Neighbour>);
 
     #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
@@ -159,12 +160,39 @@ mod program {
         ) -> ServiceResult<GetBookResponse> {
             let id = request.id.unwrap_or_default();
             let named = id.strip_prefix("named-");
-            let asked = GetBookRequest::default().with_id(named.unwrap_or(id));
+            let slowly = id.strip_prefix("slowly-");
+            if slowly.is_some() {
+                sleep(Duration::from_millis(200)).await;
+            }
+            let asked = GetBookRequest::default().with_id(named.or(slowly).unwrap_or(id));
             match self.0.get_book(asked).await {
                 Ok(answer) => Response::ok(answer.into_owned()),
                 Err(error) if named.is_some() => Err(GetBook::BOOK_NOT_FOUND.with(error)),
                 Err(error) => Err(error),
             }
+        }
+    }
+
+    impl Asks {
+        fn component(program: &Program, neighbour: &Neighbour) -> Result<Component, StartError> {
+            let books = Self(neighbour.client(BooksServiceClient::new));
+            program.component(Arc::new(books).register(Router::new()))
+        }
+    }
+
+    /// Looks at a book in the middle of a change.
+    struct Looks(BooksServiceClient<Neighbour>);
+
+    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    impl CopiesService for Looks {
+        async fn take_copy(
+            &self,
+            _: RequestContext,
+            request: ServiceRequest<'_, TakeCopyRequest>,
+        ) -> ServiceResult<TakeCopyResponse> {
+            let asked = GetBookRequest::default().with_id(request.id.unwrap_or_default());
+            self.0.get_book(asked).await?;
+            Response::ok(TakeCopyResponse::default())
         }
     }
 
@@ -177,6 +205,8 @@ mod program {
         broken_off: AtomicUsize,
         /// That of the last call: whether somebody waits for its answer.
         hung_up: Mutex<Option<CancellationToken>>,
+        /// Until when the last call has time.
+        until: Mutex<Option<Instant>>,
     }
 
     /// Lives as long as the work of one call.
@@ -190,6 +220,7 @@ mod program {
         async fn take_time(self: &Arc<Self>, call: &RequestContext, id: Option<&str>) {
             let hung_up = call.extensions().get::<CancellationToken>().unwrap();
             *self.hung_up.lock().unwrap() = Some(hung_up.clone());
+            *self.until.lock().unwrap() = call.deadline();
             let mut busy = self.begin();
             match id {
                 Some("until-nobody-waits") => hung_up.cancelled().await,
@@ -1305,6 +1336,115 @@ mod program {
         let answer = answer.header("connect-timeout-ms", "50").send().await;
         let said: Value = answer.unwrap().json().await.unwrap();
         assert_eq!(said["code"], "deadline_exceeded");
+    }
+
+    /// The time that the last call of a chain has, reckoned from the beginning of the first. Two parts of
+    /// 200 milliseconds may be gone when it begins, and it would have as much too much if they did not
+    /// count.
+    fn has_no_more_than(until: Duration, seconds: u64, which: &str) {
+        let expected = Duration::from_secs(seconds);
+        let is_so = until <= expected + Duration::from_millis(300)
+            && until + Duration::from_secs(1) >= expected;
+        assert!(is_so, "{which}: {until:?}");
+    }
+
+    /// Three calls, one of which needs the next. The first two are at work for a while before they ask.
+    #[tokio::test]
+    async fn a_chain_of_calls_ends_in_the_time_of_the_first() {
+        let slow = Slow::default();
+        let last = slow.start().await;
+        let at = |program: &Program, there: &Running| {
+            program.at(format!("http://{}", there.address).parse().unwrap())
+        };
+        let nearby = Running::start_as(Vec::new(), |program| {
+            let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
+            let last = program.component(last)?;
+            let second = Asks::component(program, &program.nearby(&last))?;
+            Asks::component(program, &program.nearby(&second))
+        });
+        let over_connect = async |there| {
+            Running::start_as(Vec::new(), |program| {
+                Asks::component(program, &at(program, there)?)
+            })
+            .await
+        };
+        let over_mcp = async |there| {
+            Running::start_as(Vec::new(), |program| {
+                Asks::component(program, &at(program, there)?.over_mcp("/mcp")?)
+            })
+            .await
+        };
+        let (second, second_over_mcp) = (over_connect(&last).await, over_mcp(&last).await);
+        for (how, first) in [
+            ("in memory", nearby.await),
+            ("over Connect", over_connect(&second).await),
+            ("over MCP", over_mcp(&second_over_mcp).await),
+        ] {
+            let call = async |id: &str, waits: u32| {
+                let call = first.post(GET_BOOK, json!({ "id": id }).to_string());
+                let call = call.header("connect-timeout-ms", waits).send().await;
+                call.unwrap().json::<Value>().await.unwrap()
+            };
+            let begun = Instant::now();
+            let said = call("slowly-slowly-a-book", 5000).await;
+            assert_eq!(said["book"]["id"], "a-book", "{how}: {said}");
+            let until = slow.0.until.lock().unwrap().take().unwrap() - begun;
+            has_no_more_than(until, 5, how);
+
+            slow.0.ended.notified().await;
+            let said = call("slowly-slowly-for-ever", 1000).await;
+            assert_eq!(said["code"], "deadline_exceeded", "{how}: {said}");
+            let ended = slow.0.ended.notified();
+            time::timeout(Duration::from_millis(200), ended)
+                .await
+                .expect(how);
+        }
+    }
+
+    /// Nobody makes it shorter by waiting for less, and no neighbour is left with that little time.
+    #[tokio::test]
+    async fn a_change_gives_its_neighbour_the_time_of_its_own_work() {
+        let slow = Slow::default();
+        let running = Running::start_as(Vec::new(), |program| {
+            let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
+            let neighbour = program.nearby(&program.component(last)?);
+            let copies = Looks(neighbour.client(BooksServiceClient::new));
+            program.component(CopiesServiceExt::register(Arc::new(copies), Router::new()))
+        });
+        let running = running.await;
+        let begun = Instant::now();
+        let call = running.post(TAKE_COPY, json!({ "id": "a-book" }).to_string());
+        let call = call.header("connect-timeout-ms", 50).send().await;
+        let said: Value = call.unwrap().json().await.unwrap();
+        assert_eq!(said["code"], "deadline_exceeded");
+        slow.0.ended.notified().await;
+        assert_eq!(slow.0.counts(), (1, 0));
+        let until = slow.0.until.lock().unwrap().unwrap() - begun;
+        is_about(until, 30, "the time of the change");
+    }
+
+    /// What asks the neighbour may give it less than is left, and never more.
+    #[tokio::test]
+    async fn whoever_asks_a_neighbour_may_wait_for_less() {
+        for (waits, seconds) in [(2, 2), (3600, 5)] {
+            let slow = Slow::default();
+            let running = Running::start_as(Vec::new(), |program| {
+                let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
+                let neighbour = program.nearby(&program.component(last)?);
+                let waits = Duration::from_secs(waits);
+                let books = Asks(neighbour.client(|way, config| {
+                    BooksServiceClient::new(way, config.with_default_timeout(waits))
+                }));
+                program.component(Arc::new(books).register(Router::new()))
+            });
+            let running = running.await;
+            let begun = Instant::now();
+            let call = running.post(GET_BOOK, json!({ "id": "a-book" }).to_string());
+            let call = call.header("connect-timeout-ms", 5000).send().await;
+            assert_eq!(call.unwrap().status(), 200);
+            let until = slow.0.until.lock().unwrap().unwrap() - begun;
+            has_no_more_than(until, seconds, "the time of the neighbour");
+        }
     }
 
     #[tokio::test]

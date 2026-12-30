@@ -23,7 +23,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 
 use crate::{
-    Extension, current,
+    Extension,
+    current::{self, Call},
     follow::{Along, End},
     places::{Places, too_late},
     program::refused,
@@ -48,7 +49,10 @@ impl Work {
         input: Payload,
         format: CodecFormat,
     ) -> Result<EncodedResponse, ConnectError> {
-        let known = call.extensions().clone();
+        let known = Call {
+            known: call.extensions().clone(),
+            until: call.deadline(),
+        };
         let logic = |UnaryRequest { ctx, payload, .. }| {
             let answer = self.services.call_unary(&path, ctx, payload, format);
             async move { Ok(UnaryResponse::from_encoded(answer.await?, format)) }

@@ -470,25 +470,35 @@ async fn pass(
     };
     parts.extensions.insert(place);
     // The method learns how much of the time is left.
-    let left = until.saturating_duration_since(Instant::now()).as_millis();
-    if let Ok(left) = HeaderValue::from_str(&left.to_string()) {
-        parts.headers.insert(TIME, left);
-    }
+    let left = until.saturating_duration_since(Instant::now());
+    say_time(&mut parts.headers, left);
     let answer = next.run(Request::from_parts(parts, message.into()));
     let answer = timeout(program.bounds.at_most, answer).await;
     answer.map_err(|_| ConnectError::deadline_exceeded("The call took too long."))
 }
 
 /// The header by which whoever calls over Connect says how many milliseconds they wait.
-pub(crate) const TIME: &str = "connect-timeout-ms";
+const TIME: &str = "connect-timeout-ms";
 
 /// Until when they wait. MCP has no word for it, so it takes that of Connect.
 fn until(headers: &HeaderMap, bounds: &Bounds) -> Instant {
-    let said = headers.get(TIME).and_then(|time| time.to_str().ok());
-    let said = said.filter(|time| time.len() <= 10);
-    let said = said.and_then(|time| time.parse().ok());
-    let time = said.map_or(bounds.usually, Duration::from_millis);
+    let time = said_time(headers).unwrap_or(bounds.usually);
     Instant::now() + time.min(bounds.at_most)
+}
+
+/// What the header says. Connect knows no number of more than ten digits.
+pub(crate) fn said_time(headers: &HeaderMap) -> Option<Duration> {
+    let said = headers.get(TIME)?.to_str().ok()?;
+    let said = Some(said).filter(|time| time.len() <= 10)?;
+    said.parse().ok().map(Duration::from_millis)
+}
+
+/// Writes it into the header.
+pub(crate) fn say_time(headers: &mut HeaderMap, time: Duration) {
+    let time = time.as_millis().min(9_999_999_999);
+    if let Ok(time) = HeaderValue::from_str(&time.to_string()) {
+        headers.insert(TIME, time);
+    }
 }
 
 /// Whether MCP would read it. The rest it refuses by the head alone.
