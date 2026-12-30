@@ -32,6 +32,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - ARCHITECTURE.md says that a proxy stops before its program: the other way round the end of a long answer over HTTP/2 can be lost. The roadmap has the task to mend that.
 - The roadmap has no more what 0.7.0 brought.
 - ARCHITECTURE.md says how a proxy with a way out to neighbours stops before its program, and the roadmap that nothing has been sent to connect-rust yet.
+- The crates, the modules of Go and mise are the newest that are old enough.
 
 ## 0.7.0 - 2026-12-30
 
