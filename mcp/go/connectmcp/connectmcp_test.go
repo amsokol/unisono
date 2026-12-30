@@ -80,6 +80,13 @@ func (shelf) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*boo
 		return nil, connect.NewError(connect.CodeNotFound, private).WithRemote()
 	case "library":
 		return nil, io.ErrUnexpectedEOF
+	case "none":
+		// It is no error, and Go takes it for one because it has a type.
+		var none *connect.Error
+		return nil, none
+	case "none-of-others":
+		var none *os.PathError
+		return nil, none
 	default:
 		detail, err := connectproto.NewErrorDetail(&errdetails.ErrorInfo{Reason: "BOOK_NOT_FOUND"})
 		if err != nil {
@@ -178,10 +185,17 @@ func TestAMethodIsTheSameOverMCP(t *testing.T) {
 				"remote":  connect.CodeInternal,
 				"library": connect.CodeUnknown,
 				"panic":   panicked[name],
+				"none":    connect.CodeUnknown,
+				// Whoever looks for its cause panics.
+				"none-of-others": panicked[name],
 			} {
 				_, err := anna.GetBook(t.Context(), get(id))
 				if connect.CodeOf(err) != code || strings.Contains(err.Error(), private) {
 					t.Errorf("%s: %v", id, err)
+				}
+				// It is the method that has failed, and not the way back from it.
+				if said := asError(t, err).Message(); code == connect.CodeUnknown && said != "" {
+					t.Errorf("%s: %q", id, said)
 				}
 			}
 			hurried, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -411,6 +425,33 @@ func TestAServerOfOthersIsCalled(t *testing.T) {
 				t.Errorf("%v", found)
 			}
 		})
+	}
+}
+
+// The logic of a server that gives it on would else send its words, and who is meant by them, to its own
+// caller.
+func TestAnErrorOfTheWayIsNoneOfTheServerThatCalls(t *testing.T) {
+	t.Parallel()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	says := func(body string) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+	for what, address := range map[string]string{
+		"nobody is there":     gone.URL,
+		"no address":          "http://books test",
+		"no answer of MCP":    says("hello"),
+		"an empty answer":     says("{}"),
+		"no JSON of the tool": says(`{"result":{}}`),
+		"another message":     says(`{"result":{"structuredContent":{"book":3}}}`),
+		"a huge answer":       says(strings.Repeat(" ", 17<<20)),
+	} {
+		books := booksv1.NewBooksServiceClient(connect.NewClient(connectmcp.NewTransport(http.DefaultClient, address)))
+		if _, err := books.GetBook(t.Context(), get(novel)); !asError(t, err).IsRemote() {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 }
 

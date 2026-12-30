@@ -1,0 +1,214 @@
+// Package unisono makes a program of components: each is described by a contract, calls the others by
+// theirs, and does not know whether they live in the same program. It is built on connect-go: a component
+// is services as connect-go registers them, and the way to a neighbour is a client of connect-go.
+package unisono
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+
+	"github.com/amsokol/unisono/mcp/go/connectmcp"
+)
+
+// A Program is what all components of a program have in common.
+type Program struct {
+	name, version string
+	contracts     []Contract
+	methods       methods
+	mcp           string
+}
+
+// A Component is one that is ready to answer.
+type Component struct {
+	// It has all that stands around the methods.
+	services *connect.Server
+}
+
+// An Option sets what a program has otherwise by itself.
+type Option func(*Program) error
+
+// WithMCPAt answers MCP at this address instead of `/mcp`, such as `/mcp/library` when a gateway has
+// several programs behind it.
+//
+// It is a path such as `/mcp/library`: letters, digits and `-`, `.`, `_`, `~` between single slashes, none
+// at the end, and no `.` or `..` alone. With another one the program does not start.
+func WithMCPAt(address string) Option {
+	return func(program *Program) error {
+		if !isPath(address) {
+			return noAddressForMCP(address)
+		}
+		program.mcp = address
+		return nil
+	}
+}
+
+// NewProgram makes a program with its name and version, the contracts of all its components and of all
+// their neighbours, and the extensions.
+//
+// It gives an error when nobody carries an option of a contract out, when a rule of a contract cannot be
+// applied, or when an extension wants more of a contract.
+func NewProgram(name, version string, contracts []Contract, extensions []Extension, options ...Option) (*Program, error) {
+	known, err := read(contracts, extensions)
+	if err != nil {
+		return nil, err
+	}
+	program := &Program{name: name, version: version, contracts: contracts, methods: known, mcp: "/mcp"}
+	for _, set := range options {
+		if err := set(program); err != nil {
+			return nil, err
+		}
+	}
+	return program, nil
+}
+
+// Component makes a component of services, each registered as connect-go has it:
+//
+//	func (s *Shelf) Books(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, s) }
+//
+//	readers, err := program.Component(shelf.Books)
+//
+// It gives an error when the program was not given the contract of a service. connect-go panics when a
+// service is there twice.
+func (p *Program) Component(services ...func(*connect.Server)) (*Component, error) {
+	// An error can break too, when it is looked at, so whoever looks at it stands inside of what ends a panic.
+	server := connect.NewServer(p.panics, p.problems, p.answers)
+	for _, register := range services {
+		register(server)
+	}
+	component := &Component{server}
+	if err := p.knows(component); err != nil {
+		return nil, err
+	}
+	return component, nil
+}
+
+// knows refuses a component whose contract the program was not given.
+func (p *Program) knows(component *Component) error {
+	for spec := range component.services.Specs() {
+		if _, known := p.methods[spec.Procedure]; !known {
+			return fmt.Errorf("the program does not know the contract of %s", strings.TrimPrefix(spec.Procedure, "/"))
+		}
+	}
+	return nil
+}
+
+// Open opens components to everybody who reaches the program: over Connect, gRPC and gRPC-Web at
+// `/<package>.<Service>/<Method>`, and over MCP at `/mcp`, or where [WithMCPAt] has it. A component that is
+// not named here is only there for its neighbours in the program.
+//
+// The application puts its own addresses there too, such as "/" or "GET /" for its pages. The ServeMux panics
+// at one that would fit those of the program as well as others, such as "/{a}/{b}". A service that is in no
+// contract of the program is left to the application.
+//
+// gRPC needs HTTP/2, which a server of Go speaks without TLS only when it is told to:
+// `server.Protocols.SetUnencryptedHTTP2(true)`, and SetHTTP1 with it for all the others.
+//
+// It gives an error when the program was not given the contract of a component, when two methods would be
+// one, or one tool of MCP, or when MCP and a method have the same address.
+func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
+	open := connect.NewServer()
+	taken := map[string]bool{}
+	for _, component := range components {
+		if err := p.knows(component); err != nil {
+			return nil, err
+		}
+		for spec := range component.services.Specs() {
+			switch path := spec.Procedure; {
+			case path == p.mcp:
+				return nil, noAddressForMCP(p.mcp)
+			case taken[path]:
+				return nil, fmt.Errorf("two components have the method %s", path)
+			}
+			taken[spec.Procedure] = true
+			open.Register(connect.Method{Spec: spec, Handler: component.answer})
+		}
+	}
+	descriptions := make([][]byte, 0, len(p.contracts))
+	for _, contract := range p.contracts {
+		descriptions = append(descriptions, []byte(contract.Tools))
+	}
+	agents, err := connectmcp.NewHandler(open, p.name, p.version, descriptions...)
+	if err != nil {
+		return nil, err
+	}
+	routes := http.NewServeMux()
+	connecthttp.Mount(onlyMethods{routes}, open)
+	for service := range p.methods.services() {
+		handle(routes, fmt.Sprintf("/%s/", service), http.HandlerFunc(refuse))
+	}
+	handle(routes, p.mcp, agents)
+	return routes, nil
+}
+
+// handle takes the two verbs of Connect and of MCP, each by itself. A pattern for all verbs would leave the
+// application none for one verb alone, such as "GET /": the ServeMux takes no two of which each fits
+// something that the other does not.
+func handle(routes *http.ServeMux, path string, handler http.Handler) {
+	for _, verb := range []string{http.MethodGet, http.MethodPost} {
+		routes.Handle(verb+" "+path, handler)
+	}
+}
+
+// answer lets a component answer a call, with all that stands around its methods.
+func (c *Component) answer(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	return c.services.Call(ctx, spec.Procedure, info, stream)
+}
+
+// onlyMethods takes the methods from connecthttp, but not what it answers where none is: it says 501 there,
+// and 404 is what holds for an address.
+type onlyMethods struct{ routes *http.ServeMux }
+
+func (o onlyMethods) Handle(pattern string, handler http.Handler) {
+	if !strings.HasSuffix(pattern, "/") {
+		handle(o.routes, pattern, handler)
+	}
+}
+
+// protocols knows by the head of a call in which form its caller reads an error.
+var protocols = connecthttp.NewErrorWriter()
+
+// refuse says in the way of the protocol that asks that there is no such method, also of one that the
+// program does not open.
+func refuse(writer http.ResponseWriter, request *http.Request) {
+	// Nothing is left to do for whoever does not take it.
+	_ = protocols.Write(notFound{writer}, request, connect.NewError(connect.CodeUnimplemented, "There is no such method."))
+}
+
+type notFound struct{ http.ResponseWriter }
+
+func (n notFound) WriteHeader(status int) {
+	if status == http.StatusNotImplemented {
+		status = http.StatusNotFound
+	}
+	n.ResponseWriter.WriteHeader(status)
+}
+
+func noAddressForMCP(address string) error {
+	return fmt.Errorf("MCP needs an address of its own below that of the program, such as /mcp, and this is %q", address)
+}
+
+// isPath tells whether it is an address below that of a program: `/mcp`, `/mcp/library`.
+func isPath(address string) bool {
+	names, below := strings.CutPrefix(address, "/")
+	if !below {
+		return false
+	}
+	for name := range strings.SplitSeq(names, "/") {
+		if name == "" || name == "." || name == ".." || strings.ContainsFunc(name, isOdd) {
+			return false
+		}
+	}
+	return true
+}
+
+func isOdd(one rune) bool {
+	plain := 'a' <= one && one <= 'z' || 'A' <= one && one <= 'Z' || '0' <= one && one <= '9' ||
+		strings.ContainsRune("-._~", one)
+	return !plain
+}

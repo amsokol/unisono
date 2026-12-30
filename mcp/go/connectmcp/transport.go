@@ -40,7 +40,7 @@ type transport struct {
 
 func (t *transport) NewClientStream(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 	if spec.StreamType != connect.StreamTypeUnary {
-		return nil, connect.NewError(connect.CodeUnimplemented, "A tool of MCP does not stream.")
+		return nil, ofTheWay(connect.NewError(connect.CodeUnimplemented, "A tool of MCP does not stream."))
 	}
 	return &clientStream{ctx: ctx, transport: t, method: spec.Procedure, tool: path.Base(spec.Procedure)}, nil
 }
@@ -59,7 +59,7 @@ func (c *clientStream) CloseSend() error   { return nil }
 func (c *clientStream) Close() error       { return nil }
 
 func (c *clientStream) Send(message any) error {
-	return ofProgram.MarshalWrite(c.ctx, &c.input, message)
+	return ofTheWay(ofProgram.MarshalWrite(c.ctx, &c.input, message))
 }
 
 func (c *clientStream) Receive(message any) error {
@@ -67,6 +67,26 @@ func (c *clientStream) Receive(message any) error {
 		return io.EOF
 	}
 	c.read = true
+	return ofTheWay(c.receive(message))
+}
+
+// ofTheWay marks an error of a call as every transport of Connect does. A server whose method gives it on
+// then tells its own caller nothing of it.
+func ofTheWay(err error) error {
+	var said *connect.Error
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &said):
+		return connect.NewError(codeOf(err), err.Error()).WithCause(err).WithRemote()
+	case said.IsRemote():
+		return err
+	default:
+		return said.WithRemote()
+	}
+}
+
+func (c *clientStream) receive(message any) error {
 	request, err := c.request()
 	if err != nil {
 		return err

@@ -4,14 +4,14 @@
 package contract
 
 import (
-	"errors"
 	"slices"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/amsokol/unisono/library/go/unisono/internal/problem"
 )
 
 // A Contract is what a program takes a contract by: `UnisonoContract()` in the package of its code.
@@ -42,11 +42,11 @@ type Option struct {
 //
 // The code of a contract calls it, with a type for the errors of each method.
 func WithProblem(err error, service protoreflect.FullName, name string) *connect.Error {
-	said := find(err)
+	said := problem.Find(err)
 	named := connect.NewError(said.Code(), said.Message()).WithCause(err)
 	if said != nil && !said.IsRemote() {
 		for _, one := range said.Details() {
-			if !isName(one) {
+			if !problem.Is(one) {
 				named = named.WithDetail(one)
 			}
 		}
@@ -68,33 +68,10 @@ func WithProblem(err error, service protoreflect.FullName, name string) *connect
 //
 // The code of a contract calls it, with a type for the errors of each method.
 func ProblemOf[Problem ~string](err error, service protoreflect.FullName, names ...Problem) Problem {
-	said := find(err)
-	if said == nil {
+	_, info := problem.Info(problem.Find(err))
+	name := Problem(info.GetReason())
+	if info.GetDomain() != string(service) || !slices.Contains(names, name) {
 		return ""
 	}
-	for _, one := range said.Details() {
-		info := &errdetails.ErrorInfo{}
-		if !isName(one) || proto.Unmarshal(one.Value, info) != nil {
-			continue
-		}
-		if name := Problem(info.GetReason()); info.GetDomain() == string(service) && slices.Contains(names, name) {
-			return name
-		}
-		return ""
-	}
-	return ""
-}
-
-// find gives the error of Connect in this one, or nil. A client of connect-go puts it into another one.
-func find(err error) *connect.Error {
-	var said *connect.Error
-	if !errors.As(err, &said) {
-		return nil
-	}
-	return said
-}
-
-// isName knows a detail that names an error. Over gRPC its type may have an address before it.
-func isName(detail *connect.ErrorDetail) bool {
-	return connectproto.ErrorDetailToAny(detail).MessageIs((*errdetails.ErrorInfo)(nil))
+	return name
 }

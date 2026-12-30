@@ -33,6 +33,12 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 
 - Go, not ready yet: protoc-gen-unisono-go writes what a program takes a contract by, <package>.contract.go, beside the code of protoc-gen-go. With connect-go alone a method already gives an error by the name in its contract, CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(err), and whoever calls it tells it apart, CopiesServiceTakeCopyProblemOf(err), also when one of the two is written in Rust.
 - Go, not ready yet: the code of the options of the framework, for contracts that take them by a plain import, lies in library/go/generated.
+- Go, not ready yet: unisono.NewProgram makes a program of components from their contracts. It does not start when a contract promises what nobody does, when a rule of a contract is wrong, or when an address cannot be one. A component calls another one through memory (Nearby), over Connect or over MCP (At, OverMCP), and Open gives an http.ServeMux with all that is open. Only errors that the contract names go out by name, a panic ends the one call, and an answer that breaks the contract goes to nobody. An extension so far only carries options out and looks at the methods at the start; an input is not checked yet, and no call has a limit of time of its own.
+
+### Fixed
+
+- MCP for Go: every error that the transport for a client makes, such as when nobody answers, is now marked as one of a remote call, as the other transports of connect-go do. A method that gave such an error on sent its words to its own caller.
+- MCP for Go: a method that returns a nil *connect.Error as an error, or an error that panics when it is read, ends its own call as internal or unknown. Before, the whole program crashed.
 
 ### Internal
 

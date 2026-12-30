@@ -43,7 +43,7 @@ type wireDetail struct {
 func told(err error) *connect.Error {
 	var said *connect.Error
 	switch {
-	case !errors.As(err, &said):
+	case !errors.As(err, &said) || said == nil:
 		return connect.NewError(codeOf(err), "")
 	case said.IsRemote():
 		return connect.NewError(connect.CodeInternal, "")

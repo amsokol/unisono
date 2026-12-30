@@ -224,8 +224,7 @@ func call(server *connect.Server, spec connect.Spec, codec *connectproto.JSONCod
 			}
 		}
 		stream := &serverStream{ctx: ctx, codec: codec, input: asked.Params.Arguments}
-		if err := answer(ctx, server, info, stream); err != nil {
-			said := told(err)
+		if said := answer(ctx, server, info, stream); said != nil {
 			if refused, held := ctx.Value(refusalKey{}).(*refusal); held && said.Code() == connect.CodeUnauthenticated {
 				refused.err, refused.headers = said, info.ResponseHeader()
 			}
@@ -242,14 +241,15 @@ func call(server *connect.Server, spec connect.Spec, codec *connectproto.JSONCod
 	}
 }
 
-// answer runs the method for as long as whoever calls waits. The SDK runs each call in a goroutine
-// of its own, where a panic would end the whole program: here it ends the call. The log says where
-// it was and not with which value, for that often quotes what the code stumbled over.
-func answer(ctx context.Context, server *connect.Server, info *connect.CallInfo, stream *serverStream) (err error) {
+// answer runs the method for as long as whoever calls waits, and gives what they may know of its
+// error. The SDK runs each call in a goroutine of its own, where a panic would end the whole program:
+// here it ends the call, also one of an error that breaks when it is looked at. The log says where it
+// was and not with which value, for that often quotes what the code stumbled over.
+func answer(ctx context.Context, server *connect.Server, info *connect.CallInfo, stream *serverStream) (said *connect.Error) {
 	defer func() {
 		if why := recover(); why != nil {
 			slog.ErrorContext(ctx, "a method panicked", "method", info.Spec.Procedure, "stack", string(debug.Stack()))
-			err = connect.NewError(connect.CodeInternal, "")
+			said = connect.NewError(connect.CodeInternal, "")
 		}
 	}()
 	if limit := info.RequestHeader().Get(timeoutHeader); limit != "" {
@@ -261,7 +261,10 @@ func answer(ctx context.Context, server *connect.Server, info *connect.CallInfo,
 		defer cancel()
 		ctx, stream.ctx = limited, limited
 	}
-	return server.Call(ctx, info.Spec.Procedure, info, stream)
+	if err := server.Call(ctx, info.Spec.Procedure, info, stream); err != nil {
+		return told(err)
+	}
+	return nil
 }
 
 // text tells an agent of an error: its code, its name when it has the standard detail for one, and

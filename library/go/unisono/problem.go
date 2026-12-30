@@ -1,0 +1,119 @@
+package unisono
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
+	"google.golang.org/protobuf/proto"
+
+	problemv1 "github.com/amsokol/unisono/library/go/generated/unisono/problem/v1"
+	"github.com/amsokol/unisono/library/go/unisono/internal/problem"
+)
+
+// problems lets only those names of errors out that the method declares, and says of which service they are,
+// also when the logic has one from an extension.
+//
+// An error of a neighbour that the logic gives on goes out in other words: what it says and its details are
+// for the program that has called the neighbour.
+func (p *Program) problems(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		err := next(ctx, spec, stream)
+		if err == nil {
+			return nil
+		}
+		said, method := problem.Find(err), p.methods[spec.Procedure]
+		place, info := problem.Info(said)
+		line := slog.With("part", "unisono/problem", "method", method.Path)
+		switch {
+		case ctx.Err() != nil && isEnd(err, said):
+			return ended(ctx)
+		case said == nil:
+			// Only the log can say where to look.
+			line.ErrorContext(ctx, "the logic gave an error that tells whoever calls nothing", "types", typesOf(err))
+			return err
+		case said.IsRemote():
+			line.ErrorContext(ctx, "the logic gave on an error of a neighbour",
+				"code", said.Code().String(), "name", info.GetReason())
+			return ofANeighbour(said.Code())
+		case info == nil:
+			return err
+		}
+		declared, _ := proto.GetExtension(method.options, problemv1.E_Problems).([]string)
+		isOwn := info.GetDomain() == "" || info.GetDomain() == string(method.service)
+		if !isOwn || !slices.Contains(declared, info.GetReason()) {
+			line.ErrorContext(ctx, "the contract does not declare this problem",
+				"name", info.GetReason(), "of", info.GetDomain())
+			return connect.NewError(connect.CodeInternal, "The method failed in a way that its contract does not name.")
+		}
+		if info.GetDomain() != "" {
+			return err
+		}
+		info.Domain = string(method.service)
+		detail, broken := connectproto.NewErrorDetail(info)
+		if broken != nil {
+			// It was read from one, so it can be written.
+			return broken
+		}
+		named := connect.NewError(said.Code(), said.Message()).WithCause(err)
+		for at, one := range said.Details() {
+			if at == place {
+				one = detail
+			}
+			named = named.WithDetail(one)
+		}
+		return named
+	}
+}
+
+// isEnd tells whether an error says no more than that its call is over: the logic has it from its context,
+// or from a neighbour.
+func isEnd(err error, said *connect.Error) bool {
+	if said == nil {
+		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	}
+	return said.IsRemote() && (said.Code() == connect.CodeCanceled || said.Code() == connect.CodeDeadlineExceeded)
+}
+
+// ended is the error of a call that nobody waits for any more, or whose time is over.
+func ended(ctx context.Context) *connect.Error {
+	why := ctx.Err()
+	if errors.Is(why, context.DeadlineExceeded) {
+		return connect.NewError(connect.CodeDeadlineExceeded, "The call took too long.").WithCause(why)
+	}
+	return connect.NewError(connect.CodeCanceled, "The call broke off.").WithCause(why)
+}
+
+// typesOf gives those of an error and of all that it was made of. Its words may quote what a caller sent.
+func typesOf(err error) string {
+	types := fmt.Sprintf("%T", err)
+	switch made := err.(type) { //nolint:errorlint // It goes through all of them itself.
+	case interface{ Unwrap() []error }:
+		for _, one := range made.Unwrap() {
+			types += ", " + typesOf(one)
+		}
+	default:
+		if one := errors.Unwrap(err); one != nil {
+			types += ", " + typesOf(one)
+		}
+	}
+	return types
+}
+
+// What whoever calls can do something with: ask again later, or give more time. Of all the others they hear
+// the same.
+var passed = map[connect.Code]string{
+	connect.CodeUnavailable:      "Something that the method needs does not answer.",
+	connect.CodeDeadlineExceeded: "Something that the method needs took too long.",
+}
+
+func ofANeighbour(code connect.Code) *connect.Error {
+	if text, passes := passed[code]; passes {
+		return connect.NewError(code, text)
+	}
+	return connect.NewError(connect.CodeInternal, "Something that the method needs failed.")
+}

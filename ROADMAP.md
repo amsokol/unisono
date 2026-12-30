@@ -41,7 +41,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), and [MCP for connect-go](mcp/go/connectmcp).
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -90,14 +90,14 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 ### Go 3. A program and its components
 
-- [ ] **A program does not start with a promise that nobody keeps:** an option without an extension, wherever it stands; the tools of another contract; a component whose contract it was not given; two methods that would be one tool; an address that cannot be one.
-- [ ] **A neighbour in the same program is called through memory,** by `connectinprocess` of connect-go, which copies the message and never packs it. By itself it also hands on every value in the `context` of whoever calls, so the neighbour would learn who that is past the sign-in. Only the time and the end of the call may go along. `Nearby` gives the client for it.
-- [ ] **A neighbour in another program is called over Connect or MCP,** at `http://` alone, by the client that `At` gives, with `OverMCP("/mcp")` for the second. The client is one of our own: that of Go takes a proxy from the environment.
-- [ ] **What is open answers over every protocol at one address,** and MCP beside it. `Open` gives an `*http.ServeMux`, and the application puts its own addresses there. What is not there is refused in the way of the protocol that asks.
-- [ ] **Only the errors that the contract names go out by their names.** connect-go makes an `internal` without words of each error of a neighbour. `unavailable` and `deadline_exceeded` have to stay what they are, and the log has the name.
-- [ ] **A panic ends the one call.** connect-go leaves that to an interceptor. The log says where it was and not with which value.
-- [ ] **An answer that breaks the contract goes to nobody,** with protovalidate for Go. A rule that is wrong it tells only when it checks a message, also when it has read all of them before. So the start checks an empty one of each kind, the inner ones too, and does not begin: better than Rust, where the first call finds it.
-- [ ] **A stand-in takes the place of a neighbour in a test.** It needs nothing of the framework, but a test shows that the program holds it to the contract.
+- [x] **A program does not start with a promise that nobody keeps:** an option without an extension, wherever it stands; the tools of another contract; a component whose contract it was not given; two methods that would be one tool; an address that cannot be one.
+- [x] **A neighbour in the same program is called through memory,** by `connectinprocess` of connect-go, which copies the message and never packs it. By itself it also hands on every value in the `context` of whoever calls, so the neighbour would learn who that is past the sign-in. Only the time and the end of the call may go along. `Nearby` gives the client for it.
+- [x] **A neighbour in another program is called over Connect or MCP,** at `http://` alone, by the client that `At` gives, with `OverMCP("/mcp")` for the second. The client is one of our own: that of Go takes a proxy from the environment, and goes wherever an answer sends it.
+- [x] **What is open answers over every protocol at one address,** and MCP beside it. `Open` gives an `*http.ServeMux`, and the application puts its own addresses there. What is not there is refused in the way of the protocol that asks, for every service of a contract that the program has. Any other is left to the `ServeMux`: it lets nobody take "/" twice, and the pages of an application need it.
+- [x] **Only the errors that the contract names go out by their names.** connect-go makes an `internal` without words of each error of a neighbour. `unavailable` and `deadline_exceeded` have to stay what they are, and the log has the name.
+- [x] **A panic ends the one call.** connect-go leaves that to an interceptor. The log says where it was and not with which value.
+- [x] **An answer that breaks the contract goes to nobody,** with protovalidate for Go. A rule that is wrong it tells only when it checks a message, also when it has read all of them before. So the start checks an empty one of each kind, the inner ones too, and does not begin: better than Rust, where the first call finds it.
+- [x] **A stand-in takes the place of a neighbour in a test.** It needs nothing of the framework, but a test shows that the program holds it to the contract.
 
 **Done when** the books of the example are there in Go, without their orders, which need to know who calls. A component of a test calls them through memory, over Connect and over MCP, and a stand-in in their place. The like of those tests in [start.rs](example/library/rust/tests/start.rs) pass that need none of our extensions; one made for the tests takes the options that come later.
 
@@ -135,6 +135,7 @@ The logic of the loans, their test, the journal and the program `library` were w
 - [ ] _Decide:_ **work that does not look at its `context`.** Rust breaks it off at an `await`, and nothing in Go stops a goroutine. Proposed: whoever calls gets `deadline_exceeded` in time, the work keeps its place until it ends by itself, and a line of the log names the method.
 - [ ] **A call that does not arrive is let go in its time.** `net/http` reads on when the time of a call is over: half a body with half a second to go still held it after 3 seconds. The connection has to be given a time to read.
 - [ ] **A message has a largest size, and so has what it takes in the memory.** protobuf for Go has no limit for the second: 4 MiB of empty parts took 169 MiB. Rust refuses more than 32. Look first what can count the parts before they are read.
+- [ ] **What no method answers is refused before it is read,** and so is a form that a method does not take. `net/http` reads up to 256 KB of it first, to keep the connection.
 
 **Done when** the like of the tests in [program.rs](example/library/rust/tests/program.rs) about times, places, sizes and hanging up pass, and those of a neighbour in memory are the same as those over the network.
 

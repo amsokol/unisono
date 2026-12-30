@@ -1,0 +1,96 @@
+// Package books is the logic of the books. They stand in memory: how a component keeps its data is its
+// own affair.
+package books
+
+import (
+	"context"
+	"strings"
+	"sync"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
+
+	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
+)
+
+// Shelf is the shelf with the books.
+type Shelf struct {
+	mu    sync.Mutex
+	books []*booksv1.Book
+}
+
+// NewShelf gives a shelf with a few of them.
+func NewShelf() *Shelf {
+	book := func(id, title, author string, genre booksv1.Genre, copies int32) *booksv1.Book {
+		return booksv1.Book_builder{Id: &id, Title: &title, Author: &author, Genre: &genre, Copies: &copies}.Build()
+	}
+	return &Shelf{books: []*booksv1.Book{
+		book("dracula", "Dracula", "Bram Stoker", booksv1.Genre_GENRE_NOVEL, 2),
+		book("pride-and-prejudice", "Pride and Prejudice", "Jane Austen", booksv1.Genre_GENRE_NOVEL, 1000),
+		book("songs-of-innocence", "Songs of Innocence", "William Blake", booksv1.Genre_GENRE_POETRY, 1),
+	}}
+}
+
+// Books is the service for readers.
+func (s *Shelf) Books(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, s) }
+
+// Copies is the service for those who lend the books.
+func (s *Shelf) Copies(server *connect.Server) { booksv1.RegisterCopiesServiceHandler(server, s) }
+
+// FindBooks gives the books with this part in their title and of this genre.
+func (s *Shelf) FindBooks(_ context.Context, request *booksv1.FindBooksRequest) (*booksv1.FindBooksResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	part := strings.ToLower(request.GetTitle())
+	var found []*booksv1.Book
+	for _, book := range s.books {
+		ofGenre := !request.HasGenre() || book.GetGenre() == request.GetGenre()
+		if ofGenre && strings.Contains(strings.ToLower(book.GetTitle()), part) {
+			found = append(found, proto.CloneOf(book))
+		}
+	}
+	return booksv1.FindBooksResponse_builder{Books: found}.Build(), nil
+}
+
+// GetBook gives one book.
+func (s *Shelf) GetBook(_ context.Context, request *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	book := s.find(request.GetId())
+	if book == nil {
+		return nil, booksv1.BooksServiceGetBookProblem_BOOK_NOT_FOUND.With(notFound())
+	}
+	return booksv1.GetBookResponse_builder{Book: proto.CloneOf(book)}.Build(), nil
+}
+
+// TakeCopy takes a copy of a book off the shelf.
+func (s *Shelf) TakeCopy(_ context.Context, request *booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	book := s.find(request.GetId())
+	if book == nil {
+		return nil, booksv1.CopiesServiceTakeCopyProblem_BOOK_NOT_FOUND.With(notFound())
+	}
+	if book.GetCopies() == 0 {
+		return nil, booksv1.CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(
+			connect.NewError(connect.CodeFailedPrecondition, "All copies are lent."))
+	}
+	book.SetCopies(book.GetCopies() - 1)
+	return booksv1.TakeCopyResponse_builder{Book: proto.CloneOf(book)}.Build(), nil
+}
+
+// find gives the book itself, or nil: whoever answers with it takes a copy.
+func (s *Shelf) find(id string) *booksv1.Book {
+	for _, book := range s.books {
+		if book.GetId() == id {
+			return book
+		}
+	}
+	return nil
+}
+
+// notFound is what each method that asks for a book gives a name from its own contract.
+func notFound() error {
+	return connect.NewError(connect.CodeNotFound,
+		"The library has no book with this number. FindBooks gives those it has.")
+}

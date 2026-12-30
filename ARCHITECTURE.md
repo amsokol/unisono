@@ -85,7 +85,7 @@ Where the two descriptions go is said for each: `openapi=books.openapi.yaml` and
 
 **An application may lay the code out in another way,** such as in a folder for each plugin, with the modules of `protoc-gen-buffa-packaging`. With `packaging=false` our plugin writes no `lib.rs` but the contract alone, and `proto_module=crate::messages` tells it where the messages are. A [test](tests/packaging) does it.
 
-**In Go there is no program yet that takes a contract:** [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). The errors work already with connect-go alone, also when the neighbour is written in Rust: a method gives one by its name, `CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(err)`, and whoever calls it tells it apart, `CopiesServiceTakeCopyProblemOf(err)`. Only the names of the contract have a constant, so another one does not compile; a text in the place of a constant does. So does a `switch` that leaves a name out, and the linter `exhaustive` finds it.
+**In Go the package of a contract has `UnisonoContract()`,** by which [a program](#a-program-in-go) takes it. The errors work with connect-go alone too, also when the neighbour is written in Rust: a method gives one by its name, `CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(err)`, and whoever calls it tells it apart, `CopiesServiceTakeCopyProblemOf(err)`. Only the names of the contract have a constant, so another one does not compile; a text in the place of a constant does. So does a `switch` that leaves a name out, and the linter `exhaustive` finds it.
 
 **Messages that several contracts use** are a contract without services. In Rust it is a crate like the others, and the contracts that use it are generated with `extern_path=.common.v1=::common_api` for buffa and for connect-rust. In Go it is a package like the others, and `go_package_prefix` in `buf.gen.yaml` says where it lies.
 
@@ -147,6 +147,28 @@ It is the logic behind one or more services: a type with the interface that conn
 **Two programs that ask each other can wait for each other:** each answers with its last places the calls that need the other. Components that need each other belong into one program, or one of them does not wait for the answer.
 
 Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy. There is one exception: on Linux `SSL_CERT_FILE` and `SSL_CERT_DIR` say where the certificates of the system lie, as they do for other programs.
+
+### A program in Go
+
+It is not ready: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). There is what this section says, and nothing of the rest above: no program ends a call after a time of its own, counts the calls or checks an input, and an extension only carries options out and looks at the methods at the start. An agent hears of no task and no event yet, so `goes_on_in`, `goes_on` and `event` in a contract do nothing.
+
+```go
+program, err := unisono.NewProgram("library", version, contracts, extensions, unisono.WithMCPAt("/mcp/library"))
+copies, err := program.Component(shelf.Copies)                    // func (s *Shelf) Copies(server *connect.Server)
+desk, err := program.Component(NewDesk(program.Nearby(copies)).Loans)
+routes, err := program.Open(desk)                                 // an *http.ServeMux
+```
+
+- **A component** is one or more functions that put services into a server of connect-go, such as those of [the books](example/books/go/books/books.go).
+- **The way to a neighbour** is a `*connect.Client`, which the code of every contract takes: `program.Nearby(copies)`, `program.At("http://…")`, or `program.At("http://…", unisono.OverMCP("/mcp"))`. The errors of a neighbour are told apart as above, and one that the logic only passes on goes out as in Rust.
+- **A neighbour in the same program gets the time and the end of the call, and the headers that the logic gives to its client,** as one elsewhere does. Text that is not UTF-8 does not reach it either. Of what the logic keeps in its `context` it learns nothing.
+- **A stand-in** is a type with `Unimplemented…Handler` of connect-go inside and only those methods that a test needs. The program holds it to the contract too.
+- **A rule of a contract that is wrong stops the start.** In Rust the first call finds it.
+- **An error that is not of Connect** goes out without its words, as connect-go has it: as `canceled` or `deadline_exceeded` when it is that of a `context`, and else as `unknown`. The log names its types.
+- **A panic** ends the one call. One in a goroutine that the logic has begun itself ends the program: Go lets nobody else catch it.
+- **A service that is in no contract of the program** is refused by the `ServeMux` with a plain 404, which a client of each protocol reads as "unimplemented". So "/" and "GET /" are free for the pages of the application, but no pattern such as "/{a}/{b}", at which the `ServeMux` panics: it fits the addresses of the program and others.
+- **The server is that of the application so far.** For gRPC without TLS it has to be told to speak HTTP/2: `server.Protocols.SetUnencryptedHTTP2(true)`, and `SetHTTP1(true)` for the others.
+- **The log** is `slog.Default()`. Its lines have the parts below as `part`, `unisono/limits`, and beside it the method.
 
 ### The log
 

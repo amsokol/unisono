@@ -139,6 +139,7 @@ func TestItNeedsLittle(t *testing.T) {
 		if strings.Contains(first, ".") && !slices.ContainsFunc([]string{
 			"connectrpc.com/connect/v2", "google.golang.org/protobuf/", "google.golang.org/genproto/googleapis/rpc/",
 			"github.com/amsokol/unisono/library/go/unisono/contract",
+			"github.com/amsokol/unisono/library/go/unisono/internal/problem",
 		}, func(known string) bool { return strings.HasPrefix(one, known) }) {
 			t.Errorf("it needs %s", one)
 		}
