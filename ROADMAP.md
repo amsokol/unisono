@@ -5,6 +5,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 ## How to go by it
 
 - **The list goes from top to bottom.** The next task is the first one without a tick. "Go on with the list" from the owner means: take it, bring it to its commit on the local `main`, then take the one after it. A push and a release need a word of their own; say when a release is worth it.
+- **Go has a list of its own,** [below](#go-all-that-rust-has), by the same rules: "Go on with Go" means that one.
 - **Look first whether it is still as the task says.** The code, connect-rust and the specifications go on.
 - **_Show first_:** whoever builds on the framework will see it in their code or contract. Show the owner the interface and an example of its use, and write the rest after their yes.
 - **_Decide_** is a choice of the owner. Bring it with one recommendation.
@@ -38,6 +39,139 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 - [x] **It ends after the longest time that a call may take,** the second number of `with_time_for_a_call`, 60 seconds when nobody says another: [a component](ARCHITECTURE.md#a-component). Before, it had no time unless its client was given one, and a neighbour in another program that fell silent held the task for ever.
 
+## Go: all that Rust has
+
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, and [MCP for connect-go](mcp/go/connectmcp).
+
+**It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
+
+- **It goes by the rules above,** from Go 1 to Go 11. Go 8 needs none of the others, so it can be done at any time, also by a second agent.
+- **[ARCHITECTURE.md](ARCHITECTURE.md) is the measure.** What it says of a program holds for Go too. Where Go cannot do it, the owner hears of it before the code, and it is said there.
+- **Each test in [example/library/rust/tests](example/library/rust/tests) and in the crates gets its like in Go,** in the stage that brings what it looks at, or a word on why Go needs none.
+- **Nothing is shown first here.** An application takes each stage as soon as it is committed, from the folder or by the commit, and what it finds out there changes the interface. So each commit leaves something that an application can build with, and its message says what is new and what has changed for it.
+- **The README offers Go only from Go 10 on.** Before that it says how far Go is.
+- **What is said below of Go and its modules** was tried or read in their code on 2026-12-30: Go 1.27.5, connect-go 2.2.0, go-sdk 1.9.1, protobuf 1.36.12, OpenTelemetry 1.48.0.
+
+### Go 1. How it looks
+
+- [ ] **The whole of it is written down before the first code,** so that no stage turns over the one before: a component that calls a neighbour, its test with a stand-in, an extension, and the program `library` of the example, each beside its like in Rust. Proposed: the words of Rust, `Program`, `Component`, `Nearby`, `At`, `Open`, `Serve`, with a `context.Context` and errors as Go has them. The numbers of a program are given to `NewProgram` at once, `unisono.CallsAtOnce(100)`, so nobody can set one too late, as in Rust after `nearby`.
+- [ ] _Decide:_ **the names of the packages.** Proposed: as `mcp/go/connectmcp` has it, the folder of the language and in it the package, `library/go/unisono`, `extensions/sign-in/go/signin`, `extensions/otel/go/unisonootel`. There stays one module, as [the rule](.claude/rules/repository-layout.md) wants it.
+- [ ] _Decide:_ **the licences for modules of Go.** `deny.toml` allows Apache 2.0, MIT and Unicode 3.0, and nobody holds the modules of Go to it. protobuf for Go itself is under BSD 3-Clause, and so is what protovalidate reads its rules with. Proposed: to allow it for Go.
+- [ ] _Decide:_ **what the changelog says of a part that is not ready.** Proposed: `Added`, with "Go, not ready yet" in the text, and no change of it is `Breaking` before the README offers it.
+- [ ] **The gate looks at Go as it looks at Rust:** `deny:go` for vulnerabilities, with `govulncheck`, and for the licences; on Linux the tests run with the race detector.
+
+**Done when** the names are decided, the whole of it stands in the plan of this stage, and `mise run gate` fails on a module with a known vulnerability or with another licence.
+
+### Go 2. A contract
+
+- [ ] **`protoc-gen-unisono-go` writes `<package>.contract.go`** beside the code of `protoc-gen-go`: `Contract`, by which a program takes the contract, and for each method a type with its errors. All of a contract lies in one package in Go, where Rust has a module for each service, so the names begin with the service, as those of connect-go do.
+- [ ] **The names of the options stand in it.** The code of `protoc-gen-go` knows only their numbers, and a program that does not start has to name the option that nobody carries out.
+- [ ] **The descriptions for an agent stand in it as a text.** `go:embed` takes nothing from above its folder, and `books.mcp.json` lies there.
+- [ ] **An error has a type that says which one it is,** to give and to tell apart, `With` and `Of` as in Rust. A wrong name does not compile. A `switch` that leaves one out does, so the linter `exhaustive` looks after it, here and in what the README tells an application.
+- [ ] **The options of the framework have their code in one place,** in the library. Go takes each file of proto once: a second one with the same name stops the program at the start.
+- [ ] **The loans have code in Go too,** and messages that several contracts use are tried, as [ARCHITECTURE.md](ARCHITECTURE.md#what-is-made-of-it) has them.
+
+**Done when** `gen:check` holds the code of both contracts, and the plugin refuses what that for Rust refuses: a method that streams, an option that it does not know.
+
+### Go 3. A program and its components
+
+- [ ] **A program does not start with a promise that nobody keeps:** an option without an extension, wherever it stands; the tools of another contract; a component whose contract it was not given; two methods that would be one tool; an address that cannot be one.
+- [ ] **A neighbour in the same program is called through memory,** by `connectinprocess` of connect-go, which copies the message and never packs it. By itself it also hands on every value in the `context` of whoever calls, so the neighbour would learn who that is past the sign-in. Only the time and the end of the call may go along.
+- [ ] **A neighbour in another program is called over Connect or MCP,** at `http://` alone. The client is one of our own: that of Go takes a proxy from the environment.
+- [ ] **What is open answers over every protocol at one address,** and MCP beside it. What is not there is refused in the way of the protocol that asks.
+- [ ] **Only the errors that the contract names go out by their names.** connect-go makes an `internal` without words of each error of a neighbour. `unavailable` and `deadline_exceeded` have to stay what they are, and the log has the name.
+- [ ] **A panic ends the one call.** connect-go leaves that to an interceptor. The log says where it was and not with which value.
+- [ ] **An answer that breaks the contract goes to nobody,** with protovalidate for Go. A rule that is wrong it tells only when it checks a message, also when it has read all of them before. So the start checks an empty one of each kind, the inner ones too, and does not begin: better than Rust, where the first call finds it.
+- [ ] **A stand-in takes the place of a neighbour in a test,** one method at a time, and is held to the contract.
+
+**Done when** the books of the example are there in Go, without their orders, which need to know who calls. A component of a test calls them through memory, over Connect and over MCP, and a stand-in in their place. The like of those tests in [start.rs](example/library/rust/tests/start.rs) pass that need none of our extensions; one made for the tests takes the options that come later.
+
+### Go 4. Extensions
+
+- [ ] **The interface of an extension.** An interceptor of connect-go stands around everything, and the message is read by the code of the method, inside of all of them. So one that opens a transaction before the work would open it for a call that has not arrived, or breaks a limit. Proposed: the steps of Rust, with the call read between the head and the work, and a type to embed that does nothing in all of them.
+- [ ] **The order is that of the list,** for a call through memory as for one over the network, and at the address of MCP too.
+- [ ] **Whoever follows a call hears of its end once,** whatever becomes of it: refused before it was read, broken off on its way, stopped, or broken by an extension.
+- [ ] **`Knowing` tells the extensions something of a piece of work,** and what goes out to a neighbour in it takes that along.
+- [ ] **`InputCheck` refuses a wrong input at its place in the list.** Whoever sent it reads field by field what is wrong, in no more than about 2 KB. So far MCP for connect-go only tells an agent the limits.
+- [ ] **`log.Calls` writes a line for each call,** and every line that is written during a call has its number and its method. The number goes along to the neighbours by `traceparent`.
+- [ ] **The journal of the example** is there in Go, with its own option, and the library knows nothing of it.
+
+**Done when** the like of the tests of extensions in [program.rs](example/library/rust/tests/program.rs) pass, those with `followed` in their names among them.
+
+### Go 5. Sign-in
+
+- [ ] _Decide:_ **what reads a token.** Proposed: `golang-jwt/jwt`, for the signature and the claims alone. `go-oidc` brings a set of keys of its own, and ours has to renew them after 5 minutes, use them for up to an hour without the issuer, and ask once for all who wait.
+- [ ] **A token is checked as in Rust:** RS256 alone, the issuer, the audience, the time; and a stranger is told where to sign in, with the document of RFC 9728.
+- [ ] **`Caller` says who calls,** and a neighbour gets the same token.
+- [ ] **A goroutine calls in the name of whoever its `context` names.** In Rust a task of its own calls in nobody's name. What becomes of a `context` that outlives its call is tried and said in ARCHITECTURE.md.
+- [ ] **`OwnToken`:** a program calls in its own name where it says so, and the token is renewed while the old one holds.
+- [ ] **An issuer made up for tests** comes in a package of its own.
+- [ ] **The loans and the orders of the example** are there in Go. They ask who calls.
+- [ ] **The programs `library`, `books` and `loans` in Go,** and a task in the gate that starts the tests from outside with them, by `PROGRAMS`. It leaves out what later stages bring, by name, and the list of these gets shorter with each.
+
+**Done when** [main.rs](tests/outside/main.rs), [protocols.rs](tests/outside/protocols.rs), [tokens.rs](tests/outside/tokens.rs) and [agent.rs](tests/outside/agent.rs) pass with the programs in Go, in all three forms, but for the field that is not there, which Go 8 brings. The tests of the loans alone pass without the code of the books.
+
+### Go 6. The time, the place and the size of a call
+
+- [ ] **A call has a place from when it has arrived as a whole until its work is done:** 100 at once, up to 10 seconds of waiting, and none for a neighbour in the same program. Over MCP it has one before its JSON is read.
+- [ ] **A read ends when nobody waits for it, and a change is carried to its end,** with 30 and 60 seconds, as [a component](ARCHITECTURE.md#a-component) has it. A chain of calls has one time, and a call from outside of any call has the longest.
+- [ ] _Decide:_ **work that does not look at its `context`.** Rust breaks it off at an `await`, and nothing in Go stops a goroutine. Proposed: whoever calls gets `deadline_exceeded` in time, the work keeps its place until it ends by itself, and a line of the log names the method.
+- [ ] **A call that does not arrive is let go in its time.** `net/http` reads on when the time of a call is over: half a body with half a second to go still held it after 3 seconds. The connection has to be given a time to read.
+- [ ] **A message has a largest size, and so has what it takes in the memory.** protobuf for Go has no limit for the second: 4 MiB of empty parts took 169 MiB. Rust refuses more than 32. Look first what can count the parts before they are read.
+
+**Done when** the like of the tests in [program.rs](example/library/rust/tests/program.rs) about times, places, sizes and hanging up pass, and those of a neighbour in memory are the same as those over the network.
+
+### Go 7. The end of a program, its health and its log
+
+- [ ] **`Serve` answers over HTTP/1.1 and HTTP/2 without TLS,** lets a connection without a call rest for 100 seconds, and gives the calls that have begun 20 seconds when the program stops. It listens for the word to stop from the beginning.
+- [ ] **A stop loses no answer.** `net/http` keeps a connection of HTTP/2 for a second after GOAWAY, by its code, which is what [Rust waits for](#1-a-stop-loses-no-answer). The test that is described there is written here first.
+- [ ] **`health`:** whether the program runs, and whether it can work, with one check for all who ask at once.
+- [ ] **The log stands on `log/slog`,** as text or JSON, and a part of it can be made quieter but no library louder. Its parts and lines are those of [the table](ARCHITECTURE.md#the-log), and none holds what a call says.
+
+**Done when** the like of the tests about stopping, resting connections and the log pass.
+
+### Go 8. MCP as in Rust
+
+It is of use at once to whoever takes `connectmcp` without the framework. go-sdk knows neither tasks nor events, but takes methods and answers of others: a tool that answers with a task, and `tasks/get`, were tried.
+
+- [ ] **An agent that names a field which is not there** hears which fields there are.
+- [ ] **Tasks:** an agent hears by itself how long work ends, from `goes_on_in` in the contract.
+- [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking.
+- [ ] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4.
+- [ ] **The place in a chain of calls stands in `_meta` too,** written and read.
+
+**Done when** [orders.rs](tests/outside/orders.rs) and [events.rs](tests/outside/events.rs) pass with the programs in Go, or, when these are not there yet, the like of the tests in [mcp/rust](mcp/rust) do; and [the table](#what-an-agent-can-use) says no more "in Go not yet".
+
+### Go 9. The chain of calls
+
+- [ ] **Look first what others already do:** `otelconnect` 0.12.1 makes steps for connect-go 2, and `otelslog` sends lines of `slog`. What is missing against [ARCHITECTURE.md](ARCHITECTURE.md#the-chain-of-calls) is written down, and then it is decided what is taken.
+- [ ] **The steps and the lines go to one collector,** with the names of the conventions, and a call is one chain through programs in both languages.
+- [ ] **Nothing in the environment changes that.** The modules of OpenTelemetry for Go read variables `OTEL_…` by themselves, and the framework reads none.
+- [ ] **No call waits for the collector.** What is lost the log counts, and `Finish` sends the last of it for up to 5 seconds.
+- [ ] **What a call waits for at the issuer is a step,** and a renewal beside the calls is a chain of its own.
+- [ ] **A collector made up for tests** comes in a package of its own.
+
+**Done when** [telemetry.rs](tests/outside/telemetry.rs) passes with the programs in Go, so nothing is left out any more, and the like of the [tests of the example](example/library/rust/tests/telemetry.rs) pass.
+
+### Go 10. An application in Go
+
+- [ ] **`unisono borders` holds the border in Go too.** There the types say who carries out a service, so nothing has to be read as text. An application may have components in both languages.
+- [ ] **Look first at two checks of [dedo](https://github.com/raveesh-me/dedo) 0.42.0,** a framework in Go with nearly the same idea, under Apache 2.0 and archived: `dedo modules` finds parts that need each other in a circle, and `dedo vet` an error that the code gives and the contract does not name. What the code of ours already makes impossible needs no check.
+- [ ] **The skills for Go.** Proposed: a component and an extension have one for each language, because an agent reads only what it needs. What stands in both is said once.
+- [ ] **The README says how Go is taken,** and `test:application` sets up an application in Go with it, compiles it, and sees that whoever takes the library alone gets nothing of OpenTelemetry.
+- [ ] **`mise run measure` shows how long a call between two components takes in Go,** beside that in Rust.
+- [ ] **The table [below](#where-proto-gets-in-the-way) says how it is in Go,** such as with fields that are always there.
+
+**Done when** an agent that has nothing but the README, the skills and a contract makes a component in Go that passes every check.
+
+### Go 11. Two languages
+
+- [ ] **The books in one language and the loans in the other,** both ways round, over Connect and over MCP: the tests from outside run with such a folder too, those of the chain of calls among them.
+- [ ] **All of it runs on every system** of a release, and the archives bring the new plugin.
+- [ ] **README and ARCHITECTURE.md say that Go is ready,** and nowhere stands any more that it has less.
+
+**Done when** the gate and a release are green with it.
+
 ## Agents side by side
 
 It is [what the framework is made for](README.md#why-it-is-made), and nobody knows yet whether it succeeds. What helps them is built: names of errors that the compiler knows, stand-ins for neighbours that are not written yet, a check for changes that break callers, skills. The rest can only be seen in an application, so it is not on the list.
@@ -55,7 +189,6 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | TLS to a neighbour, with the certificates that the system trusts. Now only `http://` is taken | a neighbour behind a network that is not trusted |
 | _Decide:_ the word for a component that another one calls, now "neighbour". A new word breaks every program, so later is dearer | before a second application |
 | In JSON a program in Rust refuses the whole answer when it holds a value of an enum that is newer than the program. In the binary form of proto it does not | a program in Rust that calls another over MCP |
-| Go: the library, sign-in and the example, and the limits of the fields, which MCP for connect-go only tells to an agent, and the tasks and events of MCP, which go-sdk 1.9 does not know. It is done when a component in Go calls one in Rust and is called by it, and its example passes the tests from outside. Look first at [dedo](https://github.com/raveesh-me/dedo) 0.42.0, a framework in Go with nearly the same idea, open under Apache 2.0 and no longer developed in the open. Two of its checks are worth having: `dedo modules` finds modules that need each other in a circle, and `dedo vet` an error that the code gives and the contract does not name, which in Rust the compiler finds | an application with a program in Go |
 | _Show first:_ a component says in its own words how its long work stands, such as "40 of 212 are done". Now an agent gets only the comment of the state. MCP has room for any text, `statusMessage` of a [task](https://modelcontextprotocol.io/extensions/tasks/overview), and Claude Code [shows it](https://code.claude.com/docs/en/mcp) in `/tasks`; whether the agent itself gets it is not tried. Proposed: an option marks one field of the answer, its text goes there while the work goes on, and without a text the comment does; a field that is no text or has no longest length is refused, and so is a second one | an application in which a person has to see how long work gets on |
 | Methods that stream | an application that needs one |
 | The two other ways in which MCP delivers [events](https://modelcontextprotocol.io/extensions/events/overview): a stream, and a call to an address of the agent. In a contract each is one more value of `unisono.mcp.v1.Delivery`, and the method that tells what is new stays as it is. The rule for changes that break has to learn then that a way is gone | an agent that does not ask, or for which every 5 seconds is too late |

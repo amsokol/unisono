@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- ROADMAP.md says stage by stage how Go gets all that Rust has: the library, the extensions, MCP and what an application needs.
+
 ## 0.7.3 - 2026-12-30
 
 ### Added

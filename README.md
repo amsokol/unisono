@@ -13,7 +13,7 @@ flowchart LR
     end
 ```
 
-**Status: early.** It works for Rust. For Go there is only MCP so far, and the rest comes later: [ROADMAP.md](ROADMAP.md).
+**Status: early.** It works for Rust. For Go there is only MCP so far, and the rest comes stage by stage: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has).
 
 ## Why it is made
 
