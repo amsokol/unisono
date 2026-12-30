@@ -44,6 +44,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Internal
 
 - The roadmap is a list that goes from top to bottom: first that nobody holds a program up from outside, then one time for a chain of calls, long work and approvals, a token for the program itself. What waits for its case stands apart, with the case.
+- The roadmap has a new order: first long work as tasks of MCP, then the rest. What the owner has decided stands in the tasks.
 
 ## 0.6.0 - 2026-12-29
 
