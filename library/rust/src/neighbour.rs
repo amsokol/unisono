@@ -114,9 +114,12 @@ impl Neighbour {
     }
 }
 
-/// A client takes no larger answer than the program takes a call.
+/// A client takes no larger answer than the program takes a call, and waits no longer than a call may
+/// take. It has a time of its own because a task may call that no call has begun, and then nothing
+/// else ends it.
 fn held_to(bounds: &Bounds, client: ClientConfig) -> ClientConfig {
     client
+        .with_default_timeout(bounds.at_most)
         .with_default_max_message_size(bounds.message)
         .with_default_element_memory_limit(bounds.parts())
 }

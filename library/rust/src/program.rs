@@ -187,6 +187,10 @@ impl Program {
     /// The work of a change has a time of its own from its place on, because it is carried to its end
     /// also when nobody waits any more: what its caller gives it, but no less than the first of the two.
     ///
+    /// A call to a neighbour from a task that no call has begun, such as a job of the night, has
+    /// `at_most` too, unless its client says another time by `with_default_timeout`. A longer one
+    /// helps only when the neighbour allows it: its program has such a longest time too.
+    ///
     /// # Errors
     ///
     /// When the first is zero, or longer than the second.
@@ -327,8 +331,8 @@ impl Program {
         Neighbour::nearby(self, component)
     }
 
-    /// The way to a component in the program at this address: over Connect. It keeps the
-    /// [largest message](Self::with_largest_message) that the program has now, so set it before.
+    /// The way to a component in the program at this address: over Connect. It keeps the times and
+    /// sizes that the program has now, so set them before.
     ///
     /// # Errors
     ///

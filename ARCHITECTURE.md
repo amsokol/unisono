@@ -103,7 +103,7 @@ It is the logic behind one or more services: a type with the interface that conn
 - **The logic learns of it,** `call.extensions().get::<CancellationToken>()`. A change that takes long can stop where it is safe. A read needs it for what does not end with it: a long calculation without an `await`, a thread or a task of its own.
 - **Work has an end.** A change gets at least 30 seconds and at most 60, whatever the caller says; a read gets the time that the caller waits, 30 seconds when they do not say it, and at most 60 too. The program can set both numbers. After it the work is broken off at an `await`, and for the data it is as if the program had crashed there. What must happen as a whole is done in one transaction.
 - **A chain of calls has one time.** A neighbour gets no more than what is left of the work that needs it, in memory, over Connect and over MCP, so no read goes on behind work that has ended. A client that is given less, by `with_default_timeout`, asks for less. A change has its own time also as a neighbour.
-- **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name, and a neighbour that wants to know who calls refuses it, also when the task knows who they were, unless it says that [the program itself](#an-extension) calls. Nor has it a time: a neighbour over the network that never answers holds it for ever, unless its client is given one by `with_default_timeout`.
+- **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name, and a neighbour that wants to know who calls refuses it, also when the task knows who they were, unless it says that [the program itself](#an-extension) calls. It may go on for as long as it likes, and each call that it makes has the longest time that a call may take, 60 seconds, from the first extension to the end of the answer. So a neighbour that falls silent holds nobody for ever: the call ends with `deadline_exceeded`. The neighbour hears of this time too, so a read may take 60 seconds there and not 30. Whoever needs another time gives it to the client by `with_default_timeout`; a longer one helps only when the program of the neighbour allows as much, by `with_time_for_a_call`.
 
 ## A program
 
@@ -113,7 +113,7 @@ It is the logic behind one or more services: a type with the interface that conn
 | -------------------------- | ------------------------------------------------------------------------------- |
 | `with_mcp_at`              | answers MCP at another address than `/mcp`                                      |
 | `with_calls_at_once`       | says how many calls it answers at once: 100, when it is not said                |
-| `with_time_for_a_call`     | says how long a call may take when its caller names no time, and how long at most: 30 and 60 seconds |
+| `with_time_for_a_call`     | says how long a call may take when its caller names no time, and how long at most: 30 and 60 seconds. The second is also the time of a call from a task of its own |
 | `with_time_to_wait`        | says how long a call waits for its place: 10 seconds                             |
 | `with_time_to_finish`      | says how long calls may still take when the program stops: 20 seconds            |
 | `with_time_to_rest`        | says how long a connection stays without a call, and how long the head of one may take: 100 seconds |

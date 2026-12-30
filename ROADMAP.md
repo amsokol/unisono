@@ -36,10 +36,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 4. A call from a task of its own has an end
 
-- [ ] _Decide:_ **it ends after the longest time that a call may take,** the second number of `with_time_for_a_call`, 60 seconds when nobody says another. Now it [has no time](ARCHITECTURE.md#a-component) unless its client is given one, which is easily forgotten, and a neighbour in another program that takes the connection and says nothing, or stops in the middle of its answer, holds the task for ever.
-  - **Proposed:** each client of a neighbour has this time from the start. It covers the whole call: the extensions, the wait and the reading of the answer. Whoever needs another one says it by `with_default_timeout`, as before. The task itself may go on for as long as it likes.
-
-  **Done when** a call from such a task ends in time with `deadline_exceeded`, in memory, over Connect and over MCP, with `OwnToken::during` and without it, when the neighbour is silent and when it stops in the middle of its answer; those who follow the call hear of its end; a call inside of another one goes as before; and neither ARCHITECTURE.md nor the skill says that there is no time.
+- [x] **It ends after the longest time that a call may take,** the second number of `with_time_for_a_call`, 60 seconds when nobody says another: [a component](ARCHITECTURE.md#a-component). Before, it had no time unless its client was given one, and a neighbour in another program that fell silent held the task for ever.
 
 ## Agents side by side
 

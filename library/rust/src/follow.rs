@@ -9,7 +9,7 @@ use std::{
     },
     task::{Context, Poll},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -127,9 +127,14 @@ impl Followers {
     }
 }
 
+/// Whoever calls has begun to count so much before it is known here how long they wait.
+const BEFORE: Duration = Duration::from_millis(5);
+
 impl Drop for Followers {
     fn drop(&mut self) {
-        let is_late = self.until.is_some_and(|until| until <= Instant::now());
+        let is_late = self
+            .until
+            .is_some_and(|until| until <= Instant::now() + BEFORE);
         self.tell(End::Stopped(if thread::panicking() {
             ErrorCode::Internal
         } else if is_late {
@@ -264,4 +269,31 @@ pub(crate) fn refusal(status: StatusCode, body: &[u8]) -> Result<(), ConnectErro
         };
         ConnectError::new(code, "").with_http_status(status)
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Hears(Arc<Mutex<Option<ErrorCode>>>);
+
+    impl Follow for Hears {
+        fn ended(self: Box<Self>, how: End<'_>) {
+            *self.0.lock().unwrap() = how.code();
+        }
+    }
+
+    #[test]
+    fn a_call_is_late_also_when_its_caller_began_to_count_a_moment_before() {
+        for (left, code) in [
+            (Duration::from_millis(2), ErrorCode::DeadlineExceeded),
+            (Duration::from_mins(1), ErrorCode::Canceled),
+        ] {
+            let heard = Arc::default();
+            let those: Vec<Box<dyn Follow>> = vec![Box::new(Hears(Arc::clone(&heard)))];
+            let until = Some(Instant::now() + left);
+            drop(Followers { those, until });
+            assert_eq!(*heard.lock().unwrap(), Some(code), "{left:?}");
+        }
+    }
 }

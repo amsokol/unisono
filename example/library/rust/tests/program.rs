@@ -1414,14 +1414,15 @@ mod program {
         asked
     }
 
-    /// Through memory a call is held to the same as from outside.
+    /// Through memory a call is held to the same as from outside. That of a task of its own has the
+    /// longest time that there is.
     #[tokio::test]
     async fn the_times_and_sizes_hold_for_a_neighbour_in_memory() {
         let mut ends = Vec::new();
         for (most, seconds) in [(1000, 5), (10 << 20, 90)] {
             let slow = Slow::default();
             let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
-            let program = call_takes(seconds, 200)(program.unwrap()).with_largest_message(most);
+            let program = call_takes(1, seconds)(program.unwrap()).with_largest_message(most);
             let services = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
             let logic = program.component(services).unwrap();
             let books = program.nearby(&logic).client(BooksServiceClient::new);
@@ -1689,6 +1690,183 @@ mod program {
             let until = slow.0.until.lock().unwrap().unwrap() - begun;
             has_no_more_than(until, seconds, "the time of the neighbour");
         }
+    }
+
+    /// It takes every connection and gives each this much of an answer, and then nothing.
+    async fn falls_silent_after(part: &'static str) -> Uri {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            loop {
+                let (mut call, _) = listener.accept().await.unwrap();
+                // Whoever has gone already takes nothing from the others.
+                let _ = call.read(&mut [0; 4096]).await;
+                let _ = call.write_all(part.as_bytes()).await;
+                held.push(call);
+            }
+        });
+        address.parse().unwrap()
+    }
+
+    /// A program whose calls take 100 milliseconds when nobody says more, and `LONGEST` at most.
+    fn hurries(mut extensions: Vec<Arc<dyn Extension>>) -> Program {
+        extensions.extend(ignores());
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions);
+        let program = program.unwrap();
+        let usually = Duration::from_millis(100);
+        program.with_time_for_a_call(usually, LONGEST).unwrap()
+    }
+
+    const LONGEST: Duration = Duration::from_secs(1);
+
+    /// Does this in a task of its own, and gives the code of the error with which it ends, and how long
+    /// it took.
+    async fn beside<Answer: Send + 'static>(
+        job: impl Future<Output = Result<Answer, ConnectError>> + Send + 'static,
+    ) -> (Option<ErrorCode>, Duration) {
+        let begun = Instant::now();
+        let job = tokio::spawn(async move { job.await.err() });
+        let end = time::timeout(Duration::from_secs(5), job).await;
+        let error = end.expect("it ends").unwrap();
+        (error.map(|error| error.code), begun.elapsed())
+    }
+
+    /// A neighbour hears of the time in whole milliseconds, and so it may end the call a little earlier.
+    fn is_late(end: (Option<ErrorCode>, Duration), after: Duration, which: &str) {
+        let (code, took) = end;
+        assert_eq!(code, Some(ErrorCode::DeadlineExceeded), "{which}");
+        let before = Duration::from_millis(20);
+        let is_so = took + before >= after && took < after + Duration::from_millis(800);
+        assert!(is_so, "{which}: {took:?}");
+    }
+
+    /// The token of a program, and what its neighbours need to know it.
+    async fn token_of_a_program() -> (Issuer, OwnToken, Settings) {
+        const CLIENT: &str = "library-nightly";
+        let (issuer, key) = (Issuer::start("test", "a-program").await, Key::new("one"));
+        issuer.publish(Some(vec![key.published()]));
+        issuer.know(CLIENT, "secret", &key, Duration::from_hours(1));
+        let own = OwnToken::new(&issuer.url, CLIENT, "secret").unwrap();
+        // Only the call itself is measured.
+        own.get().await.unwrap();
+        let mcp = Uri::from_static("http://library.test/mcp");
+        let settings = Settings::new(&issuer.url, "test", mcp);
+        (issuer, own, settings)
+    }
+
+    /// No other call ends together with it, and nobody else would end it.
+    #[tokio::test]
+    async fn a_call_from_a_task_of_its_own_ends_when_its_neighbour_falls_silent() {
+        const PROTO: &str =
+            "HTTP/1.1 200 OK\r\ncontent-type: application/proto\r\ncontent-length: 9\r\n\r\n<";
+        const EVENTS: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {";
+        let (_issuer, own, settings) = token_of_a_program().await;
+        let less = Duration::from_millis(100);
+        let more = Duration::from_secs(2);
+        let mut ways = JoinSet::new();
+        for (over_mcp, part, said, takes) in [
+            (false, "", None, LONGEST),
+            (false, PROTO, None, LONGEST),
+            (true, "", None, LONGEST),
+            (true, EVENTS, None, LONGEST),
+            // The client says another time.
+            (false, PROTO, Some(less), less),
+            (false, PROTO, Some(more), more),
+        ] {
+            let address = falls_silent_after(part).await;
+            let port = address.port_u16().unwrap();
+            let follows = Follows::default();
+            let sign_in = SignIn::new(&settings).unwrap();
+            let program = hurries(vec![Arc::new(follows.clone()), Arc::new(sign_in)]);
+            let mut neighbour = program.at(address).unwrap();
+            if over_mcp {
+                neighbour = neighbour.over_mcp("/mcp").unwrap();
+            }
+            let books = neighbour.client(|way, config| {
+                let config = match said {
+                    Some(said) => config.with_default_timeout(said),
+                    None => config,
+                };
+                BooksServiceClient::new(way, config)
+            });
+            let own = own.clone();
+            ways.spawn(async move {
+                for own in [None, Some(own)] {
+                    let which = format!("{over_mcp}, {part:?}, {said:?}, {}", own.is_some());
+                    let books = books.clone();
+                    let end = beside(async move {
+                        let asked = books.get_book(GetBookRequest::default().with_id("a-book"));
+                        match own {
+                            Some(own) => own.during(asked).await,
+                            None => asked.await,
+                        }
+                    });
+                    is_late(end.await, takes, &which);
+                    let seen = follows.seen().await;
+                    let late = format!("{port} {GET_BOOK} stopped deadline_exceeded");
+                    assert_eq!(seen, [late], "{which}");
+                }
+            });
+        }
+        while let Some(way) = ways.join_next().await {
+            way.unwrap();
+        }
+    }
+
+    /// In one program as between two. The time is that of a call, and not that of the task.
+    #[tokio::test]
+    async fn each_call_from_a_task_of_its_own_has_the_longest_time() {
+        /// Never gets what it adds to a call.
+        struct Waits;
+        impl Interceptor for Waits {}
+        #[async_trait]
+        impl Extension for Waits {
+            async fn send(&self, _: &Extensions, _: &mut HeaderMap) -> Result<(), ConnectError> {
+                pending().await
+            }
+        }
+
+        let slow = Arc::new(Slow::default());
+        let nearby = |program: &Program| {
+            let services = BooksServiceExt::register(Arc::clone(&slow), Router::new());
+            let services = CopiesServiceExt::register(Arc::clone(&slow), services);
+            program.nearby(&program.component(services).unwrap())
+        };
+        let neighbour = nearby(&hurries(Vec::new()));
+        let books = neighbour.client(BooksServiceClient::new);
+        let copies = neighbour.client(CopiesServiceClient::new);
+        let for_ever = || GetBookRequest::default().with_id("for-ever");
+
+        let asks = books.clone();
+        let end = beside(async move { asks.get_book(for_ever()).await });
+        is_late(end.await, LONGEST, "a read");
+        let end = beside(async move {
+            let asked = TakeCopyRequest::default().with_id("for-ever");
+            copies.take_copy(asked).await
+        });
+        is_late(end.await, LONGEST, "a change");
+        let (_issuer, own, settings) = token_of_a_program().await;
+        let signs_in = hurries(vec![Arc::new(SignIn::new(&settings).unwrap())]);
+        let asks = nearby(&signs_in).client(BooksServiceClient::new);
+        let end = beside(async move { own.during(asks.get_book(for_ever())).await });
+        is_late(end.await, LONGEST, "with a token of its own");
+        let waits = nearby(&hurries(vec![Arc::new(Waits)])).client(BooksServiceClient::new);
+        let end = beside(async move { waits.get_book(for_ever()).await });
+        is_late(end.await, LONGEST, "an extension");
+
+        // Each takes 300 milliseconds. A neighbour that is not told how long somebody waits would give
+        // it 100, and one time for all four would end the last.
+        let end = beside(async move {
+            for _ in 0..4 {
+                let asked = GetBookRequest::default().with_id("a-book");
+                books.get_book(asked).await?;
+            }
+            Ok(())
+        });
+        let (code, took) = end.await;
+        assert_eq!(code, None);
+        assert!(took > LONGEST, "{took:?}");
     }
 
     #[tokio::test]
