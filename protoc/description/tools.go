@@ -1,4 +1,4 @@
-package main
+package description
 
 import (
 	"bytes"
@@ -66,8 +66,9 @@ type schema = orderedmap.OrderedMap[string, json.RawMessage]
 
 func newSchema() *schema { return orderedmap.New[string, json.RawMessage]() }
 
-// tools describes those methods as tools and as events of MCP of which the contract says that they are.
-func tools(c *contract.Contract) ([]byte, error) {
+// Tools describes those methods as tools and as events of MCP of which the contract says that they are.
+// It is written in JSON.
+func Tools(c *contract.Contract) ([]byte, error) {
 	methods, err := c.Methods()
 	if err != nil {
 		return nil, err

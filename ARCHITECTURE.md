@@ -77,14 +77,19 @@ To take a value out breaks, as buf says.
 | `<package>.validate.rs` | Rust: the limits of the fields                                  | `protoc-gen-protovalidate-buffa`             |
 | `lib.rs`, `<package>.contract.rs` | Rust: the crate; `CONTRACT`, by which a program takes the contract; and a module for each service, `copies_service`, with a type for each method and its errors | `protoc-gen-unisono-rust`   |
 | `<file>.pb.go`, `<file>.connect.go` | Go: the messages, the interface of each service and its client | `protoc-gen-go`, `protoc-gen-connect-go` |
+| `<package>.contract.go` | Go: `UnisonoContract`, by which a program takes the contract; and for each method that names errors a type of them, such as `CopiesServiceTakeCopyProblem` | `protoc-gen-unisono-go` |
 
-**Which folders all this lies in is said by `buf.gen.yaml` alone,** in the `out` of each plugin; the framework knows none. In the example it is `generated`, beside the contract, with a folder for each language. The code of one language is one crate in Rust and one package in Go. A contract is one package of proto.
+**Which folders all this lies in is said by `buf.gen.yaml` alone,** in the `out` of each plugin; the framework knows none. In the example it is `generated`, beside the contract, with a folder for each language. The code of one language is one crate in Rust and one package in Go, which no other contract shares. A contract is one package of proto.
 
 Where the two descriptions go is said for each: `openapi=books.openapi.yaml` and `mcp=books.mcp.json`. Whoever needs one alone names one.
 
 **An application may lay the code out in another way,** such as in a folder for each plugin, with the modules of `protoc-gen-buffa-packaging`. With `packaging=false` our plugin writes no `lib.rs` but the contract alone, and `proto_module=crate::messages` tells it where the messages are. A [test](tests/packaging) does it.
 
-**Messages that several contracts use** are a contract without services. In Rust it is a crate like the others, and the contracts that use it are generated with `extern_path=.common.v1=::common_api` for buffa and for connect-rust.
+**In Go there is no program yet that takes a contract:** [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). The errors work already with connect-go alone, also when the neighbour is written in Rust: a method gives one by its name, `CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(err)`, and whoever calls it tells it apart, `CopiesServiceTakeCopyProblemOf(err)`. Only the names of the contract have a constant, so another one does not compile; a text in the place of a constant does. So does a `switch` that leaves a name out, and the linter `exhaustive` finds it.
+
+**Messages that several contracts use** are a contract without services. In Rust it is a crate like the others, and the contracts that use it are generated with `extern_path=.common.v1=::common_api` for buffa and for connect-rust. In Go it is a package like the others, and `go_package_prefix` in `buf.gen.yaml` says where it lies.
+
+**The code in Go of our own options** lies in one place for everybody, `library/go/generated`, because Go takes a file of proto once in a program. A contract that has them by `import option` does not need it. One that has them by a plain `import`, as before the edition 2024, says so in its `buf.gen.yaml`, under `managed`: a `go_package_prefix` with `path: unisono` and the value `github.com/amsokol/unisono/library/go/generated`. The limits have a place of their own too, which `disable` leaves as it is: `file_option: go_package` with `path: buf/validate`.
 
 **buf takes nothing from the Buf Schema Registry,** neither here nor in an application: no `deps`, no `remote`. mise brings the plugins and the protos of others, and [one script](scripts/mise/protos.py) puts these where buf finds them.
 
@@ -263,7 +268,7 @@ extensions/  the code of the extensions that come with the framework
 library/     what a program is made with
 mcp/         MCP as one more protocol of Connect
 proto/       the options of the framework
-protoc/      our plugins of protoc, in Go: they write the descriptions, and the code by which Rust takes a contract
+protoc/      our plugins of protoc, in Go: they write the descriptions, and the code by which a program takes a contract
 scripts/     the tasks of mise that are longer than one command, in Python
 skills/      what the agents of an application read before they write a contract, a component or an extension, and `unisono`, our program in Go that puts it there and holds the borders between components
 tests/       the example called from outside, the same for every language, contracts that are refused, and code laid out in another way

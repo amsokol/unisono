@@ -22,6 +22,11 @@ plugins:
     out: example/books/api/generated/go
     # Without a suffix the services stand in the package of the messages.
     opt: [paths=source_relative, package_suffix]
+  # What a program takes the contract by, and the errors of each method.
+  - local: target/plugins/protoc-gen-unisono-go
+    out: example/books/api/generated/go
+    strategy: all
+    opt: [paths=source_relative]
   # The code in Rust: the messages.
   - local: protoc-gen-buffa
     out: example/books/api/generated/rust

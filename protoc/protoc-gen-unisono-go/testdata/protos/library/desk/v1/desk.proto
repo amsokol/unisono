@@ -1,0 +1,54 @@
+edition = "2024";
+
+package library.desk.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/descriptor.proto";
+import "library/common/v1/place.proto";
+import "unisono/mcp/v1/tool.proto";
+import "unisono/problem/v1/problem.proto";
+
+// Names that the edition itself would not take.
+option features.enforce_naming_style = STYLE_LEGACY;
+
+// It has a mark of its own around code: ` and ```, and \ too.
+service HTTPDesk {
+  // Asks `where` a book is. The words "connect", 'proto' and ` are in no way special.
+  rpc askNow(ask_now) returns (Contract) {
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+    option (unisono.problem.v1.problems) = "DESK_404";
+  }
+  // Says nothing of errors.
+  rpc type(ask_now) returns (Contract);
+}
+
+message ask_now {
+  // The second one is a sign that nobody sees and that Go takes in no text as it is.
+  string title = 1 [(buf.validate.field).string.pattern = "^[^`\ufeff]*$"];
+}
+
+message Marks {
+  extend google.protobuf.MethodOptions {
+    // An option of its own, inside of a message.
+    bool quiet = 50300;
+  }
+  // It is no option.
+  extend Page {
+    bool folded = 100;
+  }
+}
+
+// The word that the library, connect and protoreflect are taken by.
+message Contract {
+  library.common.v1.Place place = 1;
+  // What else has such a name.
+  message Option {
+    string string = 1;
+  }
+  repeated Option connect = 2;
+}
+
+message Page {
+  extensions 100 to 199;
+}

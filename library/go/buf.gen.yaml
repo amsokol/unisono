@@ -1,0 +1,15 @@
+# The code in Go of the options of the framework: `mise run gen`. Go takes each file of proto once in a
+# program, so it lies in this one place for all.
+version: v2
+inputs:
+  - directory: .
+    paths: [proto/unisono]
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/amsokol/unisono/library/go/generated
+plugins:
+  - local: target/plugins/protoc-gen-go
+    out: library/go/generated
+    opt: [paths=source_relative]

@@ -1,4 +1,4 @@
-"""Build our programs, two plugins of protoc, one of buf and `unisono`, as a release has them.
+"""Build our programs, three plugins of protoc, one of buf and `unisono`, as a release has them.
 
 They are for the system that GOOS and GOARCH name, or for this one.
 Run it as `mise run release:programs -- <folder>`.

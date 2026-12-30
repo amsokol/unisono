@@ -13,7 +13,13 @@ from pathlib import Path
 from repository import output
 from test_application import try_application
 
-PROGRAMS = ["buf-plugin-unisono", "protoc-gen-unisono", "protoc-gen-unisono-rust", "unisono"]
+PROGRAMS = [
+    "buf-plugin-unisono",
+    "protoc-gen-unisono",
+    "protoc-gen-unisono-go",
+    "protoc-gen-unisono-rust",
+    "unisono",
+]
 
 
 def try_archive(archive: Path, version: str, tag: str) -> None:

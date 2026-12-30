@@ -24,7 +24,9 @@ type Contract struct {
 	Parameter string
 	// Files are all files, each after those that it imports.
 	Files []*descriptorpb.FileDescriptorProto
-	own   []string
+	// Request is all that was asked, for a library that reads it by itself.
+	Request *pluginpb.CodeGeneratorRequest
+	own     []string
 }
 
 // Answer reads what is asked and answers with the files that write makes.
@@ -47,6 +49,7 @@ func Answer(in io.Reader, out io.Writer, write func(*Contract) (map[string]strin
 	files, err := write(&Contract{
 		Parameter: request.GetParameter(),
 		Files:     request.GetProtoFile(),
+		Request:   request,
 		own:       request.GetFileToGenerate(),
 	})
 	if err != nil {
@@ -109,6 +112,16 @@ func (c *Contract) Methods() ([]protoreflect.MethodDescriptor, error) {
 		}
 	}
 	return methods, nil
+}
+
+// Unary refuses a method that streams. The descriptions tell of one, and no code of ours can carry it out.
+func Unary(methods []protoreflect.MethodDescriptor) error {
+	for _, method := range methods {
+		if method.IsStreamingClient() || method.IsStreamingServer() {
+			return fmt.Errorf("%s streams, and the framework cannot do it yet", method.FullName())
+		}
+	}
+	return nil
 }
 
 // Enums gives the enums of the contract, also those that stand in a message.

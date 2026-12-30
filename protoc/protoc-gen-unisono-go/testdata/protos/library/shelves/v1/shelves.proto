@@ -1,0 +1,25 @@
+edition = "2024";
+
+package library.shelves.v1;
+
+import "library/common/v1/place.proto";
+import option "buf/validate/validate.proto";
+import option "unisono/mcp/v1/tool.proto";
+import option "unisono/problem/v1/problem.proto";
+
+// The shelves of the library.
+service ShelvesService {
+  // Finds the place of a book.
+  rpc FindPlace(FindPlaceRequest) returns (FindPlaceResponse) {
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+  }
+}
+
+message FindPlaceRequest {
+  string title = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message FindPlaceResponse {
+  library.common.v1.Place place = 1 [(buf.validate.field).required = true];
+}

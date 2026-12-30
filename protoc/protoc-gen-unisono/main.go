@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/amsokol/unisono/protoc/contract"
+	"github.com/amsokol/unisono/protoc/description"
 	"github.com/amsokol/unisono/protoc/version"
 )
 
@@ -72,18 +73,18 @@ func write(c *contract.Contract) (map[string]string, error) {
 	}
 	written := map[string]string{}
 	if says.openapi != "" {
-		description, err := openAPI(c)
+		yaml, err := description.OpenAPI(c)
 		if err != nil {
 			return nil, err
 		}
-		written[says.openapi] = string(description)
+		written[says.openapi] = string(yaml)
 	}
 	if says.mcp != "" {
-		description, err := tools(c)
+		json, err := description.Tools(c)
 		if err != nil {
 			return nil, err
 		}
-		written[says.mcp] = string(description)
+		written[says.mcp] = string(json)
 	}
 	return written, nil
 }

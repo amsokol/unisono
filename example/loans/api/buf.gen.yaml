@@ -3,13 +3,31 @@ version: v2
 inputs:
   - directory: .
     paths: [example/loans/api/proto/library]
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/amsokol/unisono/example/loans/api/generated/go
 plugins:
   # The descriptions, for programs in any language: over Connect and over MCP.
   - local: target/plugins/protoc-gen-unisono
     out: example/loans/api/generated
     strategy: all
     opt: [openapi=loans.openapi.yaml, mcp=loans.mcp.json]
-  # The messages.
+  # The code in Go: the messages, then the interface of each service and its client.
+  - local: target/plugins/protoc-gen-go
+    out: example/loans/api/generated/go
+    opt: [paths=source_relative]
+  - local: target/plugins/protoc-gen-connect-go
+    out: example/loans/api/generated/go
+    # Without a suffix the services stand in the package of the messages.
+    opt: [paths=source_relative, package_suffix]
+  # What a program takes the contract by, and the errors of each method.
+  - local: target/plugins/protoc-gen-unisono-go
+    out: example/loans/api/generated/go
+    strategy: all
+    opt: [paths=source_relative]
+  # The code in Rust: the messages.
   - local: protoc-gen-buffa
     out: example/loans/api/generated/rust
     strategy: all

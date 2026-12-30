@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -35,9 +36,10 @@ func TestRefused(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			refused := refuse(t, filepath.ToSlash(filepath.Join("tests/refused", folder)), programs)
-			if !slices.EqualFunc(refused, lines(string(message)), strings.Contains) {
-				t.Errorf("expected: %s\nsaid:     %s", message, strings.Join(refused, "\n"))
+			for who, refused := range refuse(t, filepath.ToSlash(filepath.Join("tests/refused", folder)), programs) {
+				if !slices.EqualFunc(refused, lines(string(message)), strings.Contains) {
+					t.Errorf("%s\nexpected: %s\nsaid:     %s", who, message, strings.Join(refused, "\n"))
+				}
 			}
 		})
 	}
@@ -68,9 +70,9 @@ func TestBreaking(t *testing.T) {
 	}
 }
 
-// refuse gives what is said of a contract by the rules, a line for each place, or by the programs that
-// write the files: these end at the first mistake, and what more is said is of their end.
-func refuse(t *testing.T, folder, programs string) []string {
+// refuse gives what is said of a contract by the rules, a line for each place, or by each of the programs
+// that write the files: these end at the first mistake, and what more is said is of their end.
+func refuse(t *testing.T, folder, programs string) map[string][]string {
 	t.Helper()
 	protos, err := filepath.Glob(filepath.Join(root, folder, "*.proto"))
 	if err != nil || len(protos) == 0 {
@@ -87,23 +89,41 @@ func refuse(t *testing.T, folder, programs string) []string {
 		"plugins": []object{{"plugin": filepath.Join(programs, "buf-plugin-unisono")}},
 	})
 	if said, good := try(t, "buf", append([]string{"lint", "--config", config}, paths...)...); !good {
-		return lines(said)
+		return map[string][]string{"buf lint": lines(said)}
 	}
-	template := inline(t, object{
-		"version": "v2",
-		"plugins": []object{
-			{"local": filepath.Join(programs, "protoc-gen-unisono"), "out": ".", "strategy": "all", "opt": "openapi=a.yaml,mcp=a.json"},
-			{"local": filepath.Join(programs, "protoc-gen-unisono-rust"), "out": ".", "strategy": "all", "opt": "tools=a"},
-		},
-	})
-	said, good := try(t, "buf", append([]string{
-		"generate", "--config", config,
-		"--template", template, "--output", t.TempDir(),
-	}, paths...)...)
-	if good {
-		t.Fatal("nothing refuses the contract")
+	refused := map[string][]string{}
+	// Each runs alone, or one that lets the contract through would hide behind another.
+	for program, one := range map[string]struct {
+		opt string
+		// What it cannot know of, and lets through.
+		lets *regexp.Regexp
+	}{
+		// A method that streams can be described.
+		"protoc-gen-unisono":    {"openapi=a.yaml,mcp=a.json", regexp.MustCompile(`/streaming$`)},
+		"protoc-gen-unisono-go": {"paths=source_relative", regexp.MustCompile(`^$`)},
+		// It takes the description for an agent as protoc-gen-unisono has written it.
+		"protoc-gen-unisono-rust": {"tools=a", regexp.MustCompile(`/(event-.*|goes-on-.*|one-tool)$`)},
+	} {
+		template := inline(t, object{
+			"version": "v2",
+			"managed": object{"enabled": true, "override": []object{
+				{"file_option": "go_package_prefix", "value": "example.com/generated"},
+			}},
+			"plugins": []object{
+				{"local": filepath.Join(programs, program), "out": ".", "strategy": "all", "opt": one.opt},
+			},
+		})
+		said, good := try(t, "buf", append([]string{
+			"generate", "--config", config,
+			"--template", template, "--output", t.TempDir(),
+		}, paths...)...)
+		if !one.lets.MatchString(folder) {
+			refused[program] = []string{said}
+		} else if !good {
+			t.Errorf("%s cannot know of it, and says: %s", program, said)
+		}
 	}
-	return []string{said}
+	return refused
 }
 
 func lines(text string) []string {

@@ -29,6 +29,11 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 
 ## Unreleased
 
+### Added
+
+- Go, not ready yet: protoc-gen-unisono-go writes what a program takes a contract by, <package>.contract.go, beside the code of protoc-gen-go. With connect-go alone a method already gives an error by the name in its contract, CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(err), and whoever calls it tells it apart, CopiesServiceTakeCopyProblemOf(err), also when one of the two is written in Rust.
+- Go, not ready yet: the code of the options of the framework, for contracts that take them by a plain import, lies in library/go/generated.
+
 ### Internal
 
 - ROADMAP.md says stage by stage how Go gets all that Rust has: the library, the extensions, MCP and what an application needs.

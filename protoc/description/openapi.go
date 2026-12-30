@@ -1,4 +1,6 @@
-package main
+// Package description writes what a contract says for those who call it: over Connect, in OpenAPI, and
+// over MCP, as a server of MCP lists its tools and events.
+package description
 
 import (
 	"encoding/json"
@@ -16,8 +18,8 @@ import (
 
 const bearer = "bearer"
 
-// openAPI describes the methods as addresses that take and give JSON.
-func openAPI(c *contract.Contract) ([]byte, error) {
+// OpenAPI describes the methods as addresses that take and give JSON. It is written in YAML.
+func OpenAPI(c *contract.Contract) ([]byte, error) {
 	methods, err := c.Methods()
 	if err != nil {
 		return nil, err

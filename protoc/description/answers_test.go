@@ -1,7 +1,8 @@
-package main
+package description
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -241,7 +242,6 @@ func (n node) to(path ...string) node {
 func generated(t *testing.T, own *descriptorpb.FileDescriptorProto, other protoreflect.FileDescriptor) map[string]string {
 	t.Helper()
 	question, err := proto.Marshal(&pluginpb.CodeGeneratorRequest{
-		Parameter:      proto.String("openapi=openapi,mcp=mcp"),
 		FileToGenerate: []string{own.GetName()},
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(other), own},
 	})
@@ -249,7 +249,12 @@ func generated(t *testing.T, own *descriptorpb.FileDescriptorProto, other protor
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := contract.Answer(bytes.NewReader(question), &out, write); err != nil {
+	both := func(c *contract.Contract) (map[string]string, error) {
+		openapi, broken := OpenAPI(c)
+		mcp, err := Tools(c)
+		return map[string]string{"openapi": string(openapi), "mcp": string(mcp)}, errors.Join(broken, err)
+	}
+	if err := contract.Answer(bytes.NewReader(question), &out, both); err != nil {
 		t.Fatal(err)
 	}
 	answer := &pluginpb.CodeGeneratorResponse{}

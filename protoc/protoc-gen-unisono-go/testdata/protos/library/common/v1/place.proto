@@ -1,0 +1,10 @@
+edition = "2024";
+
+package library.common.v1;
+
+import option "buf/validate/validate.proto";
+
+// Where a book stands. The desk and the shelves use it, and no program takes it alone.
+message Place {
+  int32 shelf = 1 [(buf.validate.field).int32.gte = 1];
+}

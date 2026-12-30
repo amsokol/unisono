@@ -41,7 +41,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, and [MCP for connect-go](mcp/go/connectmcp).
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), and [MCP for connect-go](mcp/go/connectmcp).
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -78,13 +78,13 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 ### Go 2. A contract
 
-- [ ] **`protoc-gen-unisono-go` writes `<package>.contract.go`** beside the code of `protoc-gen-go`: `UnisonoContract()`, by which a program takes the contract, and for each method a type with its errors. It is a function, because the files of proto are there only after the `init` of the package, and not called `Contract`, because a message may be. All of a contract lies in one package in Go, where Rust has a module for each service, so the other names begin with the service, as those of connect-go do.
-- [ ] **Of the framework it needs `library/go/unisono/contract` alone,** so whoever takes only the messages and a client gets neither MCP nor protovalidate.
-- [ ] **The names of the options stand in it.** Without the code of an option Go knows only its number, and a program that does not start has to name the option that nobody carries out. An option whose code is in the program is read by protobuf itself, `proto.GetExtension`.
-- [ ] **The descriptions for an agent stand in it as a text.** `go:embed` takes nothing from above its folder, and `books.mcp.json` lies there.
-- [ ] **An error has a type that says which one it is,** to give, `CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(…)`, and to tell apart, `CopiesServiceTakeCopyProblemOf(err)`. A wrong name does not compile. A `switch` that leaves one out does, so the linter `exhaustive` looks after it, here and in what the README tells an application.
-- [ ] **The options of the framework have their code in one place,** `library/go/generated`. Go takes each file of proto once: a second one with the same name stops the program at the start.
-- [ ] **The loans have code in Go too,** and messages that several contracts use are tried, as [ARCHITECTURE.md](ARCHITECTURE.md#what-is-made-of-it) has them.
+- [x] **`protoc-gen-unisono-go` writes `<package>.contract.go`** beside the code of `protoc-gen-go`: `UnisonoContract()`, by which a program takes the contract, and for each method that names errors a type of them. It is a function, because the files of proto are there only after the `init` of the package, and not called `Contract`, because a message may be. All of a contract lies in one package in Go, where Rust has a module for each service, so the other names begin with the service, as those of connect-go do.
+- [x] **Of the framework it needs `library/go/unisono/contract` alone,** so whoever takes only the messages and a client gets neither MCP nor protovalidate.
+- [x] **The names of the options stand in it.** Without the code of an option Go knows only its number, and a program that does not start has to name the option that nobody carries out. An option whose code is in the program is read by protobuf itself, `proto.GetExtension`.
+- [x] **The descriptions for an agent stand in it as a text.** `go:embed` takes nothing from above its folder, and `books.mcp.json` lies there.
+- [x] **An error has a type that says which one it is,** to give, `CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(…)`, and to tell apart, `CopiesServiceTakeCopyProblemOf(err)`. A name that the contract does not have has no constant. A `switch` that leaves one out compiles, so the linter `exhaustive` looks after it.
+- [x] **The options of the framework have their code in one place,** `library/go/generated`. Go takes each file of proto once: a second one with the same name stops the program at the start.
+- [x] **The loans have code in Go too,** and messages that several contracts use are tried, as [ARCHITECTURE.md](ARCHITECTURE.md#what-is-made-of-it) has them, in the [test of the plugin](protoc/protoc-gen-unisono-go/testdata).
 
 **Done when** `gen:check` holds the code of both contracts, and the plugin refuses what that for Rust refuses: a method that streams, an option that it does not know.
 
@@ -109,6 +109,7 @@ The logic of the loans, their test, the journal and the program `library` were w
 - [ ] **Whoever follows a call hears of its end once,** whatever becomes of it: refused before it was read, broken off on its way, stopped, or broken by an extension.
 - [ ] **What goes out to a neighbour takes along what `Send` finds in the `context`,** also what the code has put there for a piece of work. A test shows it.
 - [ ] **`InputCheck` refuses a wrong input at its place in the list.** Whoever sent it reads field by field what is wrong, in no more than about 2 KB. So far MCP for connect-go only tells an agent the limits.
+- [ ] **An extension has errors of its own,** without a service, and reads the name of any error, whoever has given it, as with `problem::name` in Rust.
 - [ ] **`LogCalls` writes a line for each call,** and every line that is written during a call has its number and its method. The number goes along to the neighbours by `traceparent`.
 - [ ] **The journal of the example** is there in Go, with its own option, and the library knows nothing of it.
 
@@ -174,7 +175,7 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 - [ ] **`unisono borders` holds the border in Go too.** There the types say who carries out a service, so nothing has to be read as text. An application may have components in both languages.
 - [ ] **Look first at two checks of [dedo](https://github.com/raveesh-me/dedo) 0.42.0,** a framework in Go with nearly the same idea, under Apache 2.0 and archived: `dedo modules` finds parts that need each other in a circle, and `dedo vet` an error that the code gives and the contract does not name. What the code of ours already makes impossible needs no check.
 - [ ] **The skills for Go.** Proposed: a component and an extension have one for each language, because an agent reads only what it needs. What stands in both is said once.
-- [ ] **The README says how Go is taken,** and `test:application` sets up an application in Go with it, compiles it, and sees that whoever takes the library alone gets nothing of OpenTelemetry.
+- [ ] **The README says how Go is taken,** with the linter `exhaustive` for the errors of a neighbour, and `test:application` sets up an application in Go with it, compiles it, and sees that whoever takes the library alone gets nothing of OpenTelemetry.
 - [ ] **`mise run measure` shows how long a call between two components takes in Go,** beside that in Rust.
 - [ ] **The table [below](#where-proto-gets-in-the-way) says how it is in Go,** such as with fields that are always there.
 
