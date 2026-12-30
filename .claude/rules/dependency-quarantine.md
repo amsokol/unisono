@@ -10,13 +10,13 @@ Take the **newest release that is at least 2 days old**: of crates, tools, actio
 - **Actions of GitHub:** the full hash of the commit, with the version in a comment. mise in the workflow has its version and its checksum.
 - **If the newest allowed versions do not work together,** say so and let the owner decide.
 
-A new crate is a choice too: take one only if it saves more than it costs, and from the licences in `deny.toml`. Another licence is the owner's decision.
+A new crate or module is a choice too: take one only if it saves more than it costs, and only under a licence that is allowed: for crates in `deny.toml`, for Go in the task `deny:go` and, one module at a time, in `osv-scanner.toml`. Another licence is the owner's decision.
 
 ## A fix of a vulnerability does not wait
 
-It may be taken inside the 2 days when `mise run deny:rust` fails on the vulnerability, or its advisory is about the way we use the tool, and no older release has the fix. First check, and tell the owner what you checked:
+It may be taken inside the 2 days when `mise run deny:rust` or `deny:go` fails on the vulnerability, or its advisory is about the way we use the tool, and no older release has the fix. First check, and tell the owner what you checked:
 
-1. An advisory of RustSec, of GitHub or of the project itself names the vulnerability and this release.
+1. An advisory of RustSec, of Go, of GitHub or of the project itself names the vulnerability and this release.
 2. The release is of the project we depend on, not of a fork or of a name that looks like it.
 3. The difference from the version we have is what the fix needs: no new dependency, no new access to the network, no code that nobody can read.
 

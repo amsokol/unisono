@@ -21,6 +21,8 @@ Every change of unisono, newest first. The whole repository has one version: the
 - **A contract that was accepted** is now refused.
 - **The library:** a component, an extension or a program no longer compiles against it, or two programs of different versions no longer understand each other's calls.
 
+What an entry calls "not ready yet" may change with every version, and no entry says Breaking for it. The [README](README.md) does not offer it.
+
 ## Versions
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
@@ -30,6 +32,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Internal
 
 - ROADMAP.md says stage by stage how Go gets all that Rust has: the library, the extensions, MCP and what an application needs.
+- The gate checks the modules of Go for vulnerabilities and licences, and on Linux the tests in Go look for data races. ROADMAP.md says how the library for Go will look.
 
 ## 0.7.3 - 2026-12-30
 

@@ -21,6 +21,8 @@ Every change of unisono, newest first. The whole repository has one version: the
 - **A contract that was accepted** is now refused.
 - **The library:** a component, an extension or a program no longer compiles against it, or two programs of different versions no longer understand each other's calls.
 
+What an entry calls "not ready yet" may change with every version, and no entry says Breaking for it. The [README](README.md) does not offer it.
+
 ## Versions
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.

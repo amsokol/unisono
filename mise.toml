@@ -53,6 +53,8 @@ protoc-gen-protovalidate-buffa = { version = "0.13.2", version_prefix = "protoc-
 # Our own programs, in protoc/, buf/ and skills/, and MCP for connect-go.
 go = "latest"
 golangci-lint = "latest"
+# Vulnerabilities and licences of the modules, as cargo-deny has them for the crates.
+osv-scanner = "latest"
 
 # The repository: records of changes, documents, workflows, secrets.
 # arbitre checks the shell in a workflow with shellcheck, and fails nothing where that is missing.
@@ -115,8 +117,7 @@ run = ["golangci-lint run", "go mod tidy -diff", "go mod verify"]
 [tasks."test:go"]
 description = "Run the tests in Go"
 depends = ["protos"]
-# Go does not see that a program has changed that a test runs, so nothing is taken from the cache.
-run = "go test -count=1 ./..."
+run = "python scripts/mise/test_go.py"
 
 [tasks."lint:rust"]
 description = "Lint the Rust code with clippy"
@@ -138,6 +139,11 @@ depends = ["test:application", "test:go", "test:rust"]
 [tasks.measure]
 description = "Measure how long a call between two components of one program takes. Not in the gate"
 run = "cargo bench --package library --bench neighbour --locked"
+
+[tasks."deny:go"]
+description = "Check the modules of Go: vulnerabilities, licences (osv-scanner.toml)"
+# A vulnerability counts also when nothing here calls it: an application may.
+run = "osv-scanner scan source --lockfile=go.mod --licenses=Apache-2.0,BSD-3-Clause,MIT --no-call-analysis=go --verbosity=error"
 
 [tasks."deny:rust"]
 description = "Check the crates: vulnerabilities, licences, duplicates, sources (deny.toml)"
@@ -201,6 +207,7 @@ run = "python scripts/mise/release_build.py"
 description = "The gate before a commit: every check"
 depends = [
   "changelog:check",
+  "deny:go",
   "deny:rust",
   "docs:check",
   "fmt:rust",

@@ -1,0 +1,33 @@
+# osv-scanner over go.mod: known vulnerabilities and licences of the modules, as deny.toml has them
+# for the crates. `mise run deny:go` runs it and needs the network for both.
+
+# go.mod says the oldest Go that a program is built with, and its library is a part of the program.
+ScanGoModVersion = true
+
+# The licences that every module may have stand in the task. These here are permissive too, but each
+# is looked at by itself. A vulnerability is ignored only while a fix cannot be taken yet, with its
+# reason: .claude/rules/dependency-quarantine.md.
+
+[[PackageOverrides]]
+name = "github.com/coder/websocket"
+ecosystem = "Go"
+license.ignore = true
+reason = "ISC, which asks for no more than MIT; connect-go asks for it"
+
+[[PackageOverrides]]
+name = "github.com/modelcontextprotocol/go-sdk"
+ecosystem = "Go"
+license.ignore = true
+reason = "Apache-2.0 and MIT for the code, CC-BY-4.0 only for its documents"
+
+[[PackageOverrides]]
+name = "github.com/segmentio/asm"
+ecosystem = "Go"
+license.ignore = true
+reason = "MIT-0, which asks for less than MIT; go-sdk asks for it"
+
+[[PackageOverrides]]
+name = "stdlib"
+ecosystem = "Go"
+license.override = ["BSD-3-Clause"]
+reason = "The library of Go itself, of which deps.dev knows no licence"
