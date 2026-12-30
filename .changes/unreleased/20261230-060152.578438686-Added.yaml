@@ -1,3 +1,0 @@
-kind: Added
-body: 'A program calls others in its own name, such as in a job of the night: `unisono_sign_in::OwnToken` gets tokens from the issuer by the client credentials of OAuth 2, and `own.during(async { … }).await` does a piece of work with them. It happens nowhere else. When a neighbour refuses such a token, the next call gets a new one. `own.get()` gives a token for a service that is no neighbour. For the tests of an application the issuer of `test_support` gives out such tokens too.'
-time: 2026-12-30T06:01:52.578438686+01:00

@@ -1,3 +1,0 @@
-kind: Security
-body: 'Sign-in reads the keys of an issuer at `https://` only from an address that begins so too. Its document could name one at `http://`, and whoever sits in between could then have given the program keys of their own. If the document of your issuer does so, say the address yourself, in `Settings::keys`.'
-time: 2026-12-30T06:41:17.782661086+01:00

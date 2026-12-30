@@ -1,3 +1,0 @@
-kind: Internal
-body: A program leaves its connections to connect-rust, as in 0.6.0. What was built to limit them has been in no release. How many there are is the work of a proxy, and ARCHITECTURE.md says what a program without one does not keep off.
-time: 2026-12-30T05:37:55.764226603+01:00

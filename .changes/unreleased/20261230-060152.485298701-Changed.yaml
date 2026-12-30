@@ -1,3 +1,0 @@
-kind: Changed
-body: A call to a neighbour takes no longer than what is left of the work that needs it, in memory, over Connect and over MCP. So a chain of calls ends in the time of the first one, and no read goes on behind work that has ended. Until now each call in it had 30 seconds by itself. A change that a neighbour does still has a time of its own.
-time: 2026-12-30T06:01:52.485298701+01:00
