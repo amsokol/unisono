@@ -30,8 +30,11 @@ runs:
         curl -fsSL --retry 3 -o "mise$end" \
           "https://github.com/jdx/mise/releases/download/v$VERSION/mise-v$VERSION-$file"
         # Windows has no shasum, and the sha256sum of macOS does not read what is piped to it.
-        if command -v shasum >/dev/null; then check=(shasum -a 256 -c); else check=(sha256sum -c); fi
-        echo "$sum  mise$end" | "${check[@]}"
+        if command -v shasum >/dev/null; then
+          echo "$sum  mise$end" | shasum -a 256 -c
+        else
+          echo "$sum  mise$end" | sha256sum -c
+        fi
         chmod +x "mise$end"
         echo "$RUNNER_TEMP/mise" >> "$GITHUB_PATH"
 

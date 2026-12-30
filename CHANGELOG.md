@@ -41,6 +41,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The roadmap has no more what 0.7.0 brought.
 - ARCHITECTURE.md says how a proxy with a way out to neighbours stops before its program, and the roadmap that nothing has been sent to connect-rust yet.
 - The crates, the modules of Go and mise are the newest that are old enough.
+- arbitre checks the workflows of GitHub in place of actionlint, whose author has no time for it any more. It also knows the inputs of an action that is named by its hash.
 
 ## 0.7.0 - 2026-12-30
 

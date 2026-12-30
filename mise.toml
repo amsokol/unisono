@@ -55,8 +55,8 @@ go = "latest"
 golangci-lint = "latest"
 
 # The repository: records of changes, documents, workflows, secrets.
-# actionlint checks the shell in a workflow with shellcheck, and is silent about it where that is missing.
-actionlint = "latest"
+# arbitre checks the shell in a workflow with shellcheck, and fails nothing where that is missing.
+arbitre = "latest"
 changie = "latest"
 gitleaks = "latest"
 rumdl = "latest"
@@ -153,7 +153,8 @@ run = "python scripts/mise/words.py"
 
 [tasks."lint:ci"]
 description = "Check the workflows of GitHub Actions"
-run = "actionlint"
+# Without the flag only an error fails, and not a warning.
+run = "arbitre --strict-exit"
 
 [tasks."docs:check"]
 description = "Fail when the documents do not say how the repository is laid out"
