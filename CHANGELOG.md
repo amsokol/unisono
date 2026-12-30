@@ -27,6 +27,14 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Changed
+
+- MCP for Go asks for newer versions of the modules that it stands on, such as `google.golang.org/genproto/googleapis/rpc` of 2026-12-21.
+
+### Fixed
+
+- `unisono` and `unisono-otel` ask for `tracing-subscriber` 0.3.24. With an older one in `Cargo.lock` the steps of a call were sent, but no longer stood in one chain, and nothing said so.
+
 ### Internal
 
 - ARCHITECTURE.md says that a proxy stops before its program: the other way round the end of a long answer over HTTP/2 can be lost. The roadmap has the task to mend that.
