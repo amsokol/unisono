@@ -27,7 +27,6 @@ use crate::{
     follow::{Along, End},
     places::{Places, too_late},
     program::refused,
-    serve::USUALLY,
 };
 
 /// Services with the interceptors that stand around their methods.
@@ -37,6 +36,8 @@ pub(crate) struct Work {
     pub(crate) around: Arc<[Arc<dyn Interceptor>]>,
     /// Those of them that hear of a call that is refused here.
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
+    /// How long a call may take when whoever calls does not say it.
+    pub(crate) usually: Duration,
 }
 
 impl Work {
@@ -74,7 +75,7 @@ impl Work {
         // From here on the work knows best how the call ends.
         let followers = call.extensions_mut().remove::<Along>().unwrap_or_default();
         let followers = followers.take().until(call.deadline());
-        let time = match begin(&mut call).await {
+        let time = match begin(&mut call, self.usually).await {
             Ok(time) => time,
             Err(error) => {
                 let mut known = call.extensions().clone();
@@ -100,7 +101,7 @@ impl Work {
             return answer;
         }
         // Whoever calls says how long they wait, and not how long the work may take.
-        let until = Instant::now() + time.max(USUALLY);
+        let until = Instant::now() + time.max(self.usually);
         let call = call.with_deadline(Some(until));
         let work = timeout_at(until.into(), self.answer(path, call, input, format));
         // They go along with it: nobody else learns how it ends when the caller has gone.
@@ -127,15 +128,15 @@ fn broken() -> ConnectError {
 }
 
 /// Gives the call its place, and tells how much of its time is left.
-async fn begin(call: &mut RequestContext) -> Result<Duration, ConnectError> {
+async fn begin(call: &mut RequestContext, usually: Duration) -> Result<Duration, ConnectError> {
     // One from inside of the program, or over MCP, has its place already.
     if let Some(places) = call.extensions_mut().remove::<Places>() {
         let until = call.deadline();
-        let until = until.unwrap_or_else(|| Instant::now() + USUALLY);
+        let until = until.unwrap_or_else(|| Instant::now() + usually);
         let place = places.take(until).await?;
         call.extensions_mut().insert(place);
     }
-    match call.time_remaining().unwrap_or(USUALLY) {
+    match call.time_remaining().unwrap_or(usually) {
         Duration::ZERO => Err(too_late()),
         left => Ok(left),
     }

@@ -41,8 +41,9 @@ use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
 use crate::{ERROR, METHOD, TRACE, input::unknown_field};
 
-/// The most that a message may bring. It is read into JSON values, and those take about a hundred
-/// times the memory of a text such as `[0,0,…]`. What is larger goes over Connect.
+/// The most bytes that a message may bring, when the server does not say it. It is read into JSON
+/// values, and those take about a hundred times the memory of a text such as `[0,0,…]`. What is larger
+/// goes over Connect.
 pub const LARGEST_MESSAGE: usize = 1024 * 1024;
 
 /// Why the tools cannot be offered.
@@ -69,6 +70,7 @@ pub struct Server {
     paths: HashMap<String, String>,
     /// Every method by its path, also one that is no tool.
     methods: HashMap<String, Methods>,
+    largest_message: usize,
 }
 
 /// What answers the calls of Connect.
@@ -84,7 +86,16 @@ impl Server {
             tools: Vec::new(),
             paths: HashMap::new(),
             methods: HashMap::new(),
+            largest_message: LARGEST_MESSAGE,
         }
+    }
+
+    /// Takes messages of up to so many bytes instead of [`LARGEST_MESSAGE`]. In the memory one may take
+    /// a hundred times as many.
+    #[must_use]
+    pub const fn with_largest_message(mut self, bytes: usize) -> Self {
+        self.largest_message = bytes;
+        self
     }
 
     /// Adds methods, by the names that `Router::methods` gives, and the service that answers them: a
@@ -158,11 +169,12 @@ impl Server {
 
     /// The server as routes. It answers at the root of them: `nest_service("/mcp", …)`.
     pub fn into_router(self) -> axum::Router {
+        let largest = self.largest_message;
         let server = Arc::new(self);
         let config = StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
             .with_json_response(true)
-            .with_max_request_body_bytes(LARGEST_MESSAGE)
+            .with_max_request_body_bytes(largest)
             // Which names the server is reached by, only the proxies before it know. What the
             // check of them is for, a page in a browser that calls a server on the same machine,
             // the check of the origin keeps out: a browser names one, and none is allowed.
@@ -371,4 +383,36 @@ fn reason(error: &ConnectError) -> Option<String> {
     let value = detail.value.as_deref()?.trim_end_matches('=');
     let info = ErrorInfo::decode_from_slice(&STANDARD_NO_PAD.decode(value).ok()?);
     Some(info.ok()?.reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use http::Request;
+    use tower::ServiceExt as _;
+
+    use super::{LARGEST_MESSAGE, Server};
+
+    /// What reads it into JSON takes a hundred times the memory.
+    #[tokio::test]
+    async fn a_message_may_be_as_large_as_the_server_says() {
+        let list = r#"{ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }"#;
+        let server = || Server::new("test", "0.0.0");
+        for (server, most) in [
+            (server(), LARGEST_MESSAGE),
+            (server().with_largest_message(100), 100),
+            (server().with_largest_message(3 << 20), 3 << 20),
+        ] {
+            let routes = server.into_router();
+            for (length, status) in [(most, 200), (most + 1, 413)] {
+                let message = " ".repeat(length - list.len()) + list;
+                let call = Request::post("/").header("host", "library.test");
+                let call = call.header("content-type", "application/json");
+                let call = call.header("accept", "application/json, text/event-stream");
+                let call = call.body(Body::from(message)).unwrap();
+                let answer = routes.clone().oneshot(call).await.unwrap();
+                assert_eq!(answer.status(), status, "{length} of {most}");
+            }
+        }
+    }
 }

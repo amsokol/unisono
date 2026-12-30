@@ -16,18 +16,16 @@ use tokio_util::{
 use tracing::warn;
 
 use crate::{
+    bounds::Bounds,
     moves::{JUST_COMING, Moves},
-    serve::IDLE,
 };
-
-/// How many there may be when the program does not say it. Whoever has nothing to say to the program
-/// needs none, and a system often lets a program have no more than 1024 open files.
-pub(crate) const USUALLY: usize = 500;
 
 pub(crate) struct Connections {
     /// How many may stay. While some of them go there may be a tenth more, so that the next one does
     /// not wait for them.
     most: usize,
+    /// How long nothing may move on one of them.
+    to_rest: Duration,
     routes: axum::Router,
     /// All that are there, also those that go.
     tasks: JoinSet<()>,
@@ -41,9 +39,10 @@ pub(crate) struct Connections {
 }
 
 impl Connections {
-    pub(crate) fn new(most: usize, routes: axum::Router) -> Self {
+    pub(crate) fn new(bounds: &Bounds, routes: axum::Router) -> Self {
         Self {
-            most,
+            most: bounds.connections,
+            to_rest: bounds.to_rest,
             routes,
             tasks: JoinSet::new(),
             stay: HashMap::new(),
@@ -59,7 +58,7 @@ impl Connections {
         loop {
             let (stream, address) = self.next(listener).await;
             self.make_room().await;
-            let moves = Moves::new(Arc::clone(&self.quiet));
+            let moves = Moves::new(Arc::clone(&self.quiet), self.to_rest);
             let goes = self.stopped.child_token();
             let told = (goes.clone(), self.stopped.clone());
             let answers = answer(stream, address, self.routes.clone(), moves.clone(), told);
@@ -72,6 +71,11 @@ impl Connections {
     pub(crate) async fn end(&mut self) {
         self.stopped.cancel();
         while self.tasks.join_next().await.is_some() {}
+    }
+
+    /// Whether there is a call on one of them that the program has not done with.
+    pub(crate) fn have_calls(&self) -> bool {
+        self.stay.values().any(|(moves, _)| moves.has_calls())
     }
 
     /// The next one that comes.
@@ -197,8 +201,8 @@ async fn answer(
     // Otherwise the small frames of HTTP/2 wait for each other. Without it all works, but later.
     let _ = stream.set_nodelay(true);
     let settings = ConnectionConfig::new()
-        .with_header_read_timeout(IDLE)
-        .with_max_connection_idle(IDLE)
+        .with_header_read_timeout(moves.to_rest)
+        .with_max_connection_idle(moves.to_rest)
         .with_http2_keepalive_interval(Duration::from_secs(30));
     let mut known = ConnectionInfo::new().with_peer_addr(address);
     known.extensions_mut().insert(moves.clone());
@@ -225,14 +229,16 @@ async fn answer(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{sync::Arc, time::Duration};
 
     use tokio::{
         net::{TcpListener, TcpStream},
         time::timeout,
     };
+    use tokio_util::sync::CancellationToken;
 
-    use super::Connections;
+    use super::{Connections, answer};
+    use crate::{Program, bounds::Bounds, moves::Moves};
 
     /// They have some time for it, and others come faster than that.
     #[tokio::test]
@@ -243,9 +249,28 @@ mod tests {
         for _ in 0..40 {
             there.push(TcpStream::connect(address).await.unwrap());
         }
-        let mut connections = Connections::new(20, axum::Router::new());
+        let bounds = Bounds {
+            connections: 20,
+            ..Bounds::default()
+        };
+        let mut connections = Connections::new(&bounds, axum::Router::new());
         let takes = connections.take_all(&listener);
         assert!(timeout(Duration::from_millis(50), takes).await.is_err());
         assert_eq!(connections.tasks.len(), 22);
+    }
+
+    /// connect-rust panics when it is told such a time, and only somebody who comes would see it.
+    #[tokio::test]
+    async fn a_program_whose_connections_may_not_rest_does_not_break() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let program = Program::new("test", "0.0.0", &[], Vec::new()).unwrap();
+        let bounds = program.with_time_to_rest(Duration::ZERO).bounds;
+        let _there = TcpStream::connect(listener.local_addr().unwrap()).await;
+        let (stream, address) = listener.accept().await.unwrap();
+        let moves = Moves::new(Arc::default(), bounds.to_rest);
+        let told = (CancellationToken::new(), CancellationToken::new());
+        let answers = answer(stream, address, axum::Router::new(), moves, told);
+        let ended = timeout(Duration::from_secs(5), tokio::spawn(answers)).await;
+        ended.expect("it is let go").expect("no panic");
     }
 }

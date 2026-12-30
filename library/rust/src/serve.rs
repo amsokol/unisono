@@ -1,6 +1,6 @@
 //! How a program answers, until it is told to stop.
 
-use std::{future, io, time::Duration};
+use std::{future, io};
 
 use axum::middleware;
 use tokio::{net::TcpListener, time::timeout};
@@ -8,23 +8,11 @@ use tracing::{info, warn};
 
 use crate::{Program, connections::Connections, moves::seen};
 
-/// How long an answer may take when whoever calls does not say it.
-pub(crate) const USUALLY: Duration = Duration::from_secs(30);
-
-/// How long it may take, whatever they say.
-pub(crate) const AT_MOST: Duration = Duration::from_secs(60);
-
-/// How long a connection stays on which nothing moves. A client that keeps connections for later calls
-/// gives them up before this.
-pub(crate) const IDLE: Duration = Duration::from_secs(100);
-
-/// How long the calls that have begun may still take when the program stops.
-const TO_FINISH: Duration = Duration::from_secs(20);
-
 impl Program {
     /// Answers with these routes, which [`Self::open`] gives, until the program is told to stop. The
-    /// calls that have begun may then finish, also those whose callers have hung up. Nobody else is
-    /// waited for: a connection without a call at work ends when nothing moves on it for a second.
+    /// calls that have begun may then finish, also those whose callers have hung up, for as long as
+    /// [`Self::with_time_to_finish`] has it. Nobody else is waited for: a connection without a call at
+    /// work ends when nothing moves on it for a second.
     ///
     /// When the system gives no connection, such as when the program has too many open files, the log
     /// says so, one is closed as [`Self::with_connections_at_once`] has it, and the program tries again.
@@ -40,7 +28,7 @@ impl Program {
     ) -> io::Result<()> {
         info!(address = %listener.local_addr()?, "the program answers");
         let routes = routes.layer(middleware::from_fn(seen));
-        let mut connections = Connections::new(self.connections, routes);
+        let mut connections = Connections::new(&self.bounds, routes);
         tokio::select! {
             biased;
             () = stop => {}
@@ -52,7 +40,9 @@ impl Program {
             connections.end().await;
             self.places.all_done().await;
         };
-        if timeout(TO_FINISH, finished).await.is_err() {
+        let in_time = timeout(self.bounds.to_finish, finished).await.is_ok();
+        // Whoever only stays connected has nothing to finish.
+        if !in_time && (connections.have_calls() || self.places.are_taken()) {
             warn!("calls did not finish in time");
         }
         Ok(())

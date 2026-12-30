@@ -18,7 +18,7 @@ use tracing::warn;
 /// How many there are when the program does not say it.
 const USUALLY: usize = 100;
 
-/// How long a call waits until one is free.
+/// How long a call waits until one is free, when the program does not say it.
 const TO_WAIT: Duration = Duration::from_secs(10);
 
 /// The places for calls. Whoever comes from outside brings them to the work, and waits there.
@@ -26,6 +26,8 @@ const TO_WAIT: Duration = Duration::from_secs(10);
 pub(crate) struct Places {
     free: Arc<Semaphore>,
     at_work: TaskTracker,
+    /// How long a call waits until one is free.
+    to_wait: Duration,
 }
 
 /// The place of a call, for as long as anything of the call is at work.
@@ -40,6 +42,7 @@ impl Default for Places {
         Self {
             free: Arc::new(Semaphore::new(USUALLY)),
             at_work: TaskTracker::new(),
+            to_wait: TO_WAIT,
         }
     }
 }
@@ -53,13 +56,18 @@ impl Places {
         }
     }
 
+    /// A call waits so long for one of them.
+    pub(crate) fn waiting(self, to_wait: Duration) -> Self {
+        Self { to_wait, ..self }
+    }
+
     /// A place for a call that has arrived as a whole. One that has not takes none: whoever sends
     /// slowly would keep the others out. Whoever calls waits until then.
     pub(crate) async fn take(&self, until: Instant) -> Result<Place, ConnectError> {
         if self.free.available_permits() == 0 {
             warn!("the program answers as many calls as it can, and another one waits");
         }
-        let given_up = Instant::now() + TO_WAIT;
+        let given_up = Instant::now() + self.to_wait;
         let place = Arc::clone(&self.free).acquire_owned();
         let place = timeout_at(until.min(given_up).into(), place).await;
         let Ok(Ok(held)) = place else {
@@ -82,6 +90,11 @@ impl Places {
             _held: None,
             _at_work: self.at_work.token(),
         }
+    }
+
+    /// Whether a call is still at work.
+    pub(crate) fn are_taken(&self) -> bool {
+        !self.at_work.is_empty()
     }
 
     /// Waits until no call is at work any more.

@@ -96,7 +96,7 @@ It is the logic behind one or more services: a type with the interface that conn
 - **A panic** ends the one call, with an error like any other.
 - **When whoever calls hangs up,** a method that only reads, `idempotency_level = NO_SIDE_EFFECTS`, stops at its next `await`, and what it holds is let go. Any other is carried to its end: it stops nowhere in the middle, and only its answer goes nowhere. So it is over every protocol. MCP has it so since its [version 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation); an agent of an older version whose connection breaks has not hung up, and its read goes on.
 - **The logic learns of it,** `call.extensions().get::<CancellationToken>()`. A change that takes long can stop where it is safe. A read needs it for what does not end with it: a long calculation without an `await`, a thread or a task of its own.
-- **Work has an end.** A change gets at least 30 seconds and at most 60, whatever the caller says; a read gets the time that the caller waits, 30 seconds when they do not say it, and at most 60 too. After it the work is broken off at an `await`, and for the data it is as if the program had crashed there. What must happen as a whole is done in one transaction.
+- **Work has an end.** A change gets at least 30 seconds and at most 60, whatever the caller says; a read gets the time that the caller waits, 30 seconds when they do not say it, and at most 60 too. The program can set both numbers. After it the work is broken off at an `await`, and for the data it is as if the program had crashed there. What must happen as a whole is done in one transaction.
 - **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name, and a neighbour that wants to know who calls refuses it.
 
 ## A program
@@ -108,15 +108,23 @@ It is the logic behind one or more services: a type with the interface that conn
 | `with_mcp_at`              | answers MCP at another address than `/mcp`                                      |
 | `with_calls_at_once`       | says how many calls it answers at once: 100, when it is not said                |
 | `with_connections_at_once` | says how many connections it takes at once: 500, when it is not said            |
+| `with_time_for_a_call`     | says how long a call may take when its caller names no time, and how long at most: 30 and 60 seconds |
+| `with_time_to_wait`        | says how long a call waits for its place: 10 seconds                             |
+| `with_time_to_finish`      | says how long calls may still take when the program stops: 20 seconds            |
+| `with_time_to_rest`        | says how long a connection stays on which nothing moves: 100 seconds             |
+| `with_largest_message`     | says how large a message may be that the program takes: 4 MiB                   |
+| `with_largest_message_over_mcp` | says it for a message of MCP: 1 MiB                                        |
 | `component`                | puts the extensions and the check of the answer around services                 |
 | `nearby`                   | the way to a component of this program, through memory                          |
 | `at`                       | the way to one in another program, over Connect; `.over_mcp("/mcp")` takes MCP instead |
 | `open`                     | opens the components that it names, over every protocol, and gives the routes   |
-| `serve`                    | answers until the program is told to stop, and lets the calls that have begun finish, for up to 20 seconds. Without a call at work it stops at once. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
+| `serve`                    | answers until the program is told to stop, and lets the calls that have begun finish. Without a call at work it stops at once. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
+
+**The numbers below are those of a program that sets none.** All of them are set in the code, before `nearby`, `at` and `open`: what these give keeps the numbers that the program has at that moment. No time is longer than a year, and zero is never "without an end".
 
 **A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing. A neighbour in the same program needs no place of its own.
 
-**A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
+**A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. One of many small parts takes more when it is read, eight times as much and at least 32 MiB, and beyond that it is refused. The answer of a neighbour may be as large as a call, over MCP too. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
 
 **Whoever only connects keeps nobody out.** Each connection is an open file, and a system often lets a program have no more than 1024 of them. When there are as many connections as the program says and one more comes, that one has to go which was answered the longest time ago; without any answer it counts from when it came. The next one does not wait for that: up to a tenth more may be there while others go, which takes a second at most. Whoever is taking an answer goes only when there is no other, and has a second for the rest. A call at work is never cut off: while there is one on every connection, the next one waits. So a check of health, which comes to the same address, gets in too. When the system has no file left before that, one goes in the same way; but then the program has none for its own calls either, so the system has to be told how many it needs. Against thousands of new connections in a second only a gateway helps.
 
@@ -223,7 +231,7 @@ MCP stands beside the other protocols of Connect, in a package of its own for ea
 - **An agent hears that it has named a field which is not there:** `day` for `days`. It has just read the schema, so this is a mistake, and the call would answer another question. The method is not called, but the extensions see the call, as with any input that cannot be read: whoever has to sign in hears that first, and the log has its line. A program that calls over MCP may be newer than the server, so there such a field is passed over, as over Connect.
 - **For a client,** `McpTransport` in Rust and `NewTransport` in Go are a transport for a generated client: the client calls a method, and the call goes out as one of a tool.
 
-An error arrives as a text for an agent and whole, with its code and details, for a program. One is different: whoever has to sign in gets the status 401, as MCP asks for. No session is kept, so any copy of the program answers any call. A message has at most 1 MiB in Rust, because reading its JSON can take a hundred times as much memory. What is larger goes over Connect. A page of another site gets nothing: a call that names an `Origin` is refused.
+An error arrives as a text for an agent and whole, with its code and details, for a program. One is different: whoever has to sign in gets the status 401, as MCP asks for. No session is kept, so any copy of the program answers any call. A message has at most 1 MiB in Rust, when the program does not say another number, because reading its JSON can take a hundred times as much memory. What is larger goes over Connect. A page of another site gets nothing: a call that names an `Origin` is refused.
 
 ## Several languages
 

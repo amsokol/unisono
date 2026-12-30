@@ -27,7 +27,7 @@ mod program {
         GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse, books_service::GetBook,
         copies_service::TakeCopy,
     };
-    use buffa::MessageName as _;
+    use buffa::{Message as _, MessageName as _};
     use connectrpc::{
         ConnectError, ErrorCode, ErrorDetail, Interceptor, Next, Protocol, RequestContext,
         RequestHead, Response, Router, ServiceRequest, ServiceResult, async_trait,
@@ -60,6 +60,9 @@ mod program {
     /// More than the system takes at once from the one side for the other.
     const MUCH: usize = 24 << 20;
 
+    /// So many books are few bytes on their way, and take more in the memory than a message may usually.
+    const MANY: usize = 600_000;
+
     /// What a caller sent, as an error or a panic would quote it.
     const PRIVATE: &str = "somebody@example.test";
 
@@ -75,9 +78,15 @@ mod program {
         async fn find_books(
             &self,
             _: RequestContext,
-            _: ServiceRequest<'_, FindBooksRequest>,
+            request: ServiceRequest<'_, FindBooksRequest>,
         ) -> ServiceResult<FindBooksResponse> {
-            Response::ok(FindBooksResponse::default())
+            let mut answer = FindBooksResponse::default();
+            if request.title == Some("many") {
+                let book = Book::default().with_id("a").with_title("a");
+                let book = book.with_author("a").with_copies(0);
+                answer.books = vec![book.with_genre(Genre::GENRE_NOVEL); MANY];
+            }
+            Response::ok(answer)
         }
 
         async fn get_book(
@@ -93,6 +102,7 @@ mod program {
                 "panic" => panic!("cannot read {PRIVATE}"),
                 "long" => sleep(Duration::from_millis(300)).await,
                 "no-title" => book.title = None,
+                "huge" => book.title = Some("x".repeat(9 << 20)),
                 "of-the-caller" => book.title = Some(Caller::of(&call)?.id.clone()),
                 // As a program answers whose sign-in does not take the token.
                 "strange" => {
@@ -555,10 +565,54 @@ mod program {
             })
         }
 
-        fn grpc(&self) -> BooksServiceClient<HttpClient> {
+        /// Calls the method for work without an end, by a caller who waits for so long.
+        fn call_for(
+            &self,
+            over: Over,
+            path: &'static str,
+            waits: Option<Duration>,
+        ) -> JoinHandle<()> {
+            const ID: &str = "for-ever";
+            let protocol = match over {
+                Over::Connect | Over::Mcp(_) => {
+                    let mut call = self.ask(over, path, ID);
+                    if let Some(waits) = waits {
+                        call = call.header("connect-timeout-ms", waits.as_millis().to_string());
+                    }
+                    return tokio::spawn(async move { drop(call.send().await) });
+                }
+                Over::Grpc => Protocol::Grpc,
+                Over::GrpcWeb => Protocol::GrpcWeb,
+            };
             let config = ClientConfig::new(format!("http://{}", self.address).parse().unwrap());
-            let config = config.with_protocol(Protocol::Grpc);
-            BooksServiceClient::new(HttpClient::plaintext_http2_only(), config)
+            let mut config = config.with_protocol(protocol);
+            if let Some(waits) = waits {
+                config = config.with_default_timeout(waits);
+            }
+            let client = HttpClient::plaintext_http2_only();
+            tokio::spawn(async move {
+                if path == GET_BOOK {
+                    let books = BooksServiceClient::new(client, config);
+                    let asked = GetBookRequest::default().with_id(ID);
+                    drop(books.get_book(asked).await);
+                } else {
+                    let copies = CopiesServiceClient::new(client, config);
+                    let asked = TakeCopyRequest::default().with_id(ID);
+                    drop(copies.take_copy(asked).await);
+                }
+            })
+        }
+
+        fn grpc(&self) -> BooksServiceClient<HttpClient> {
+            self.books(|config| config.with_protocol(Protocol::Grpc))
+        }
+
+        fn books(
+            &self,
+            set: impl FnOnce(ClientConfig) -> ClientConfig,
+        ) -> BooksServiceClient<HttpClient> {
+            let config = ClientConfig::new(format!("http://{}", self.address).parse().unwrap());
+            BooksServiceClient::new(HttpClient::plaintext_http2_only(), set(config))
         }
 
         /// Sends the beginning of a call, and never the rest.
@@ -1033,38 +1087,229 @@ mod program {
     /// An input of MCP is read into many small pieces, which take far more memory than its text.
     #[tokio::test]
     async fn a_huge_call_is_refused() {
-        let running = Running::start().await;
         let list = r#"{ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }"#;
-        for (path, input, most) in [(FIND_BOOKS, "{}", 4 << 20), ("/mcp", list, 1 << 20)] {
-            let huge = " ".repeat(most) + input;
-            let answer = running.post(path, huge).send().await.unwrap();
-            assert!(answer.status().is_client_error(), "{path}: {answer:?}");
-            let large = " ".repeat(most / 2) + input;
-            let answer = running.post(path, large).send().await.unwrap();
-            assert_eq!(answer.status(), 200, "{path}: a large one is taken");
+        let usual = (4 << 20, 1 << 20);
+        for (is_said, (most, over_mcp)) in [
+            (false, usual),
+            (true, (8 << 20, 2 << 20)),
+            (true, (1000, 2000)),
+        ] {
+            let sizes = |program: Program| {
+                let program = program.with_largest_message(most);
+                program.with_largest_message_over_mcp(over_mcp)
+            };
+            let slow = Slow::default();
+            let running = if is_said {
+                slow.start_set(sizes).await
+            } else {
+                slow.start().await
+            };
+            for (path, input, most) in [(FIND_BOOKS, "{}", most), ("/mcp", list, over_mcp)] {
+                let huge = " ".repeat(most) + input;
+                let answer = running.post(path, huge).send().await.unwrap();
+                assert!(
+                    answer.status().is_client_error(),
+                    "{path}, {most}: {answer:?}"
+                );
+                let large = " ".repeat(most - input.len()) + input;
+                let answer = running.post(path, large).send().await.unwrap();
+                assert_eq!(answer.status(), 200, "{path}, {most}: the largest is taken");
+            }
+            is_held_to(&running, most, |config| config).await;
+        }
+    }
+
+    /// A few bytes can be packed that need the whole memory when they are unpacked.
+    #[tokio::test]
+    async fn a_call_is_as_large_as_what_is_packed_in_it() {
+        let sizes = |program: Program| program.with_largest_message(1 << 20);
+        let running = Slow::default().start_set(sizes).await;
+        is_held_to(&running, 1 << 20, |config| config.compress_requests("gzip")).await;
+    }
+
+    /// The largest message is read, and then the contract refuses it. One more byte is not.
+    async fn is_held_to(
+        running: &Running,
+        most: usize,
+        set: impl Fn(ClientConfig) -> ClientConfig,
+    ) {
+        for protocol in [Protocol::Connect, Protocol::Grpc, Protocol::GrpcWeb] {
+            for (bytes, code) in [
+                (most, ErrorCode::InvalidArgument),
+                (most + 1, ErrorCode::ResourceExhausted),
+            ] {
+                let books = running.books(|config| set(config.with_protocol(protocol)));
+                let refused = books.find_books(asks_with(bytes)).await.unwrap_err();
+                let which = format!("{protocol:?}, {bytes} of {most}: {refused}");
+                assert_eq!(refused.code, code, "{which}");
+            }
+        }
+    }
+
+    /// So many bytes long, as proto.
+    fn asks_with(bytes: usize) -> FindBooksRequest {
+        let with = |length| FindBooksRequest::default().with_title("x".repeat(length));
+        let more = with(bytes).encoded_len() as usize - bytes;
+        let asked = with(bytes - more);
+        assert_eq!(asked.encoded_len() as usize, bytes);
+        asked
+    }
+
+    /// Through memory a call is held to the same as from outside.
+    #[tokio::test]
+    async fn the_times_and_sizes_hold_for_a_neighbour_in_memory() {
+        let mut ends = Vec::new();
+        for (most, seconds) in [(1000, 5), (10 << 20, 90)] {
+            let slow = Slow::default();
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
+            let program = call_takes(seconds, 200)(program.unwrap()).with_largest_message(most);
+            let services = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
+            let logic = program.component(services).unwrap();
+            let books = program.nearby(&logic).client(BooksServiceClient::new);
+            for (bytes, code) in [
+                (most, ErrorCode::InvalidArgument),
+                (most + 1, ErrorCode::ResourceExhausted),
+            ] {
+                let refused = books.find_books(asks_with(bytes)).await.unwrap_err();
+                assert_eq!(refused.code, code, "{bytes} of {most}: {refused}");
+            }
+            let asked = GetBookRequest::default().with_id("for-ever");
+            let call = tokio::spawn(async move { books.get_book(asked).await.map(|_| ()) });
+            slow.0.begun.notified().await;
+            ends.push((call, seconds));
+        }
+        time::pause();
+        let begun = time::Instant::now();
+        for (call, seconds) in ends {
+            let error = call.await.unwrap().unwrap_err();
+            assert_eq!(error.code, ErrorCode::DeadlineExceeded);
+            is_about(begun.elapsed(), seconds, "in memory");
+        }
+    }
+
+    /// Or a program could take a large message from everybody but its neighbours.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_answer_of_a_neighbour_may_be_as_large_as_the_program_says() {
+        let other = Running::start().await;
+        let mut ways = JoinSet::new();
+        for (most, code) in [
+            (4 << 20, Some(ErrorCode::ResourceExhausted)),
+            (48 << 20, None),
+        ] {
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
+            let program = program.unwrap().with_largest_message(most);
+            let logic = program.component(Arc::new(Logic).register(Router::new()));
+            let there = format!("http://{}", other.address).parse().unwrap();
+            let there = program.at(there).unwrap();
+            for (how, neighbour) in [
+                ("in memory", program.nearby(&logic.unwrap())),
+                ("over MCP", there.clone().over_mcp("/mcp").unwrap()),
+                ("over Connect", there),
+            ] {
+                ways.spawn(async move {
+                    let books = neighbour.client(BooksServiceClient::new);
+                    for (id, code) in [("good", None), ("huge", code)] {
+                        let answer = books.get_book(GetBookRequest::default().with_id(id));
+                        let said = answer.await.err().map(|error| error.code);
+                        assert_eq!(said, code, "{id} {how}, {most}");
+                    }
+                    // In the memory it takes far more than on its way.
+                    let many = FindBooksRequest::default().with_title("many");
+                    let answer = books.find_books(many).await;
+                    let answer = answer.map(|many| many.into_owned().books.len());
+                    let answer = answer.map_err(|error| error.code);
+                    let expected = code.map_or(Ok(MANY), Err);
+                    assert_eq!(answer, expected, "many parts {how}, {most}");
+                });
+            }
+        }
+        while let Some(way) = ways.join_next().await {
+            way.unwrap();
         }
     }
 
     /// Nobody holds a connection for longer than an answer may take by sending slowly.
     #[tokio::test]
     async fn a_call_that_never_ends_is_given_up() {
-        let running = Running::start().await;
+        let usual = Slow::default().start().await;
+        let other = Slow::default().start_set(call_takes(90, 200)).await;
         let mut calls = Vec::new();
-        for path in [FIND_BOOKS, "/mcp"] {
-            calls.push((path, running.begin_to_send(path).await));
+        for (running, seconds) in [(&usual, 30), (&other, 90)] {
+            for path in [FIND_BOOKS, "/mcp"] {
+                let call = running.begin_to_send(path).await;
+                calls.push((format!("{path}, {seconds} seconds"), call, seconds));
+            }
         }
         sleep(Duration::from_millis(100)).await;
         // From here on the time goes by as soon as everybody waits.
         time::pause();
-        for (path, mut call) in calls {
-            let begun = time::Instant::now();
+        let begun = time::Instant::now();
+        for (which, mut call, seconds) in calls {
             let mut answer = [0; 1024];
             let read = time::timeout(Duration::from_mins(5), call.read(&mut answer));
-            let length = read.await.expect(path).unwrap();
+            let length = read.await.expect(&which).unwrap();
             let said = String::from_utf8_lossy(&answer[..length]).into_owned();
-            assert!(said.starts_with("HTTP/1.1 504 "), "{path}: {said}");
-            assert!(said.contains("deadline_exceeded"), "{path}: {said}");
-            assert!(begun.elapsed() <= Duration::from_mins(1), "{path}");
+            assert!(said.starts_with("HTTP/1.1 504 "), "{which}: {said}");
+            assert!(said.contains("deadline_exceeded"), "{which}: {said}");
+            is_about(begun.elapsed(), seconds, &which);
+        }
+    }
+
+    fn call_takes(usually: u64, at_most: u64) -> impl FnOnce(Program) -> Program {
+        move |program| {
+            let [usually, at_most] = [usually, at_most].map(Duration::from_secs);
+            program.with_time_for_a_call(usually, at_most).unwrap()
+        }
+    }
+
+    /// What was before the time stood still counts too.
+    fn is_about(took: Duration, seconds: u64, which: &str) {
+        let expected = Duration::from_secs(seconds);
+        let after = Duration::from_secs(1);
+        let before = Duration::from_secs(seconds.min(4));
+        let is_so = took <= expected + after && took + before >= expected;
+        assert!(is_so, "{which}: {took:?}");
+    }
+
+    /// Over every protocol, for a read and for a change.
+    #[tokio::test]
+    async fn the_program_says_how_long_a_call_may_take() {
+        let mut calls = Vec::new();
+        for (usually, at_most) in [(10, 25), (90, 200)] {
+            for over in PROTOCOLS {
+                // Clients of HTTP/2 are asked every 30 seconds whether they are there.
+                if at_most > 30 && matches!(over, Over::Grpc | Over::GrpcWeb) {
+                    continue;
+                }
+                for (path, waits, seconds) in [
+                    (GET_BOOK, None, usually),
+                    (GET_BOOK, Some(Duration::from_hours(1)), at_most),
+                    (TAKE_COPY, None, usually),
+                    (TAKE_COPY, Some(Duration::from_millis(50)), usually),
+                    (TAKE_COPY, Some(Duration::from_hours(1)), at_most),
+                ] {
+                    let slow = Slow::default();
+                    let running = slow.start_set(call_takes(usually, at_most)).await;
+                    let call = running.call_for(over, path, waits);
+                    slow.0.begun.notified().await;
+                    let which = format!("{over:?}, {path}, {waits:?}, {usually}, {at_most}");
+                    calls.push((slow, running, call, seconds, which));
+                }
+            }
+        }
+        time::pause();
+        let begun = time::Instant::now();
+        let mut ends = JoinSet::new();
+        for (slow, running, _call, seconds, which) in calls {
+            ends.spawn(async move {
+                slow.0.ended.notified().await;
+                assert_eq!(slow.0.counts(), (0, 1), "{which}");
+                is_about(begun.elapsed(), seconds, &which);
+                drop(running);
+            });
+        }
+        while let Some(end) = ends.join_next().await {
+            end.unwrap();
         }
     }
 
@@ -1246,19 +1491,101 @@ mod program {
 
     #[tokio::test]
     async fn the_program_ends_though_work_does_not() {
-        let slow = Slow::default();
-        let running = slow.start().await;
-        let call = running.call(MCP, TAKE_COPY, "for-ever");
-        slow.0.begun.notified().await;
-        call.abort();
+        let finishes = |seconds| {
+            // The work itself has an end too.
+            let program = call_takes(300, 300);
+            move |one: Program| program(one).with_time_to_finish(Duration::from_secs(seconds))
+        };
+        let mut programs = Vec::new();
+        for (seconds, is_said) in [(0, true), (5, true), (20, false), (200, true)] {
+            let slow = Slow::default();
+            let running = if is_said {
+                slow.start_set(finishes(seconds)).await
+            } else {
+                slow.start().await
+            };
+            let call = running.call(MCP, TAKE_COPY, "for-ever");
+            slow.0.begun.notified().await;
+            call.abort();
+            programs.push((slow, running, seconds));
+        }
         sleep(Duration::from_millis(50)).await;
-        running.stop.send(()).unwrap();
+        let mut ends = Vec::new();
+        for (slow, running, seconds) in programs {
+            running.stop.send(()).unwrap();
+            ends.push((slow, running.ends, seconds));
+        }
         sleep(Duration::from_millis(50)).await;
-        assert!(!running.ends.is_finished(), "it waits");
+        for (_, ends, seconds) in &ends {
+            assert_eq!(ends.is_finished(), *seconds == 0, "{seconds}");
+        }
         time::pause();
         let begun = time::Instant::now();
-        running.ends.await.unwrap().expect("a good end");
-        assert!(begun.elapsed() <= Duration::from_secs(21));
+        for (_, ends, seconds) in ends {
+            ends.await.unwrap().expect("a good end");
+            is_about(begun.elapsed(), seconds, "the end");
+        }
+    }
+
+    /// Whoever only stays connected is no call, however short the time is.
+    #[tokio::test]
+    async fn the_log_says_that_calls_did_not_finish_only_when_there_were_some() {
+        let this = "the_log_says_that_calls_did_not_finish_only_when_there_were_some";
+        let Some(said) = said_by(this) else {
+            let finishes =
+                |program: Program| program.with_time_to_finish(Duration::from_millis(50));
+            for how in ["rests", "is at work", "leaves"] {
+                let much = axum::routing::post(async || "x".repeat(MUCH));
+                let begun = Arc::new(Notify::new());
+                let tells = Arc::clone(&begun);
+                let works = axum::routing::post(async move || {
+                    tells.notify_one();
+                    pending::<()>().await;
+                });
+                let routes = axum::Router::new()
+                    .route("/much", much)
+                    .route("/works", works)
+                    .route("/here", axum::routing::post(async || ()));
+                let running = Running::start_set_beside(finishes, routes).await;
+                let mut one = Keeps::come(&running).await;
+                match how {
+                    "rests" => {
+                        one.ask("/here", "a").await;
+                        one.hears().await;
+                    }
+                    "is at work" => {
+                        one.ask("/works", "a").await;
+                        begun.notified().await;
+                    }
+                    _ => {
+                        one.ask("/much", "a").await;
+                        one.hears().await;
+                    }
+                }
+                running.stop.send(()).unwrap();
+                running.ends.await.unwrap().expect("a good end");
+            }
+            // Whoever has called is gone, and their change goes on.
+            let slow = Slow::default();
+            let running = slow.start_set(finishes).await;
+            let call = running.call(Over::Connect, TAKE_COPY, "for-ever");
+            slow.0.begun.notified().await;
+            call.abort();
+            running.stop.send(()).unwrap();
+            running.ends.await.unwrap().expect("a good end");
+            return;
+        };
+        let lines = said.lines().filter(|line| line.starts_with('{'));
+        let lines = lines.map(|line| serde_json::from_str::<Value>(line).unwrap());
+        let lines = lines.map(|line| line["message"].as_str().unwrap().to_owned());
+        let [begins, stops, not_all] = [
+            "the program answers",
+            "the program stops",
+            "calls did not finish in time",
+        ];
+        let mut expected = vec![begins, stops];
+        expected.extend([begins, stops, not_all].repeat(3));
+        assert_eq!(lines.collect::<Vec<_>>(), expected, "{said}");
     }
 
     /// Its work may be silent for longer than a connection without one.
@@ -1309,6 +1636,69 @@ mod program {
             }
         }
         assert!(stay.is_empty(), "{stay:?}");
+    }
+
+    #[tokio::test]
+    async fn the_program_says_how_long_a_connection_may_rest() {
+        let rests = |time| move |program: Program| program.with_time_to_rest(time);
+        let here = || axum::Router::new().route("/here", axum::routing::post(async || ()));
+        let short = rests(Duration::from_secs(10));
+        let short = Running::start_set_beside(short, here()).await;
+        let mut there = Vec::new();
+        for stranger in strangers() {
+            let who = stranger.who;
+            let stranger = stranger.come(short.address).await;
+            there.push((who, tokio::spawn(stranger.stay())));
+        }
+        let long = rests(Duration::from_hours(1));
+        let long = Running::start_set_beside(long, here()).await;
+        let mut stays = Keeps::come(&long).await;
+        stays.ask("/here", "a").await;
+        stays.hears().await;
+        sleep(Duration::from_millis(200)).await;
+        time::pause();
+        sleep(Duration::from_secs(25)).await;
+        time::resume();
+        let until = time::Instant::now() + Duration::from_secs(5);
+        for (who, there) in there {
+            time::timeout_at(until, there).await.expect(who).unwrap();
+        }
+        time::pause();
+        sleep(Duration::from_mins(40)).await;
+        time::resume();
+        stays.ask("/here", "a").await;
+        stays.hears().await;
+    }
+
+    /// Whoever wants none of them says the largest that there is.
+    #[tokio::test]
+    async fn no_time_and_no_size_is_too_large() {
+        let slow = Slow::default();
+        let running = slow.start_set(|program| {
+            let program = program.with_time_for_a_call(Duration::MAX, Duration::MAX);
+            let program = program.unwrap().with_time_to_wait(Duration::MAX);
+            let program = program.with_time_to_finish(Duration::MAX);
+            let program = program.with_time_to_rest(Duration::MAX);
+            let program = program.with_largest_message(usize::MAX);
+            at_once(1)(program.with_largest_message_over_mcp(usize::MAX))
+        });
+        let running = running.await;
+        for over in PROTOCOLS {
+            for path in [GET_BOOK, TAKE_COPY] {
+                running.call(over, path, "a-book").await.unwrap();
+            }
+        }
+        let last = running.call(Over::Connect, TAKE_COPY, "a-book");
+        slow.0.begun.notified().await;
+        for over in [Over::Connect, MCP] {
+            let waits = running.ask(over, GET_BOOK, "a-book");
+            let waits = waits.header("connect-timeout-ms", "50").send().await;
+            let said = waits.unwrap().text().await.unwrap();
+            assert!(said.contains("deadline_exceeded"), "{over:?}: {said}");
+        }
+        running.stop.send(()).unwrap();
+        running.ends.await.unwrap().expect("a good end");
+        last.await.unwrap();
     }
 
     /// Only whoever calls can be too slow for that.
@@ -1893,6 +2283,42 @@ mod program {
                 "/mcp unavailable".to_owned()
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn the_program_says_how_long_a_call_waits_for_its_place() {
+        let (mut calls, mut all) = (Vec::new(), Vec::new());
+        for (is_said, seconds) in [(true, 0), (false, 10), (true, 60)] {
+            let slow = Slow::default();
+            let waits = |program: Program| {
+                let program = at_once(1)(call_takes(300, 300)(program));
+                if is_said {
+                    program.with_time_to_wait(Duration::from_secs(seconds))
+                } else {
+                    program
+                }
+            };
+            let running = slow.start_set(waits).await;
+            // Whoever finds a free one has nothing to wait for.
+            running.call(MCP, GET_BOOK, "a-book").await.unwrap();
+            slow.0.begun.notified().await;
+            let holds = running.call(Over::Connect, TAKE_COPY, "for-ever");
+            slow.0.begun.notified().await;
+            for over in [Over::Connect, MCP] {
+                let call = tokio::spawn(running.ask(over, GET_BOOK, "a-book").send());
+                calls.push((format!("{over:?}, {seconds}"), seconds, call));
+            }
+            all.push((holds, running));
+        }
+        sleep(Duration::from_millis(200)).await;
+        time::pause();
+        let begun = time::Instant::now();
+        for (which, seconds, call) in calls {
+            assert!(seconds > 0 || call.is_finished(), "{which}");
+            let answer = call.await.unwrap().unwrap();
+            assert_eq!(answer.status(), 503, "{which}");
+            is_about(begun.elapsed(), seconds, &which);
+        }
     }
 
     /// Or a hundred strangers would keep everybody out by sending nothing.

@@ -30,6 +30,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Added
 
 - A program says how many connections it takes at once, `Program::with_connections_at_once`, and takes 500 when it does not say it. Before there was no such limit, so anybody could use up the open files of a program without signing in. When one more comes, or the system has no file left, the one that was answered the longest time ago is closed, and never one with a call at work. A program that needs more than 500 at once says so, and its system has to give it as many files.
+- A program sets its times and sizes: `Program::with_time_for_a_call`, how long a call may take when its caller names no time and how long at most, `with_time_to_wait` for a place, `with_time_to_finish` when the program stops, `with_time_to_rest` for a connection on which nothing moves, `with_largest_message`, and `with_largest_message_over_mcp`. Whoever sets none keeps those of before. The answer of a neighbour may be as large as a call that the program takes, wherever the neighbour is. A message of many small parts may take eight times as much memory as the largest message has bytes, and at least 32 MiB as before. `connectrpc-mcp` has two of its own: `Server::with_largest_message` and `McpTransport::with_largest_answer`.
+
+### Fixed
+
+- An answer over MCP that is larger than the client takes is `resource_exhausted`, as over Connect. Before it was `unavailable`, which asks whoever calls to try again, and that would never have helped.
+- The log says that calls did not finish in time only when there were some, and not when somebody had only stayed connected. Over gRPC a call may now have as many bytes as over Connect: before it was five fewer.
 
 ### Security
 

@@ -20,7 +20,9 @@ use tower::ServiceExt as _;
 use tracing::Instrument as _;
 
 use crate::{
-    Component, End, Extension, Outgoing, Program, StartError, current,
+    Component, End, Extension, Outgoing, Program, StartError,
+    bounds::Bounds,
+    current,
     follow::{Followed, Followers},
     places::{self, Places},
     program::{TIME, is_path},
@@ -34,6 +36,7 @@ pub struct Neighbour {
     config: ClientConfig,
     extensions: Arc<[Arc<dyn Extension>]>,
     places: Places,
+    bounds: Bounds,
 }
 
 #[derive(Clone)]
@@ -59,25 +62,27 @@ type Broken = Box<dyn std::error::Error + Send + Sync>;
 type Body = UnsyncBoxBody<Bytes, Broken>;
 
 impl Neighbour {
-    pub(crate) fn nearby(program: &Program, component: &Component) -> Self {
+    fn new(program: &Program, place: Place, address: Uri) -> Self {
         Self {
-            place: Place::Here(component.service.clone()),
-            config: ClientConfig::new(Uri::from_static("http://nearby")),
+            place,
+            config: held_to(&program.bounds, ClientConfig::new(address)),
             extensions: Arc::clone(&program.extensions),
             places: program.places.clone(),
+            bounds: program.bounds,
         }
+    }
+
+    pub(crate) fn nearby(program: &Program, component: &Component) -> Self {
+        let place = Place::Here(program.answers(component));
+        Self::new(program, place, Uri::from_static("http://nearby"))
     }
 
     pub(crate) fn at(program: &Program, address: Uri) -> Result<Self, StartError> {
         if address.scheme() != Some(&Scheme::HTTP) || address.host().is_none() {
             return Err(StartError::Address(address));
         }
-        Ok(Self {
-            place: Place::There(HttpClient::plaintext()),
-            config: ClientConfig::new(address),
-            extensions: Arc::clone(&program.extensions),
-            places: program.places.clone(),
-        })
+        let place = Place::There(HttpClient::plaintext());
+        Ok(Self::new(program, place, address))
     }
 
     /// The same way, but over MCP, which the program of the neighbour answers at this address below
@@ -94,8 +99,10 @@ impl Neighbour {
             let base = self.config.base_uri().clone();
             let address = format!("{}{mcp}", base.to_string().trim_end_matches('/'));
             let address = address.parse().map_err(|_| StartError::Address(base))?;
-            let transport = McpTransport::new(client, address);
-            self.config = transport.config();
+            // It holds the message twice, and once in quotation marks.
+            let largest = self.bounds.message.saturating_mul(4);
+            let transport = McpTransport::new(client, address).with_largest_answer(largest);
+            self.config = held_to(&self.bounds, transport.config());
             self.place = Place::ThereOverMcp(transport);
         }
         Ok(self)
@@ -105,6 +112,13 @@ impl Neighbour {
     pub fn client<Client>(&self, new: impl FnOnce(Self, ClientConfig) -> Client) -> Client {
         new(self.clone(), self.config.clone())
     }
+}
+
+/// A client takes no larger answer than the program takes a call.
+fn held_to(bounds: &Bounds, client: ClientConfig) -> ClientConfig {
+    client
+        .with_default_max_message_size(bounds.message)
+        .with_default_element_memory_limit(bounds.parts())
 }
 
 impl ClientTransport for Neighbour {

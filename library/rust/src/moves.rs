@@ -28,8 +28,6 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::serve::IDLE;
-
 /// How long an answer that is on its way may rest when its connection has to go soon: the program has
 /// been told to stop, or another one needs the place. Over a slow network it goes on within it.
 const ON_ITS_WAY: Duration = Duration::from_secs(1);
@@ -48,6 +46,8 @@ pub(crate) struct Moves {
     state: Arc<Mutex<State>>,
     /// Is told when no call is at work any more.
     quiet: Arc<Notify>,
+    /// How long nothing may move on it.
+    pub(crate) to_rest: Duration,
 }
 
 struct State {
@@ -70,7 +70,7 @@ struct State {
 }
 
 impl Moves {
-    pub(crate) fn new(quiet: Arc<Notify>) -> Self {
+    pub(crate) fn new(quiet: Arc<Notify>, to_rest: Duration) -> Self {
         let state = State {
             calls: 0,
             at_work: 0,
@@ -82,7 +82,11 @@ impl Moves {
             heard: None,
         };
         let state = Arc::new(Mutex::new(state));
-        Self { state, quiet }
+        Self {
+            state,
+            quiet,
+            to_rest,
+        }
     }
 
     pub(crate) fn sent(&self) {
@@ -91,6 +95,12 @@ impl Moves {
 
     pub(crate) fn heard(&self) {
         self.state().heard = Some(Instant::now());
+    }
+
+    /// Whether a call is at work on it, or an answer is on its way.
+    pub(crate) fn has_calls(&self) -> bool {
+        let state = self.state();
+        state.at_work > 0 || state.leave > 0
     }
 
     /// Of several connections the one with the least has to go first when another one needs the place:
@@ -109,7 +119,9 @@ impl Moves {
     pub(crate) async fn stand_still(&self, goes: &CancellationToken, stopped: &CancellationToken) {
         // Such a sign says nothing of an answer that is not taken, and without a call connect-rust
         // knows what to do.
-        let usually = self.still_for(IDLE, |state| state.stepped.filter(|_| state.calls > 0));
+        let usually = self.still_for(self.to_rest, |state| {
+            state.stepped.filter(|_| state.calls > 0)
+        });
         if goes.run_until_cancelled(usually).await.is_some() {
             return;
         }
@@ -334,6 +346,8 @@ mod tests {
 
     use super::{JUST_COMING, Moves, seen};
 
+    const TO_REST: Duration = Duration::from_secs(100);
+
     /// Calls it with a body of which nothing comes, takes the whole answer, and gives how long it
     /// took until the connection was let go, or nothing when the answer was there before.
     async fn let_go_after<Input: 'static>(answers: impl Handler<Input, ()>) -> Option<Duration> {
@@ -345,7 +359,7 @@ mod tests {
         answers: impl Handler<Input, ()>,
         goes: &CancellationToken,
     ) -> Option<Duration> {
-        let moves = Moves::new(Arc::default());
+        let moves = Moves::new(Arc::default(), TO_REST);
         moves.heard();
         let nothing = Body::from_stream(stream::pending::<io::Result<Bytes>>());
         let call = Request::post("/").extension(moves.clone()).body(nothing);
@@ -395,7 +409,10 @@ mod tests {
     /// connect-rust may still write the end of an answer when it has taken all of it.
     #[tokio::test(start_paused = true)]
     async fn when_the_program_stops_whoever_still_takes_something_may_stay() {
-        let (moves, stopped) = (Moves::new(Arc::default()), CancellationToken::new());
+        let (moves, stopped) = (
+            Moves::new(Arc::default(), TO_REST),
+            CancellationToken::new(),
+        );
         stopped.cancel();
         let begun = Instant::now();
         let takes = async {
@@ -416,7 +433,7 @@ mod tests {
     #[tokio::test]
     async fn the_end_of_the_last_call_is_told() {
         let quiet = Arc::new(Notify::new());
-        let call = Request::post("/").extension(Moves::new(Arc::clone(&quiet)));
+        let call = Request::post("/").extension(Moves::new(Arc::clone(&quiet), TO_REST));
         let answers = async || "an answer";
         let answers = answers.layer(from_fn(seen)).with_state(());
         let answer = answers.oneshot(call.body(Body::empty()).unwrap()).await;

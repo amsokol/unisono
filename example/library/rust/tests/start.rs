@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod start {
-    use std::{env::temp_dir, process, sync::Arc};
+    use std::{env::temp_dir, process, sync::Arc, time::Duration};
 
     use books::Shelf;
     use buffa::{Message as _, MessageField, UnknownField, UnknownFieldData, UnknownFields};
@@ -208,5 +208,25 @@ mod start {
         let there = program.with_mcp_at(of_a_method).unwrap();
         let refused = why(there.open(&[books]));
         assert!(refused.contains(of_a_method), "{refused}");
+    }
+
+    /// Whoever gives them in the wrong order would have a program that breaks calls off too early.
+    #[tokio::test]
+    async fn times_for_a_call_that_contradict_each_other() {
+        let set = async |usually, at_most| {
+            let program = program(&CONTRACTS, vec![journal().await, sign_in()]).unwrap();
+            program
+                .with_time_for_a_call(Duration::from_secs(usually), Duration::from_millis(at_most))
+        };
+        set(30, 30_000)
+            .await
+            .expect("the control: they may be the same");
+        assert_eq!(
+            why(set(60, 1500).await),
+            "with_time_for_a_call takes first the time for a call whose caller names none, and then \
+             the longest for any. Here they are 60s and 1.5s, and the first has to be more than zero \
+             and no more than the second"
+        );
+        assert!(why(set(0, 1000).await).contains("Here they are 0ns and 1s"));
     }
 }

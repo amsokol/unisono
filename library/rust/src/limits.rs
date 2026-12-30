@@ -7,7 +7,9 @@
 
 use std::{borrow::Cow, fmt, sync::Arc};
 
-use buffa::{HasMessageView, Message as _, MessageName as _, ViewReborrow};
+use buffa::{
+    DecodeOptions, HasMessageView, Message as _, MessageName as _, ViewReborrow, view::OwnedView,
+};
 use connectrpc::{
     CodecFormat, ConnectError, ErrorDetail, Interceptor, JsonDeserialize, JsonSerialize, Next,
     Payload, async_trait,
@@ -53,7 +55,7 @@ impl Limits {
         Self {
             path: Method::SPEC.procedure,
             input: check::<Method::Input>,
-            answer: check::<Method::Answer>,
+            answer: check_own::<Method::Answer>,
         }
     }
 }
@@ -78,6 +80,27 @@ where
         message.map_err(Broken::Unreadable)?.validate()
     };
     checked.map_err(Broken::Limit)
+}
+
+/// The same for what this program has made, which may be as large as it likes. Those who get it have
+/// limits of their own.
+fn check_own<Message>(payload: &Payload) -> Result<(), Broken>
+where
+    Message: HasMessageView + JsonSerialize + JsonDeserialize + Validate + 'static,
+    Message::View<'static>: ViewReborrow,
+    for<'a> <Message::View<'static> as ViewReborrow>::Reborrowed<'a>: Validate,
+{
+    if payload.format() != CodecFormat::Proto {
+        return check::<Message>(payload);
+    }
+    let any = DecodeOptions::new().with_element_memory_limit(usize::MAX);
+    let bytes = payload.encoded().map_err(Broken::Unreadable)?;
+    let view = OwnedView::<Message::View<'static>>::decode_with_options(bytes, &any);
+    let view = view.map_err(|error| {
+        let text = "What was made here cannot be read.";
+        Broken::Unreadable(ConnectError::internal(text).with_source(error))
+    })?;
+    view.reborrow().validate().map_err(Broken::Limit)
 }
 
 fn method(request: &UnaryRequest) -> Result<Arc<Method>, ConnectError> {

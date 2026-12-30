@@ -15,10 +15,10 @@ use axum::{
     routing::any_service,
 };
 use connectrpc::{
-    ConnectError, ConnectRpcService, DeadlinePolicy, ErrorCode, Interceptor, Protocol, RequestHead,
-    Router, async_trait,
+    ConnectError, ConnectRpcService, DeadlinePolicy, ErrorCode, Interceptor, Limits, Protocol,
+    RequestHead, Router, async_trait,
 };
-use connectrpc_mcp::{LARGEST_MESSAGE, Server, ToolError};
+use connectrpc_mcp::{Server, ToolError};
 use http::{HeaderMap, HeaderValue, Method as Verb, StatusCode, Uri, header::CONTENT_TYPE};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use tokio::time::{timeout, timeout_at};
@@ -26,7 +26,8 @@ use tower::ServiceExt as _;
 use tracing::Instrument as _;
 
 use crate::{
-    Contract, Extension, Method, Neighbour, Open, connections,
+    Contract, Extension, Method, Neighbour, Open,
+    bounds::{self, Bounds},
     contract::{Methods, read},
     follow::{Along, End, Followed, Followers, refusal},
     limits::AnswerCheck,
@@ -34,7 +35,6 @@ use crate::{
     panic::Panics,
     places::Places,
     problem::Problems,
-    serve::{AT_MOST, USUALLY},
     work::Work,
 };
 
@@ -67,6 +67,18 @@ pub enum StartError {
     /// The program was not given the contract of the component.
     #[error("The program does not know the contract of {0}")]
     UnknownMethod(String),
+    /// The times for a call contradict each other.
+    #[error(
+        "with_time_for_a_call takes first the time for a call whose caller names none, and then the \
+         longest for any. Here they are {usually:?} and {at_most:?}, and the first has to be more \
+         than zero and no more than the second"
+    )]
+    TimeForACall {
+        /// The time for a call whose caller names none.
+        usually: Duration,
+        /// The longest for any.
+        at_most: Duration,
+    },
     /// The address of a neighbour is one that the program cannot call.
     #[error("A neighbour is reached at http://…, and this is {0}")]
     Address(Uri),
@@ -90,13 +102,17 @@ pub struct Program {
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
     mcp: Arc<str>,
     pub(crate) places: Places,
-    pub(crate) connections: usize,
+    pub(crate) bounds: Bounds,
 }
 
 /// A component that is ready to answer.
 #[derive(Clone)]
 pub struct Component {
-    pub(crate) service: Followed,
+    services: Arc<Router>,
+    /// What stands around each of its methods.
+    around: Arc<[Arc<dyn Interceptor>]>,
+    methods: Arc<Methods>,
+    extensions: Arc<[Arc<dyn Extension>]>,
 }
 
 impl Program {
@@ -135,7 +151,7 @@ impl Program {
             extensions: extensions.into(),
             mcp: MCP.into(),
             places: Places::default(),
-            connections: connections::USUALLY,
+            bounds: Bounds::default(),
         })
     }
 
@@ -154,8 +170,10 @@ impl Program {
         Ok(self)
     }
 
-    /// Answers at most so many calls at once instead of 100. Others wait for up to 10 seconds, and
-    /// are then told to try again later. A call over MCP may take 100 MB of memory.
+    /// Answers at most so many calls at once instead of 100. Others wait, as long as
+    /// [`Self::with_time_to_wait`] has it, and are then told to try again later. A call over MCP may
+    /// take a hundred times the memory of its [largest message](Self::with_largest_message_over_mcp),
+    /// so 100 MB.
     #[must_use]
     pub fn with_calls_at_once(self, most: NonZeroU32) -> Self {
         let places = self.places.with(most);
@@ -173,7 +191,85 @@ impl Program {
     /// of, such as a WebSocket, is its own and not counted.
     #[must_use]
     pub fn with_connections_at_once(mut self, most: NonZeroU32) -> Self {
-        self.connections = most.get() as usize;
+        self.bounds.connections = most.get() as usize;
+        self
+    }
+
+    /// Gives a call so much time when its caller does not say how long they wait, instead of 30
+    /// seconds, and no call more than `at_most`, instead of 60, whatever they say. It begins when the
+    /// call begins to arrive, and the wait for a place is a part of it.
+    ///
+    /// The work of a change has a time of its own from its place on, because it is carried to its end
+    /// also when nobody waits any more: what its caller gives it, but no less than the first of the two.
+    ///
+    /// # Errors
+    ///
+    /// When the first is zero, or longer than the second.
+    pub fn with_time_for_a_call(
+        mut self,
+        usually: Duration,
+        at_most: Duration,
+    ) -> Result<Self, StartError> {
+        if usually.is_zero() || usually > at_most {
+            return Err(StartError::TimeForACall { usually, at_most });
+        }
+        self.bounds.usually = bounds::time(usually);
+        self.bounds.at_most = bounds::time(at_most);
+        Ok(self)
+    }
+
+    /// Lets a call wait for its place for so long instead of 10 seconds, when the program answers as
+    /// many as it may. After it the caller is told to try again later, and with zero at once.
+    #[must_use]
+    pub fn with_time_to_wait(self, most: Duration) -> Self {
+        let places = self.places.waiting(bounds::time(most));
+        Self { places, ..self }
+    }
+
+    /// Gives the calls that have begun so much time to finish when the program stops, instead of 20
+    /// seconds. Then they are broken off. What runs the program, such as Kubernetes or systemd, waits
+    /// for its end for some time too and then kills it: tell it a longer one than this.
+    #[must_use]
+    pub fn with_time_to_finish(mut self, most: Duration) -> Self {
+        self.bounds.to_finish = bounds::time(most);
+        self
+    }
+
+    /// Lets a connection on which nothing moves stay for so long instead of 100 seconds. It may take
+    /// up to twice that until it is let go. While a call is at work on it, it stays. With zero none
+    /// rests at all, not even until its first call comes.
+    ///
+    /// Whoever keeps connections for their next call has to give them up before this, or loses a call
+    /// with one now and then, `unavailable`. [`Self::at`] keeps them for 90 seconds, and so do many
+    /// other clients: less than that is for a program which none of them calls. A gateway has a time of
+    /// its own.
+    #[must_use]
+    pub fn with_time_to_rest(mut self, most: Duration) -> Self {
+        // connect-rust panics at zero.
+        self.bounds.to_rest = bounds::time(most).max(Duration::from_millis(1));
+        self
+    }
+
+    /// Takes messages of up to so many bytes instead of 4 MiB: calls, over whatever protocol they come,
+    /// and answers of neighbours. A larger one is refused, `resource_exhausted`, and zero lets nothing
+    /// through but a call without an input. What a method answers is not held to it here, but by whoever
+    /// has called.
+    ///
+    /// A call that arrives, or waits for its place, takes memory for its message, and there may be one
+    /// or more of them on each connection. One of many small parts takes more when it is read: eight
+    /// times as much, or 32 MiB when that is more. Beyond it the message is refused too.
+    #[must_use]
+    pub fn with_largest_message(mut self, bytes: usize) -> Self {
+        self.bounds.message = bytes;
+        self
+    }
+
+    /// Takes messages of MCP of up to so many bytes instead of 1 MiB. It is read into JSON values, and
+    /// those may take a hundred times as much memory, for each of the calls that are answered at once.
+    /// What is in it for the method is held to [`Self::with_largest_message`] too.
+    #[must_use]
+    pub fn with_largest_message_over_mcp(mut self, bytes: usize) -> Self {
+        self.bounds.message_over_mcp = bytes;
         self
     }
 
@@ -188,39 +284,62 @@ impl Program {
                 return Err(StartError::UnknownMethod(path.to_owned()));
             }
         }
-        let deadlines = DeadlinePolicy::new()
-            .with_default_timeout(USUALLY)
-            .with_max(AT_MOST);
         let extensions = self.extensions.iter();
         let mut around: Vec<Arc<dyn Interceptor>> = extensions
             .map(|extension| Arc::clone(extension) as Arc<dyn Interceptor>)
             .collect();
         around.push(Arc::new(Panics));
         around.push(Arc::new(AnswerCheck));
-        let work = Work {
+        Ok(Component {
             services: Arc::new(services),
             around: around.into(),
+            methods: Arc::clone(&self.methods),
             extensions: Arc::clone(&self.extensions),
-        };
-        let service = ConnectRpcService::new(work)
-            .with_deadline_policy(deadlines)
-            .with_interceptor(Entry(Arc::clone(&self.extensions)));
-        Ok(Component {
-            service: Followed {
-                service,
-                methods: Arc::clone(&self.methods),
-                extensions: Arc::clone(&self.extensions),
-            },
         })
     }
 
-    /// The way to a component of this program: through memory.
+    /// What answers the calls of a component, with the times and sizes of the program.
+    pub(crate) fn answers(&self, component: &Component) -> Followed {
+        // What gRPC puts before a message.
+        const BEFORE: usize = 5;
+        let Bounds {
+            usually,
+            at_most,
+            message,
+            ..
+        } = self.bounds;
+        let extensions = &component.extensions;
+        let work = Work {
+            services: Arc::clone(&component.services),
+            around: Arc::clone(&component.around),
+            extensions: Arc::clone(extensions),
+            usually,
+        };
+        let times = DeadlinePolicy::new().with_default_timeout(usually);
+        let sizes = Limits::default()
+            .with_max_request_body_size(message.saturating_add(BEFORE))
+            .with_max_message_size(message)
+            .with_element_memory_limit(self.bounds.parts());
+        let service = ConnectRpcService::new(work)
+            .with_deadline_policy(times.with_max(at_most))
+            .with_limits(sizes)
+            .with_interceptor(Entry(Arc::clone(extensions)));
+        Followed {
+            service,
+            methods: Arc::clone(&component.methods),
+            extensions: Arc::clone(extensions),
+        }
+    }
+
+    /// The way to a component of this program: through memory. It keeps the times and sizes that the
+    /// program has now, so set them before.
     #[must_use]
     pub fn nearby(&self, component: &Component) -> Neighbour {
         Neighbour::nearby(self, component)
     }
 
-    /// The way to a component in the program at this address: over Connect.
+    /// The way to a component in the program at this address: over Connect. It keeps the
+    /// [largest message](Self::with_largest_message) that the program has now, so set it before.
     ///
     /// # Errors
     ///
@@ -233,16 +352,19 @@ impl Program {
     /// `/<package>.<Service>/<Method>`, and over MCP at `/mcp`, or where [`Self::with_mcp_at`] has
     /// it. A component that is not named here is only there for its neighbours in the program.
     ///
+    /// The routes keep the times for a call and the sizes that the program has now, so set them before.
+    ///
     /// # Errors
     ///
     /// When two methods would be one tool of MCP, or MCP and a method have the same address.
     pub fn open(&self, components: &[Component]) -> Result<axum::Router, StartError> {
         let (name, version) = self.itself;
         let mut routes = axum::Router::new();
-        let mut agents = Server::new(name, version);
+        let agents = Server::new(name, version);
+        let mut agents = agents.with_largest_message(self.bounds.message_over_mcp);
         let mut open = Vec::new();
-        for Component { service } in components {
-            let methods = &service.service.dispatcher().services;
+        for component in components {
+            let (methods, service) = (&component.services, self.answers(component));
             // First the tools: a method that is given twice is one tool twice.
             for contract in self.contracts.iter() {
                 agents = agents.with_service(contract.tools, methods.methods(), service.clone())?;
@@ -297,7 +419,7 @@ async fn gate(
     request: Request,
     next: NextLayer,
 ) -> Response {
-    let until = until(request.headers());
+    let until = until(request.headers(), &program.bounds);
     let (mut parts, body) = request.into_parts();
     // What they find out here is of no method. When a tool is called, they see its method.
     let mut known = parts.extensions.clone();
@@ -348,7 +470,7 @@ async fn pass(
     if parts.method != Verb::POST || !is_json(&parts.headers) {
         return Ok(next.run(Request::from_parts(parts, Body::empty())).await);
     }
-    let message = whole(body, until).await?;
+    let message = whole(body, until, program.bounds.message_over_mcp).await?;
     // It has to have one before it is read as JSON, which takes a hundred times the memory.
     let place = match program.places.take(until).await {
         Ok(place) => place,
@@ -364,7 +486,7 @@ async fn pass(
         parts.headers.insert(TIME, left);
     }
     let answer = next.run(Request::from_parts(parts, message.into()));
-    let answer = timeout(AT_MOST, answer).await;
+    let answer = timeout(program.bounds.at_most, answer).await;
     answer.map_err(|_| ConnectError::deadline_exceeded("The call took too long."))
 }
 
@@ -372,11 +494,12 @@ async fn pass(
 pub(crate) const TIME: &str = "connect-timeout-ms";
 
 /// Until when they wait. MCP has no word for it, so it takes that of Connect.
-fn until(headers: &HeaderMap) -> Instant {
+fn until(headers: &HeaderMap, bounds: &Bounds) -> Instant {
     let said = headers.get(TIME).and_then(|time| time.to_str().ok());
     let said = said.filter(|time| time.len() <= 10);
     let said = said.and_then(|time| time.parse().ok());
-    Instant::now() + said.map_or(USUALLY, Duration::from_millis).min(AT_MOST)
+    let time = said.map_or(bounds.usually, Duration::from_millis);
+    Instant::now() + time.min(bounds.at_most)
 }
 
 /// Whether MCP would read it. The rest it refuses by the head alone.
@@ -389,8 +512,8 @@ fn is_json(headers: &HeaderMap) -> bool {
 }
 
 /// The whole message of MCP.
-async fn whole(body: Body, until: Instant) -> Result<Bytes, ConnectError> {
-    let message = Limited::new(body, LARGEST_MESSAGE).collect();
+async fn whole(body: Body, until: Instant, most: usize) -> Result<Bytes, ConnectError> {
+    let message = Limited::new(body, most).collect();
     let message = timeout_at(until.into(), message).await;
     let message = message
         .map_err(|_| ConnectError::deadline_exceeded("The call took too long to arrive."))?;
@@ -450,5 +573,33 @@ impl Interceptor for Entry {
             along.take().ended(End::Failed(error));
         }
         entered
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use connectrpc::Router;
+
+    use super::Program;
+
+    /// No contract of the example takes a list, so this cannot be seen from outside.
+    #[test]
+    fn the_parts_of_a_larger_message_may_take_more_memory() {
+        const MIB: usize = 1024 * 1024;
+        for (message, parts) in [
+            (None, 32 * MIB),
+            (Some(1000), 32 * MIB),
+            (Some(10 * MIB), 80 * MIB),
+            (Some(usize::MAX), usize::MAX),
+        ] {
+            let program = Program::new("test", "0.0.0", &[], Vec::new()).unwrap();
+            let program = match message {
+                Some(message) => program.with_largest_message(message),
+                None => program,
+            };
+            let component = program.component(Router::new()).unwrap();
+            let limits = *program.answers(&component).service.limits();
+            assert_eq!(limits.element_memory_limit(), parts, "{message:?}");
+        }
     }
 }

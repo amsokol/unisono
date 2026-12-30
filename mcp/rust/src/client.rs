@@ -1,6 +1,6 @@
 //! The side that calls.
 
-use std::{io, pin::pin};
+use std::pin::pin;
 
 use axum::body::Bytes;
 use connectrpc::{
@@ -12,18 +12,18 @@ use http::{
     HeaderName, HeaderValue, Request, Response, StatusCode, Uri,
     header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE},
 };
-use http_body_util::{BodyExt as _, Full, Limited};
+use http_body_util::{BodyExt as _, Full, LengthLimitError, Limited};
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::{Value, json, value::RawValue};
-use sse_stream::SseStream;
+use sse_stream::{Error as EventError, SseStream};
 
 use crate::{ERROR, METHOD, TRACE};
 
 /// The version of MCP that the calls speak. It needs no greeting before the first call.
 const VERSION: &str = "2026-07-28";
 
-/// The most that an answer may bring. It holds the message twice: as a text and as JSON.
-const AT_MOST: usize = 16 * 1024 * 1024;
+/// The most bytes that an answer may bring, when the client does not say it.
+const LARGEST_ANSWER: usize = 16 * 1024 * 1024;
 
 /// Carries the calls of a client of Connect over MCP, on another transport that brings them to the
 /// address of a server of MCP.
@@ -31,13 +31,27 @@ const AT_MOST: usize = 16 * 1024 * 1024;
 pub struct McpTransport<Below> {
     below: Below,
     address: Uri,
+    largest_answer: usize,
 }
 
 impl<Below> McpTransport<Below> {
     /// The address is that of the server itself, such as `http://books.test/mcp`. A tool has the
     /// name of its method, and a server of this crate calls also those methods that are no tools.
     pub const fn new(below: Below, address: Uri) -> Self {
-        Self { below, address }
+        Self {
+            below,
+            address,
+            largest_answer: LARGEST_ANSWER,
+        }
+    }
+
+    /// Takes answers of up to so many bytes instead of 16 MiB. A larger one is `resource_exhausted`.
+    /// An answer of MCP holds the message twice, as JSON and once more as a text of it, so it has three
+    /// times the bytes of the message, or a little more.
+    #[must_use]
+    pub const fn with_largest_answer(mut self, bytes: usize) -> Self {
+        self.largest_answer = bytes;
+        self
     }
 
     /// What the client of Connect has to be made with: MCP carries JSON only.
@@ -103,16 +117,20 @@ where
         &self,
         request: Request<ClientBody>,
     ) -> BoxFuture<'static, Result<Response<Self::ResponseBody>, ConnectError>> {
-        let Self { below, address } = self.clone();
+        let Self {
+            below,
+            address,
+            largest_answer,
+        } = self.clone();
         Box::pin(async move {
             let request = call(request, address).await?;
             let (mut parts, body) = below.send(request).await?.into_parts();
-            let body = Limited::new(body, AT_MOST);
+            let body = Limited::new(body, largest_answer).map_err(stopped);
             let form = parts.headers.get(CONTENT_TYPE).map(HeaderValue::as_bytes);
             let message = if form.is_some_and(|form| form.starts_with(b"text/event-stream")) {
                 from_events(body).await?
             } else {
-                body.collect().await.map_err(broken_off)?.to_bytes()
+                body.collect().await?.to_bytes()
             };
             let output = if parts.status == StatusCode::OK {
                 read(&message)?
@@ -132,19 +150,36 @@ fn broken_off(error: impl std::fmt::Display) -> ConnectError {
     ConnectError::unavailable(format!("The answer of MCP broke off: {error}"))
 }
 
+/// Why no more of the answer comes. One that is too large is the same error as over Connect: it would
+/// not help to come again.
+fn stopped(error: Box<dyn std::error::Error + Send + Sync>) -> ConnectError {
+    if error.is::<LengthLimitError>() {
+        ConnectError::resource_exhausted("The answer of MCP is larger than the client takes.")
+    } else {
+        broken_off(error)
+    }
+}
+
 /// The answer among the events of a stream. Others may come before it, such as one that tells of
 /// progress, and the server may leave the stream open after it.
 async fn from_events<Body>(body: Body) -> Result<Bytes, ConnectError>
 where
-    Body: http_body::Body<Data: Send, Error: Into<Box<dyn std::error::Error + Send + Sync>>>,
+    Body: http_body::Body<Data: Send, Error = ConnectError>,
 {
     #[derive(Deserialize)]
     struct Message {
         method: Option<IgnoredAny>,
     }
-    let mut events = pin!(SseStream::new(body.map_err(io::Error::other)));
+    let mut events = pin!(SseStream::new(body));
     while let Some(event) = events.next().await {
-        let data = event.map_err(broken_off)?.data.unwrap_or_default();
+        let event = event.map_err(|error| match error {
+            EventError::Body(error) => match error.downcast() {
+                Ok(error) => *error,
+                Err(error) => broken_off(error),
+            },
+            error => broken_off(error),
+        });
+        let data = event?.data.unwrap_or_default();
         let message = serde_json::from_str(&data);
         if matches!(message, Ok(Message { method: None })) {
             return Ok(data.into());
@@ -363,11 +398,22 @@ mod tests {
     }
 
     fn answer(server: Gives) -> Result<(StatusCode, Value), ConnectError> {
+        answer_up_to(None, server)
+    }
+
+    fn answer_up_to(
+        most: Option<usize>,
+        server: Gives,
+    ) -> Result<(StatusCode, Value), ConnectError> {
         let address = Uri::from_static("http://books.test/mcp");
         let request = Request::post("http://books.test/mcp/library.books.v1.BooksService/GetBook");
         let request = request.body(full_body("{}".into())).unwrap();
         let answer = async {
-            let answer = McpTransport::new(server, address).send(request).await?;
+            let mut client = McpTransport::new(server, address);
+            if let Some(most) = most {
+                client = client.with_largest_answer(most);
+            }
+            let answer = client.send(request).await?;
             let status = answer.status();
             let body = answer.into_body().collect().await.unwrap().to_bytes();
             Ok((status, serde_json::from_slice(&body).unwrap()))
@@ -399,6 +445,28 @@ mod tests {
             let expected = (StatusCode::OK, json!({ "copies": 0 }));
             assert_eq!(answer(server).unwrap(), expected);
         }
+    }
+
+    /// Whoever calls must not take it for a neighbour that is away for a moment, and come again.
+    #[test]
+    fn an_answer_that_is_too_large_is_told_as_such() {
+        let told = json!({ "result": { "structuredContent": { "copies": 0 } } }).to_string();
+        for (form, text) in [
+            ("application/json", told.clone()),
+            ("text/event-stream", format!("data: {told}\n\n")),
+        ] {
+            let length = text.len();
+            let server = Gives(200, form, text);
+            answer_up_to(Some(length), server.clone()).expect("the control: it is no larger");
+            let refused = answer_up_to(Some(length - 1), server).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::ResourceExhausted, "{form}");
+        }
+        let huge = Gives(200, "application/json", " ".repeat(16 << 20) + &told);
+        assert_eq!(
+            answer(huge.clone()).unwrap_err().code,
+            ErrorCode::ResourceExhausted
+        );
+        assert!(answer_up_to(Some(usize::MAX), huge).is_ok());
     }
 
     /// A server of others refuses with a status of its own, and says why in the way of JSON-RPC.
