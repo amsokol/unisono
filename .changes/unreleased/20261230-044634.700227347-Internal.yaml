@@ -1,0 +1,3 @@
+kind: Internal
+body: MCP for Rust writes the times of a task with jiff, which rmcp brings already.
+time: 2026-12-30T04:46:34.700227347+01:00

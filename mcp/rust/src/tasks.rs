@@ -3,12 +3,10 @@
 //! nothing is kept: the id of a task says all that is needed to ask the component how it stands. So
 //! every program that offers the tool answers for the task, also one that was started after it.
 
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::collections::HashMap;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use jiff::Timestamp;
 use rmcp::model::{
     CallToolResult, DetailedTask, GetTaskResult, JsonObject, Task, TaskPayload, TaskStatus,
 };
@@ -40,7 +38,7 @@ impl GoesOn {
         let number = at(answer, &self.number).filter(|number| !number.is_empty())?;
         let id = Id {
             tool: tool.to_owned(),
-            begun: now(),
+            begun: Timestamp::now(),
             number: number.to_owned(),
         };
         Some(id.task().with_status_message(told))
@@ -84,8 +82,8 @@ fn at<'a>(answer: &'a Value, names: &[String]) -> Option<&'a str> {
 pub struct Id {
     /// The tool that has begun the work.
     pub tool: String,
-    /// When, in seconds since 1970.
-    begun: u64,
+    /// When. The id has it in seconds since 1970.
+    begun: Timestamp,
     /// The number of the work.
     number: String,
 }
@@ -96,9 +94,10 @@ impl Id {
         // From behind, since the name of a tool may have a dot.
         let mut parts = text.rsplitn(3, '.');
         let number = URL_SAFE_NO_PAD.decode(parts.next()?).ok()?;
+        let begun: u64 = parts.next()?.parse().ok()?;
         Some(Self {
             number: String::from_utf8(number).ok()?,
-            begun: parts.next()?.parse().ok()?,
+            begun: Timestamp::from_second(begun.try_into().ok()?).ok()?,
             tool: parts.next()?.to_owned(),
         })
     }
@@ -106,52 +105,24 @@ impl Id {
     /// The task at this moment.
     fn task(&self) -> Task {
         let number = URL_SAFE_NO_PAD.encode(&self.number);
-        let id = format!("{}.{}.{number}", self.tool, self.begun);
-        let now = now();
-        let wait = ask_again(now.saturating_sub(self.begun));
-        Task::new(id, TaskStatus::Working, written(self.begun), written(now))
-            .with_poll_interval_ms(wait * 1000)
+        let (begun, now) = (self.begun, Timestamp::now());
+        let id = format!("{}.{}.{number}", self.tool, begun.as_second());
+        let wait = ask_again(now.duration_since(begun).as_secs());
+        // Whole seconds, as in the id, or its beginning would be another one when it is read.
+        let (begun, now) = (format!("{begun:.0}"), format!("{now:.0}"));
+        Task::new(id, TaskStatus::Working, begun, now).with_poll_interval_ms(wait * 1000)
     }
 }
 
 /// After how many seconds a client asks again about work of this age. Whoever stands beside it wants
 /// to see at once that it has ended, and what takes hours is not asked for every moment.
-const fn ask_again(age: u64) -> u64 {
+const fn ask_again(age: i64) -> u64 {
     match age {
-        0..60 => 2,
+        // By the clock of another program it may begin only in a moment.
+        ..60 => 2,
         60..600 => 10,
         _ => 30,
     }
-}
-
-fn now() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.unwrap_or_default().as_secs()
-}
-
-/// The time as MCP wants it, by RFC 3339: `2026-12-30T16:00:00Z`.
-fn written(seconds: u64) -> String {
-    const OF_A_DAY: u64 = 86_400;
-    /// Days of 400 years, after which the calendar is the same again.
-    const OF_AN_ERA: u64 = 146_097;
-    /// Counted from the first of March of the year 0, a leap day is the last day of its year.
-    const BEFORE_1970: u64 = 719_468;
-    let days = seconds / OF_A_DAY + BEFORE_1970;
-    let (era, day) = (days / OF_AN_ERA, days % OF_AN_ERA);
-    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    // Five months from March on have 153 days, and so have the next five.
-    let month = (5 * day + 2) / 153;
-    let day = day - (153 * month + 2) / 5 + 1;
-    let (month, next) = if month < 10 {
-        (month + 3, 0)
-    } else {
-        (month - 9, 1)
-    };
-    let year = 400 * era + year + next;
-    let of_the_day = seconds % OF_A_DAY;
-    let (hour, minute, second) = (of_the_day / 3600, of_the_day / 60 % 60, of_the_day % 60);
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 #[cfg(test)]
@@ -164,10 +135,11 @@ mod tests {
     use axum::{Router, body::Body};
     use http::{HeaderMap, Request, Response};
     use http_body_util::BodyExt as _;
+    use jiff::Timestamp;
     use serde_json::{Value, json};
     use tower::{ServiceExt as _, service_fn};
 
-    use super::{Id, ask_again, written};
+    use super::{Id, ask_again};
     use crate::{Server, ToolError};
 
     const BEGIN: &str = "/library.v1.Books/Bind";
@@ -457,6 +429,7 @@ mod tests {
 
     #[test]
     fn an_id_is_read_as_it_was_written() {
+        let begun = Timestamp::from_second(1_798_646_400).unwrap();
         for (tool, number) in [
             ("Bind", "7"),
             ("Bind", "7/b"),
@@ -465,14 +438,14 @@ mod tests {
         ] {
             let id = Id {
                 tool: tool.to_owned(),
-                begun: 1_798_646_400,
+                begun,
                 number: number.to_owned(),
             };
             let id = id.task().task_id;
             // It stands in a header too, and some clients take no spaces and no other letters.
             assert!(id.bytes().all(|byte| byte.is_ascii_graphic()), "{id}");
             let read = Id::read(&id).unwrap();
-            let expected = (tool, 1_798_646_400, number);
+            let expected = (tool, begun, number);
             assert_eq!((&*read.tool, read.begun, &*read.number), expected);
         }
         for wrong in [
@@ -483,6 +456,9 @@ mod tests {
             "Bind.1.-w",
             "Bind.-1.Nw",
             "Bind.soon.Nw",
+            // No calendar has these.
+            "Bind.999999999999999.Nw",
+            "Bind.18446744073709551615.Nw",
         ] {
             assert!(Id::read(wrong).is_none(), "{wrong}");
         }
@@ -502,24 +478,8 @@ mod tests {
     }
 
     #[test]
-    fn a_time_is_written_by_the_calendar() {
-        for (seconds, expected) in [
-            (0, "1970-01-01T00:00:00Z"),
-            (951_782_399, "2000-02-28T23:59:59Z"),
-            (951_782_400, "2000-02-29T00:00:00Z"),
-            (951_868_800, "2000-03-01T00:00:00Z"),
-            (1_704_067_199, "2023-12-31T23:59:59Z"),
-            (1_709_251_199, "2024-02-29T23:59:59Z"),
-            (1_798_646_400, "2026-12-30T16:00:00Z"),
-            (4_107_542_400, "2100-03-01T00:00:00Z"),
-        ] {
-            assert_eq!(written(seconds), expected);
-        }
-    }
-
-    #[test]
     fn what_takes_long_is_asked_for_less_often() {
-        let ages = [0, 59, 60, 599, 600, 1_000_000];
-        assert_eq!(ages.map(ask_again), [2, 2, 10, 10, 30, 30]);
+        let ages = [-1, 0, 59, 60, 599, 600, 1_000_000];
+        assert_eq!(ages.map(ask_again), [2, 2, 2, 10, 10, 30, 30]);
     }
 }
