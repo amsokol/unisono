@@ -18,6 +18,7 @@ import (
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/books/go/books"
+	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
@@ -37,14 +38,14 @@ type takes struct {
 func (t takes) Options() []protoreflect.ExtensionType { return t.options }
 
 var (
-	limits  = takes{options: []protoreflect.ExtensionType{validate.E_Field, validate.E_Message, validate.E_Oneof}}
+	limits  = unisono.InputCheck()
 	signIn  = takes{options: []protoreflect.ExtensionType{signinv1.E_Callers}}
-	journal = takes{options: []protoreflect.ExtensionType{option("journaled", 50200)}}
+	journal = takes{options: []protoreflect.ExtensionType{journalv1.E_Journaled}}
 	all     = []unisono.Extension{journal, signIn, limits}
 	both    = []unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()}
 )
 
-// option is one of the example's own extensions, of which there is no code in Go yet.
+// option is one of an extension that nobody has written.
 func option(name string, number int32) protoreflect.ExtensionType {
 	file := &descriptorpb.FileDescriptorProto{
 		Name:       proto.String("journal.proto"),
@@ -181,7 +182,7 @@ func TestTwoOptionsWithOneNumber(t *testing.T) {
 		t.Errorf("expected: %s\nsaid:     %v", expected, err)
 	}
 	// Two extensions may look after the same one.
-	if _, err := started(both, journal, takes{options: []protoreflect.ExtensionType{option("journaled", 50200)}}, signIn, limits); err != nil {
+	if _, err := started(both, journal, takes{options: []protoreflect.ExtensionType{journalv1.E_Journaled}}, signIn, limits); err != nil {
 		t.Error(err)
 	}
 }

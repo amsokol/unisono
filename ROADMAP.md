@@ -56,7 +56,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components.
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components and extensions.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -118,15 +118,15 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 ### Go 4. Extensions
 
-- [ ] **The interface of an extension** has the steps of Rust: `Options`, `Check`, `Follow`, `FollowOut`, `InterceptHead`, `InterceptUnary`, `Refused` and `Send`. What one finds out it puts into the `context`. `BaseExtension` stands inside of each and does nothing in all of them: with it a step of a wrong form does not compile, and a new step breaks nobody.
-- [ ] **The framework reads the call,** between `InterceptHead` and `InterceptUnary`. In connect-go the code of the method does it, inside of all interceptors, so one that opens a transaction before the work would open it for a call that has not arrived, or breaks a limit. Tried through memory, over Connect, gRPC-Web, JSON and `GET`.
-- [ ] **The order is that of the list,** for a call through memory as for one over the network, and at the address of MCP too.
-- [ ] **Whoever follows a call hears of its end once,** whatever becomes of it: refused before it was read, broken off on its way, stopped, or broken by an extension.
-- [ ] **What goes out to a neighbour takes along what `Send` finds in the `context`,** also what the code has put there for a piece of work. A test shows it.
-- [ ] **`InputCheck` refuses a wrong input at its place in the list.** Whoever sent it reads field by field what is wrong, in no more than about 2 KB. So far MCP for connect-go only tells an agent the limits.
-- [ ] **An extension has errors of its own,** without a service, and reads the name of any error, whoever has given it, as with `problem::name` in Rust.
-- [ ] **`LogCalls` writes a line for each call,** and every line that is written during a call has its number and its method. The number goes along to the neighbours by `traceparent`.
-- [ ] **The journal of the example** is there in Go, with its own option, and the library knows nothing of it.
+- [x] **The interface of an extension** has the steps of Rust: `Options`, `Check`, `Follow`, `FollowOut`, `InterceptHead`, `InterceptUnary`, `Refused` and `Send`. What one finds out it puts into the `context`. `BaseExtension` stands inside of each and does nothing in all of them: with it a step of a wrong form does not compile, and a new step breaks nobody.
+- [x] **The framework reads the call,** between `InterceptHead` and `InterceptUnary`. In connect-go the code of the method does it, inside of all interceptors, so one that opens a transaction before the work would open it for a call that has not arrived, or breaks a limit. Tried through memory, over Connect, gRPC-Web, JSON and `GET`.
+- [x] **The order is that of the list,** for a call through memory as for one over the network, and at the address of MCP too.
+- [x] **Whoever follows a call hears of its end once,** whatever becomes of it: refused before it was read, broken off on its way, stopped, or broken by an extension.
+- [x] **What goes out to a neighbour takes along what `Send` finds in the `context`,** also what the code has put there for a piece of work. A test shows it.
+- [x] **`InputCheck` refuses a wrong input at its place in the list.** Whoever sent it reads field by field what is wrong, in no more than about 2 KB.
+- [x] **An extension has errors of its own,** without a service, and reads the name of any error, whoever has given it, by `unisono.ProblemName`.
+- [x] **`LogCalls` writes a line for each call,** and every line that is written during a call has its number and its method. The number goes along to the neighbours by `traceparent`.
+- [x] **The journal of the example** is there in Go, with its own option, and the library knows nothing of it. It does not write down who calls before [Go 5](#go-5-sign-in).
 
 **Done when** the like of the tests of extensions in [program.rs](example/library/rust/tests/program.rs) pass, those with `followed` in their names among them.
 
@@ -134,7 +134,7 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 - [ ] _Decide:_ **what reads a token.** Proposed: `golang-jwt/jwt`, for the signature and the claims alone. `go-oidc` brings a set of keys of its own, and ours has to renew them after 5 minutes, use them for up to an hour without the issuer, and ask once for all who wait.
 - [ ] **A token is checked as in Rust:** RS256 alone, the issuer, the audience, the time; and a stranger is told where to sign in, with the document of RFC 9728.
-- [ ] **`signin.CallerOf(ctx)` says who calls,** and a neighbour gets the same token.
+- [ ] **`signin.CallerOf(ctx)` says who calls,** and a neighbour gets the same token. The journal of the example writes them down.
 - [ ] **A goroutine calls in the name of whoever its `context` names.** In Rust a task of its own calls in nobody's name. What becomes of a `context` that outlives its call is tried and said in ARCHITECTURE.md.
 - [ ] **`OwnToken`:** a program calls in its own name where it says so, with the `context` that `own.During(ctx)` gives, and the token is renewed while the old one holds.
 - [ ] **An issuer made up for tests** comes in a package of its own, `signintest`.
@@ -179,6 +179,7 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 
 - [ ] **Look first what others already do:** `otelconnect` 0.12.1 makes steps for connect-go 2, and `otelslog` sends lines of `slog`. What is missing against [ARCHITECTURE.md](ARCHITECTURE.md#the-chain-of-calls) is written down, and then it is decided what is taken.
 - [ ] **The steps and the lines go to one collector,** with the names of the conventions, and a call is one chain through programs in both languages.
+- [ ] **An extension begins the chain.** So far it can only read the place of a call, `unisono.TraceOf`, and `LogCalls` alone sets it. A tool whose message names another chain than its headers do has to point to the other.
 - [ ] **Nothing in the environment changes that.** The modules of OpenTelemetry for Go read variables `OTEL_…` by themselves, and the framework reads none.
 - [ ] **No call waits for the collector.** What is lost the log counts, and `Finish` sends the last of it for up to 5 seconds.
 - [ ] **What a call waits for at the issuer is a step,** and a renewal beside the calls is a chain of its own.

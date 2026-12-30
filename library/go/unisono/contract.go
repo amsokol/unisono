@@ -31,6 +31,8 @@ type Method struct {
 	Path    string
 	service protoreflect.FullName
 	options *descriptorpb.MethodOptions
+	input   protoreflect.MessageType
+	output  protoreflect.FullName
 }
 
 // Options are what the contract says of it: `proto.GetExtension(method.Options(), signinv1.E_Callers)`.
@@ -180,6 +182,7 @@ func (r *reader) methods() ([]*Method, error) {
 func (r *reader) method(described protoreflect.MethodDescriptor) (*Method, error) {
 	service := described.Parent().FullName()
 	method := &Method{Path: fmt.Sprintf("/%s/%s", service, described.Name()), service: service}
+	method.input, method.output = typeOf(described.Input()), described.Output().FullName()
 	if err := r.at(method.Path, described); err != nil {
 		return nil, err
 	}
@@ -198,6 +201,14 @@ func (r *reader) method(described protoreflect.MethodDescriptor) (*Method, error
 		return nil, unreadable("%s: %w", method.Path, err)
 	}
 	return method, nil
+}
+
+// typeOf gives the type of a message in Go, and makes one when its code is not there.
+func typeOf(message protoreflect.MessageDescriptor) protoreflect.MessageType {
+	if known, err := protoregistry.GlobalTypes.FindMessageByName(message.FullName()); err == nil {
+		return known
+	}
+	return dynamicpb.NewMessageType(message)
 }
 
 func (r *reader) message(message protoreflect.MessageDescriptor) error {

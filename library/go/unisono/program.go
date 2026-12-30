@@ -19,6 +19,7 @@ import (
 type Program struct {
 	name, version string
 	contracts     []Contract
+	extensions    []Extension
 	methods       methods
 	mcp           string
 }
@@ -48,7 +49,7 @@ func WithMCPAt(address string) Option {
 }
 
 // NewProgram makes a program with its name and version, the contracts of all its components and of all
-// their neighbours, and the extensions.
+// their neighbours, and the extensions: the first of them stands outside of all others, at every call.
 //
 // It gives an error when nobody carries an option of a contract out, when a rule of a contract cannot be
 // applied, or when an extension wants more of a contract.
@@ -57,7 +58,7 @@ func NewProgram(name, version string, contracts []Contract, extensions []Extensi
 	if err != nil {
 		return nil, err
 	}
-	program := &Program{name: name, version: version, contracts: contracts, methods: known, mcp: "/mcp"}
+	program := &Program{name: name, version: version, contracts: contracts, extensions: extensions, methods: known, mcp: "/mcp"}
 	for _, set := range options {
 		if err := set(program); err != nil {
 			return nil, err
@@ -76,7 +77,7 @@ func NewProgram(name, version string, contracts []Contract, extensions []Extensi
 // service is there twice.
 func (p *Program) Component(services ...func(*connect.Server)) (*Component, error) {
 	// An error can break too, when it is looked at, so whoever looks at it stands inside of what ends a panic.
-	server := connect.NewServer(p.panics, p.problems, p.answers)
+	server := connect.NewServer(p.around, p.panics, p.problems, p.answers)
 	for _, register := range services {
 		register(server)
 	}
@@ -113,6 +114,7 @@ func (p *Program) knows(component *Component) error {
 func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
 	open := connect.NewServer()
 	taken := map[string]bool{}
+	var methods []*Method
 	for _, component := range components {
 		if err := p.knows(component); err != nil {
 			return nil, err
@@ -125,6 +127,7 @@ func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
 				return nil, fmt.Errorf("two components have the method %s", path)
 			}
 			taken[spec.Procedure] = true
+			methods = append(methods, p.methods[spec.Procedure])
 			open.Register(connect.Method{Spec: spec, Handler: component.answer})
 		}
 	}
@@ -137,11 +140,11 @@ func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
 		return nil, err
 	}
 	routes := http.NewServeMux()
-	connecthttp.Mount(onlyMethods{routes}, open)
+	connecthttp.Mount(onlyMethods{p, routes}, open)
 	for service := range p.methods.services() {
 		handle(routes, fmt.Sprintf("/%s/", service), http.HandlerFunc(refuse))
 	}
-	handle(routes, p.mcp, agents)
+	handle(routes, p.mcp, p.gate(methods, agents))
 	return routes, nil
 }
 
@@ -162,11 +165,14 @@ func (c *Component) answer(ctx context.Context, spec connect.Spec, stream connec
 
 // onlyMethods takes the methods from connecthttp, but not what it answers where none is: it says 501 there,
 // and 404 is what holds for an address.
-type onlyMethods struct{ routes *http.ServeMux }
+type onlyMethods struct {
+	program *Program
+	routes  *http.ServeMux
+}
 
 func (o onlyMethods) Handle(pattern string, handler http.Handler) {
 	if !strings.HasSuffix(pattern, "/") {
-		handle(o.routes, pattern, handler)
+		handle(o.routes, pattern, o.program.followed(pattern, handler))
 	}
 }
 

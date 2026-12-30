@@ -1,0 +1,3 @@
+kind: Added
+body: 'Go, not ready yet: an extension stands around every call of a program, with the steps that it has in Rust: a type with unisono.BaseExtension inside. The first of the list stands outside of all others, wherever a call comes from, and whoever follows a call hears of its end once, whatever ends it. With the library come unisono.InputCheck, which refuses an input that breaks the contract and says what is wrong, field by field, and unisono.LogCalls, which writes a line for each call and gives it a number that goes along to the neighbours. unisono.NewLogHandler puts that number and the method into every line of log/slog that is written during a call, and unisono.ProblemName reads the name of any error.'
+time: 2026-12-30T21:53:10.188668891+01:00

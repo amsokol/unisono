@@ -1,0 +1,14 @@
+# What is made of the option that the journal carries out: `mise run gen`.
+version: v2
+inputs:
+  - directory: .
+    paths: [example/journal/proto/library]
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/amsokol/unisono/example/journal/go/generated
+plugins:
+  - local: target/plugins/protoc-gen-go
+    out: example/journal/go/generated
+    opt: [paths=source_relative]

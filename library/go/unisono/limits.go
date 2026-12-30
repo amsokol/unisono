@@ -49,7 +49,7 @@ func broken(message any) string {
 	if place := notText(read.ProtoReflect()); place != nil {
 		return strings.Join(place, ".") + ": no UTF-8"
 	}
-	err := protovalidate.Validate(read)
+	err := validated(read)
 	if err == nil {
 		return ""
 	}
@@ -57,6 +57,20 @@ func broken(message any) string {
 		return rules(wrong)
 	}
 	return "a rule cannot be applied to it"
+}
+
+// small is how large a message may be, in bytes, of which all is told that is wrong. What a rule has against a field
+// takes some hundred times as much memory as the field can, so a list of 4 MB would take more than a gigabyte.
+const small = 16 * 1024
+
+// validated holds a message against the rules of the contract. Of a large one that breaks them the error has only
+// the first.
+func validated(message proto.Message) error {
+	err := protovalidate.Validate(message, protovalidate.WithFailFast())
+	if wrong := (*protovalidate.ValidationError)(nil); errors.As(err, &wrong) && proto.Size(message) <= small {
+		return protovalidate.Validate(message)
+	}
+	return err
 }
 
 // logged is how many of them stand in a line of the log, however many are broken.

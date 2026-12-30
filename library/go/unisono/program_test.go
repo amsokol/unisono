@@ -46,8 +46,8 @@ const (
 // proxied is whether a call has come to the proxy that the environment names.
 var proxied atomic.Bool
 
-// said is the log. It is one for all tests, and none of its lines may hold what a call says.
-var said journalOfTests
+// logged is the log. It is one for all tests, and none of its lines may hold what a call says.
+var logged journalOfTests
 
 type journalOfTests struct {
 	mu   sync.Mutex
@@ -66,9 +66,13 @@ func (j *journalOfTests) lines(t *testing.T, has map[string]string) (found []map
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for line := range strings.Lines(j.text.String()) {
-		var read map[string]string
-		if err := json.Unmarshal([]byte(line), &read); err != nil {
+		var whole map[string]any
+		if err := json.Unmarshal([]byte(line), &whole); err != nil {
 			t.Fatalf("%s: %v", line, err)
+		}
+		read := map[string]string{}
+		for name, value := range whole {
+			read[name] = fmt.Sprint(value)
 		}
 		matches := true
 		for name, value := range has {
@@ -82,7 +86,7 @@ func (j *journalOfTests) lines(t *testing.T, has map[string]string) (found []map
 }
 
 func TestMain(m *testing.M) {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&said, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, nil)))
 	// Whoever reads the environment sends a call there. Go reads it only once.
 	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { proxied.Store(true) }))
 	if err := os.Setenv("HTTP_PROXY", proxy.URL); err != nil {
@@ -90,7 +94,7 @@ func TestMain(m *testing.M) {
 	}
 	ended := m.Run()
 	proxy.Close()
-	if text := said.text.String(); strings.Contains(text, private) {
+	if text := logged.text.String(); strings.Contains(text, private) {
 		fmt.Println("the log says what a call has said:", text)
 		ended = 1
 	}
@@ -419,7 +423,7 @@ func TestWhatTheLogicSaysGoesOutAsItsContractHasIt(t *testing.T) {
 	} {
 		has := map[string]string{"level": "ERROR", "method": getBook}
 		maps.Copy(has, what)
-		if len(said.lines(t, has)) == 0 {
+		if len(logged.lines(t, has)) == 0 {
 			t.Errorf("the log does not say %v", has)
 		}
 	}
@@ -442,7 +446,7 @@ func TestTheLogSaysWhereTheCodeBroke(t *testing.T) {
 	for _, line := range broken {
 		place := fmt.Sprintf("program_test.go:%d", line)
 		found := false
-		for _, one := range said.lines(t, map[string]string{"part": "unisono/panic", "method": getBook}) {
+		for _, one := range logged.lines(t, map[string]string{"part": "unisono/panic", "method": getBook}) {
 			found = found || strings.HasSuffix(one["place"], place)
 		}
 		if !found {
@@ -528,7 +532,7 @@ func TestAnErrorOfANeighbourGoesNoFurtherWithItsWords(t *testing.T) {
 		"level": "ERROR", "part": "unisono/problem", "msg": "the logic gave on an error of a neighbour",
 		"method": getBook, "code": "not_found", "name": "BOOK_NOT_FOUND",
 	}
-	if len(said.lines(t, has)) == 0 {
+	if len(logged.lines(t, has)) == 0 {
 		t.Errorf("the log does not say %v", has)
 	}
 }
@@ -675,8 +679,9 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 	there := component(t, program, logic.component)
 	reader := booksv1.NewBooksServiceClient(program.Nearby(there))
 	const findBooks = "/library.books.v1.BooksService/FindBooks"
-	for how, lines := range map[string]int{"asks": 0, "itself": 0, "fails": 1} {
-		before := len(said.lines(t, map[string]string{"method": findBooks}))
+	lines := func() int { return len(logged.lines(t, map[string]string{"method": findBooks})) }
+	for how, expected := range map[string]int{"asks": 0, "itself": 0, "fails": 1} {
+		before := lines()
 		ctx, hangUp := context.WithCancel(t.Context())
 		go func() {
 			<-logic.come
@@ -687,8 +692,12 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 			t.Errorf("%s: %v", how, err)
 		}
 		<-logic.ended
+		// The line comes a moment after the end of the logic, on a busy machine a long one.
+		for wait := 0; lines()-before < expected && wait < 200; wait++ {
+			time.Sleep(10 * time.Millisecond)
+		}
 		time.Sleep(50 * time.Millisecond)
-		if more := len(said.lines(t, map[string]string{"method": findBooks})) - before; more != lines {
+		if more := lines() - before; more != expected {
 			t.Errorf("%s: the log has %d lines of it", how, more)
 		}
 	}

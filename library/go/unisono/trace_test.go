@@ -1,0 +1,183 @@
+package unisono
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+)
+
+const chain = "0af7651916cd43dd8448eb211c80319c"
+
+func headers(parent string, states ...string) *connect.Header {
+	header := &connect.Header{}
+	header.Set(traceParent, parent)
+	for _, state := range states {
+		header.Add(traceState, state)
+	}
+	return header
+}
+
+func isSame(one, other *connect.Header) bool {
+	return maps.EqualFunc(maps.Collect(one.All()), maps.Collect(other.All()), slices.Equal[[]string])
+}
+
+// Nobody here makes a step of it, so the next program has to hear of the one that came.
+func TestAPlaceGoesOnAsItCame(t *testing.T) {
+	t.Parallel()
+	const came = "00-" + chain + "-b7ad6b7169203331-01"
+	trace, is := readTrace(headers(came, "a=1", "b=2"))
+	if !is || trace.ID != chain {
+		t.Fatalf("%v", trace)
+	}
+	goes := headers("of-another", "c=3")
+	if trace.write(goes); !isSame(goes, headers(came, "a=1,b=2")) {
+		t.Errorf("%v", goes)
+	}
+	long, _ := readTrace(headers(came, strings.Repeat("a", longestState+1)))
+	if long.write(goes); !isSame(goes, headers(came)) {
+		t.Errorf("%v", goes)
+	}
+}
+
+func TestANewPlaceIsOneThatOthersCanRead(t *testing.T) {
+	t.Parallel()
+	fresh, goes := newTrace(), &connect.Header{}
+	fresh.write(goes)
+	if read, is := readTrace(goes); !is || read != fresh || read == newTrace() {
+		t.Errorf("%v is read as %v", fresh, read)
+	}
+}
+
+func TestACallBelongsToTheStepThatBroughtItAndToTheChainThatItNames(t *testing.T) {
+	t.Parallel()
+	place := func(id, step string) Trace { return Trace{ID: id, parent: parentOf(id, step, "01")} }
+	step := place(chain, strings.Repeat("1", 16))
+	same := place(chain, strings.Repeat("2", 16))
+	other := place(strings.Repeat("a", 32), strings.Repeat("3", 16))
+	for what, one := range map[string]struct{ step, named, expected Trace }{
+		"named":                 {Trace{}, same, same},
+		"inside":                {step, Trace{}, step},
+		"inside, the same":      {step, same, step},
+		"inside, and another's": {step, other, other},
+	} {
+		ctx, header := context.Background(), &connect.Header{}
+		if one.step != (Trace{}) {
+			ctx = withTrace(ctx, one.step)
+		}
+		if one.named != (Trace{}) {
+			one.named.write(header)
+		}
+		if found := belongs(ctx, header); found != one.expected {
+			t.Errorf("%s: %v", what, found)
+		}
+	}
+	if found := belongs(context.Background(), &connect.Header{}); len(found.ID) != 32 {
+		t.Errorf("%v", found)
+	}
+}
+
+// It stands in every line of the log, so nothing else may come in with it.
+func TestWhatIsNoNumberIsNotTaken(t *testing.T) {
+	t.Parallel()
+	for _, wrong := range []string{
+		"",
+		"call-7",
+		"00-" + chain + "-b7ad6b7169203331",
+		"ff-" + chain + "-b7ad6b7169203331-01",
+		"0-" + chain + "-b7ad6b7169203331-01",
+		"00-" + strings.Repeat("0", 32) + "-b7ad6b7169203331-01",
+		"00-" + chain + "-" + strings.Repeat("0", 16) + "-01",
+		"00-" + chain + "-b7ad6b716920333-01",
+		"00-" + chain + "-b7ad6b7169203331-1",
+		"00-" + strings.Repeat("A", 32) + "-b7ad6b7169203331-01",
+		"00-" + chain[1:] + "-b7ad6b7169203331-01",
+	} {
+		if trace, is := readTrace(headers(wrong)); is {
+			t.Errorf("%q: %v", wrong, trace)
+		}
+	}
+}
+
+// The logic may have named another chain itself.
+func TestACallThatNamesItsChainKeepsIt(t *testing.T) {
+	t.Parallel()
+	ctx, own := withTrace(context.Background(), newTrace()), headers("00-"+chain+"-b7ad6b7169203331-01")
+	header := headers(own.Get(traceParent))
+	if err := (logCalls{}).Send(ctx, header); err != nil || !isSame(header, own) {
+		t.Errorf("%v, %v", header, err)
+	}
+}
+
+// They are those of the call and not of the group.
+func TestALineInAGroupHasTheNumberOfItsCallToo(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{"/a", chain})
+	const of = " method=/a trace=" + chain
+	for what, one := range map[string]struct {
+		change   func(*slog.Logger) *slog.Logger
+		says     []any
+		expected string
+	}{
+		"no group": {func(log *slog.Logger) *slog.Logger { return log }, []any{"id", "3"}, " id=3" + of},
+		"a group":  {func(log *slog.Logger) *slog.Logger { return log.WithGroup("shelf") }, []any{"id", "3"}, of + " shelf.id=3"},
+		"a group in a group": {func(log *slog.Logger) *slog.Logger {
+			return log.With("shop", 7).WithGroup("shelf").With("row", 2).WithGroup("book")
+		}, []any{"id", "3"}, " shop=7" + of + " shelf.row=2 shelf.book.id=3"},
+		"given before": {func(log *slog.Logger) *slog.Logger { return log.With("method", "mine", "trace", "none") }, nil, " method=mine trace=none"},
+		"given long before": {func(log *slog.Logger) *slog.Logger {
+			return log.With("method", "mine", "trace", "none").With("shop", 7)
+		}, nil, " method=mine trace=none shop=7"},
+		"given before both":    {func(log *slog.Logger) *slog.Logger { return log.With("method", "mine").WithGroup("shelf") }, []any{"id", "3"}, " method=mine trace=" + chain + " shelf.id=3"},
+		"one in the line":      {func(log *slog.Logger) *slog.Logger { return log }, []any{"trace", "none"}, " trace=none method=/a"},
+		"one of the group":     {func(log *slog.Logger) *slog.Logger { return log.WithGroup("shelf") }, []any{"method", "mine"}, of + " shelf.method=mine"},
+		"given to the group":   {func(log *slog.Logger) *slog.Logger { return log.WithGroup("shelf").With("trace", "none") }, []any{"id", "3"}, of + " shelf.trace=none shelf.id=3"},
+		"a group with no name": {func(log *slog.Logger) *slog.Logger { return slog.New(log.Handler().WithGroup("")) }, []any{"trace", "none"}, " trace=none method=/a"},
+	} {
+		var text strings.Builder
+		log := one.change(slog.New(NewLogHandler(slog.NewTextHandler(&text, nil))))
+		if log.InfoContext(ctx, "work", one.says...); !strings.HasSuffix(text.String(), " msg=work"+one.expected+"\n") {
+			t.Errorf("%s: %s", what, text.String())
+		}
+	}
+}
+
+// One is made of another, and that one stays as it is.
+func TestTwoLoggersOfOneGroupKeepWhatIsTheirs(t *testing.T) {
+	t.Parallel()
+	var text strings.Builder
+	group := slog.New(NewLogHandler(slog.NewTextHandler(&text, nil))).WithGroup("shelf").With("a", 1).With("b", 2)
+	one, other := group.With("c", 3), group.With("d", 4)
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{"/a", chain})
+	for expected, log := range map[string]*slog.Logger{" shelf.a=1 shelf.b=2 shelf.c=3\n": one, " shelf.a=1 shelf.b=2 shelf.d=4\n": other} {
+		text.Reset()
+		if log.InfoContext(ctx, "work"); !strings.HasSuffix(text.String(), " trace="+chain+expected) {
+			t.Error(text.String())
+		}
+	}
+}
+
+// Two handlers may get the same line, one after the other.
+func TestALineIsNotChangedForOthers(t *testing.T) {
+	t.Parallel()
+	var text strings.Builder
+	handler := NewLogHandler(slog.NewTextHandler(&text, nil))
+	line := slog.NewRecord(time.Time{}, slog.LevelInfo, "work", 0)
+	// One by one, so that the list has room for more.
+	for number := range 10 {
+		line.AddAttrs(slog.Int("a", number))
+	}
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{"/a", chain})
+	if err := errors.Join(handler.Handle(ctx, line), handler.Handle(ctx, line)); err != nil {
+		t.Fatal(err)
+	}
+	if one, other, _ := strings.Cut(text.String(), "\n"); one+"\n" != other || strings.Contains(one, "BUG") || line.NumAttrs() != 10 {
+		t.Error(text.String())
+	}
+}

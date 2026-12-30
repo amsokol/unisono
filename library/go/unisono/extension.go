@@ -1,18 +1,104 @@
 package unisono
 
-import "google.golang.org/protobuf/reflect/protoreflect"
+import (
+	"context"
 
-// An Extension carries options of a contract out. Each one has a [BaseExtension] in it, which does nothing
-// in all steps, so it writes only those that it needs, and one more in a later version breaks nobody.
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+)
+
+// An Extension carries options of a contract out, and stands around every call of the program. Each one has a
+// [BaseExtension] in it, which does nothing in all steps, so it writes only those that it needs, and one more
+// in a later version breaks nobody.
 //
-// So far it takes options and looks at the methods at the start. What it does around a call comes next.
+// The order is that of the list which the program is given, the same for all methods: the first extension
+// stands outside of all others. A call through memory passes the same ones as one over the network. What an
+// extension finds out it puts into the context, for the logic and for those further inside.
 type Extension interface {
 	// Options are those that it carries out, as the code of the options has them: `signinv1.E_Callers`.
 	Options() []protoreflect.ExtensionType
 	// Check looks at each method at the start, and can refuse it with what is wrong.
 	Check(method *Method) error
 
+	// Follow begins to follow a call that has come, before any InterceptHead. The function that it gives, or
+	// nil, hears of the end of the call once, whatever becomes of it: refused, broken off before its work, or
+	// broken by an extension. The first extension begins first and hears last. It is asked also for a message
+	// to the address of MCP, as InterceptHead is: such a [Call] has no method, and what they put into the
+	// context there does not come to the call of the tool, but for its place in the chain of calls.
+	Follow(ctx context.Context, call *Call) (context.Context, func(End))
+	// FollowOut begins to follow a call that goes out to a neighbour, before any Send.
+	FollowOut(ctx context.Context, call *Outgoing) (context.Context, func(End))
+
+	// InterceptHead sees a call before it is read, and may refuse it.
+	InterceptHead(ctx context.Context, call *Call) (context.Context, error)
+	// InterceptUnary stands around the work. The call has arrived and is read. The answer that next gives is the
+	// one of the logic, which may have kept it: nobody may change it, only give another one in its place.
+	InterceptUnary(ctx context.Context, call *Call, request proto.Message, next Next) (proto.Message, error)
+	// Refused hears that a call which this one has let pass goes no further: an extension further inside has
+	// refused it in its InterceptHead. Such a call comes to no InterceptUnary. Nor does one that cannot be read
+	// or whose InterceptHead panics further inside, and then nobody is refused: whoever has to hear of every end
+	// has it from Follow.
+	Refused(ctx context.Context, call *Call, why error)
+
+	// Send adds headers to a call that goes out to a neighbour. The context is that of whoever calls, so it
+	// knows what the extensions and the logic have put there. With an error the call does not go out, and
+	// whoever made it gets this error as one of the way to the neighbour.
+	Send(ctx context.Context, header *connect.Header) error
+
 	extension()
+}
+
+// Next is what stands further inside of an extension: the other ones, and then the logic.
+type Next func(ctx context.Context, request proto.Message) (proto.Message, error)
+
+// A Call is one that has come: of a method, or a message to the address of MCP.
+type Call struct {
+	// Method is the one that is called, and nil at the address of MCP.
+	Method *Method
+	// Open are the methods that are open there, at the address of MCP.
+	Open []*Method
+	// Path is that of the method, `/library.books.v1.BooksService/GetBook`, or the address of MCP.
+	Path string
+	// Verb is that of HTTP, at the address of MCP.
+	Verb string
+	// Protocol is the one by which it came, as connect-go names it, such as `grpc`, or `mcp`, and "" when it
+	// came through memory.
+	Protocol string
+	// Header came with it. Nobody may change it.
+	Header *connect.Header
+	// ResponseHeader goes back, with an answer as with an error. MCP has no headers for a tool: what is put here
+	// for a method goes back over MCP only with `unauthenticated`, and at the address of MCP, where Method is nil,
+	// always. When connect-go has refused a call by itself, its answer is written before anybody is asked.
+	ResponseHeader *connect.Header
+}
+
+// Outgoing is a call that goes out to a neighbour, before it is sent.
+type Outgoing struct {
+	// Path is that of the method, `/library.books.v1.BooksService/GetBook`.
+	Path string
+	// Address is where the program of the neighbour is, and "" when it is this one.
+	Address string
+	// Header goes along with it.
+	Header *connect.Header
+}
+
+// End is how a call has ended.
+type End struct {
+	// Err is nil for an answer. It is a type of its own, so look at it itself: put into a variable of type error,
+	// the nil of an answer is an error like any other.
+	Err *connect.Error
+	// Stopped tells that nobody has heard of the error: whoever called has hung up, `canceled`, or waited no
+	// longer, `deadline_exceeded`.
+	Stopped bool
+}
+
+// Code is `ok` for an answer, and else that of the error as connect-go writes it, such as `not_found`.
+func (e End) Code() string {
+	if e.Err == nil {
+		return "ok"
+	}
+	return e.Err.Code().String()
 }
 
 // BaseExtension does nothing in every step of an [Extension].
@@ -23,5 +109,31 @@ func (BaseExtension) Options() []protoreflect.ExtensionType { return nil }
 
 // Check lets every method pass.
 func (BaseExtension) Check(*Method) error { return nil }
+
+// Follow follows nothing.
+func (BaseExtension) Follow(ctx context.Context, _ *Call) (context.Context, func(End)) {
+	return ctx, nil
+}
+
+// FollowOut follows nothing.
+func (BaseExtension) FollowOut(ctx context.Context, _ *Outgoing) (context.Context, func(End)) {
+	return ctx, nil
+}
+
+// InterceptHead lets every call pass.
+func (BaseExtension) InterceptHead(ctx context.Context, _ *Call) (context.Context, error) {
+	return ctx, nil
+}
+
+// InterceptUnary lets the others do their work.
+func (BaseExtension) InterceptUnary(ctx context.Context, _ *Call, request proto.Message, next Next) (proto.Message, error) {
+	return next(ctx, request)
+}
+
+// Refused does not mind.
+func (BaseExtension) Refused(context.Context, *Call, error) {}
+
+// Send adds nothing.
+func (BaseExtension) Send(context.Context, *connect.Header) error { return nil }
 
 func (BaseExtension) extension() {}

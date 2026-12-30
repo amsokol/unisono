@@ -31,11 +31,11 @@ func (p *Program) problems(next connect.ServerFunc) connect.ServerFunc {
 		line := slog.With("part", "unisono/problem", "method", method.Path)
 		switch {
 		case ctx.Err() != nil && isEnd(err, said):
-			return ended(ctx)
+			return ended(ctx.Err())
 		case said == nil:
 			// Only the log can say where to look.
 			line.ErrorContext(ctx, "the logic gave an error that tells whoever calls nothing", "types", typesOf(err))
-			return err
+			return named(err)
 		case said.IsRemote():
 			line.ErrorContext(ctx, "the logic gave on an error of a neighbour",
 				"code", said.Code().String(), "name", info.GetReason())
@@ -70,18 +70,55 @@ func (p *Program) problems(next connect.ServerFunc) connect.ServerFunc {
 	}
 }
 
+// goesOut makes of an error of an extension what whoever calls hears of it, as [Program.problems] does with one of
+// the logic. It may have come from the logic, and then this has been done.
+func goesOut(ctx context.Context, path string, err error) error {
+	if err == nil {
+		return nil
+	}
+	said := problem.Find(err)
+	switch {
+	case ctx.Err() != nil && isEnd(err, said):
+		return ended(ctx.Err())
+	case said == nil:
+		logPlain(ctx, path, err)
+	case said.IsRemote():
+		slog.ErrorContext(ctx, "an extension gave on an error of a neighbour",
+			"part", "unisono/problem", "method", path, "code", said.Code().String(), "name", ProblemName(said))
+		return ofANeighbour(said.Code())
+	}
+	return err
+}
+
+// logPlain says where to look: whoever calls hears nothing of an error that is not of Connect.
+func logPlain(ctx context.Context, path string, err error) {
+	slog.ErrorContext(ctx, "an extension gave an error that tells whoever calls nothing",
+		"part", "unisono/problem", "method", path, "types", typesOf(err))
+}
+
+// ProblemName is the name of an error, whoever has given it, and "" when it has none: for an extension that
+// writes the errors of all methods down. Whoever calls a neighbour asks the function that the contract has for
+// the method, such as `booksv1.CopiesServiceTakeCopyProblemOf`.
+//
+// An extension gives an error of its own a name with [contract.WithProblem], and no service: it goes out from
+// every method, as whose problem no contract has to declare it.
+func ProblemName(err error) string {
+	_, info := problem.Info(problem.Find(err))
+	return info.GetReason()
+}
+
 // isEnd tells whether an error says no more than that its call is over: the logic has it from its context,
 // or from a neighbour.
 func isEnd(err error, said *connect.Error) bool {
 	if said == nil {
 		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 	}
-	return said.IsRemote() && (said.Code() == connect.CodeCanceled || said.Code() == connect.CodeDeadlineExceeded)
+	return said.IsRemote() && isOver(said.Code())
 }
 
-// ended is the error of a call that nobody waits for any more, or whose time is over.
-func ended(ctx context.Context) *connect.Error {
-	why := ctx.Err()
+// ended is the error of a call that nobody waits for any more, or whose time is over: which of them, the error
+// of its context says.
+func ended(why error) *connect.Error {
 	if errors.Is(why, context.DeadlineExceeded) {
 		return connect.NewError(connect.CodeDeadlineExceeded, "The call took too long.").WithCause(why)
 	}

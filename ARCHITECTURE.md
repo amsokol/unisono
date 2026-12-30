@@ -150,7 +150,7 @@ Settings are values in code. The framework reads no file and no variable of the 
 
 ### A program in Go
 
-It is not ready: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). There is what this section says, and nothing of the rest above: no program ends a call after a time of its own, counts the calls or checks an input, and an extension only carries options out and looks at the methods at the start. An agent hears of no task and no event yet, so `goes_on_in`, `goes_on` and `event` in a contract do nothing.
+It is not ready: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). There is what this section says, and nothing of the rest above: no program ends a call after a time of its own or counts the calls, nobody can sign in, and no step goes to a collector. An agent hears of no task and no event yet, so `goes_on_in`, `goes_on` and `event` in a contract do nothing.
 
 ```go
 program, err := unisono.NewProgram("library", version, contracts, extensions, unisono.WithMCPAt("/mcp/library"))
@@ -163,12 +163,16 @@ routes, err := program.Open(desk)                                 // an *http.Se
 - **The way to a neighbour** is a `*connect.Client`, which the code of every contract takes: `program.Nearby(copies)`, `program.At("http://…")`, or `program.At("http://…", unisono.OverMCP("/mcp"))`. The errors of a neighbour are told apart as above, and one that the logic only passes on goes out as in Rust.
 - **A neighbour in the same program gets the time and the end of the call, and the headers that the logic gives to its client,** as one elsewhere does. Text that is not UTF-8 does not reach it either. Of what the logic keeps in its `context` it learns nothing.
 - **A stand-in** is a type with `Unimplemented…Handler` of connect-go inside and only those methods that a test needs. The program holds it to the contract too.
+- **[An extension](#an-extension)** is a type with `unisono.BaseExtension` inside and the steps of [`Extension`](library/go/unisono/extension.go) that it needs, which are those of Rust. What one finds out it puts into the `context`, for the logic, for those further inside, and for its own `Send`. An error of its own gets a name by `contract.WithProblem(err, "", "TOO_MANY_CALLS")`, and `unisono.ProblemName(err)` reads that of any error. With the library come `unisono.InputCheck()` and `unisono.LogCalls()`, and the [journal](example/journal/go/journal/journal.go) of the example is there too.
+- **The framework reads a call, between `InterceptHead` and `InterceptUnary`.** connect-go does it in the code of the method, inside of all interceptors, and one that opens a transaction would open it there for a call that has not arrived.
+- **What an extension does after the work happens always.** Nothing breaks work off in Go: when the caller hangs up, the `context` is cancelled, and whoever does not look at it goes on.
 - **A rule of a contract that is wrong stops the start.** In Rust the first call finds it.
 - **An error that is not of Connect** goes out without its words, as connect-go has it: as `canceled` or `deadline_exceeded` when it is that of a `context`, and else as `unknown`. The log names its types.
 - **A panic** ends the one call. One in a goroutine that the logic has begun itself ends the program: Go lets nobody else catch it.
 - **A service that is in no contract of the program** is refused by the `ServeMux` with a plain 404, which a client of each protocol reads as "unimplemented". So "/" and "GET /" are free for the pages of the application, but no pattern such as "/{a}/{b}", at which the `ServeMux` panics: it fits the addresses of the program and others.
 - **The server is that of the application so far.** For gRPC without TLS it has to be told to speak HTTP/2: `server.Protocols.SetUnencryptedHTTP2(true)`, and `SetHTTP1(true)` for the others.
-- **The log** is `slog.Default()`. Its lines have the parts below as `part`, `unisono/limits`, and beside it the method.
+- **The log** is `slog.Default()`. Its lines have the parts below as `part`, `unisono/limits`, and beside it the method. The handler of a program goes into another one, `slog.New(unisono.NewLogHandler(handler))`: it gives every line that is written with the `context` of a call, `slog.InfoContext(ctx, …)`, its method, and with `LogCalls` its number as `trace`. An error of an extension that is not of Connect, or that a neighbour has given it, is treated as one of the logic, in `unisono/problem` too.
+- **Of a wrong message of more than 16 KiB only the first mistake is named.** Everything that is wrong with one of 4 MB would take more than a gigabyte of memory.
 
 ### The log
 

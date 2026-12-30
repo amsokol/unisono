@@ -30,7 +30,7 @@ func (p *Program) Nearby(component *Component) *connect.Client {
 		info, _ := connect.CallInfoForServerContext(ctx)
 		return services.Call(inside, spec.Procedure, info, stream)
 	})
-	return connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)))
+	return connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)), p.out(""))
 }
 
 // copied refuses what no protocol would carry. Else a test with a neighbour in memory would pass, and the
@@ -88,9 +88,9 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 		}
 	}
 	if to.mcp != "" {
-		return connect.NewClient(connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp)), nil
+		return connect.NewClient(connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp), p.out(address)), nil
 	}
-	return connect.NewClient(connecthttp.NewTransport(neighbours, address)), nil
+	return connect.NewClient(connecthttp.NewTransport(neighbours, address), p.out(address)), nil
 }
 
 // noNeighbour leaves out what may be a secret: the error may stand in a log.
