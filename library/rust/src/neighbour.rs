@@ -134,13 +134,9 @@ impl ClientTransport for Neighbour {
             until,
         } = current::current();
         let method = method(request.uri().path()).to_owned();
-        let now = Instant::now();
         // Whoever asks may wait for less than the call has left, and never for more.
-        let left = until.map(|until| until.saturating_duration_since(now));
-        let time = said_time(request.headers()).into_iter().chain(left).min();
-        if let Some(time) = time {
-            say_time(request.headers_mut(), time);
-        }
+        let said = said_time(request.headers()).map(|time| Instant::now() + time);
+        let until = said.into_iter().chain(until).min();
         let is_here = matches!(self.place, Place::Here(_));
         let address = (!is_here).then(|| self.config.base_uri());
         let (followers, span) = Followers::begin(&self.extensions, |extension| {
@@ -151,10 +147,7 @@ impl ClientTransport for Neighbour {
                 headers: request.headers_mut(),
             })
         });
-        let followers = followers.until(time.map(|time| now + time));
-        for extension in self.extensions.iter() {
-            extension.send(&answered, request.headers_mut());
-        }
+        let followers = followers.until(until);
         if is_here {
             // It belongs to the call that needs it. That of a task of its own has none.
             let at = answered.get::<places::Place>().cloned();
@@ -162,15 +155,26 @@ impl ClientTransport for Neighbour {
             request.extensions_mut().insert(at);
         }
         let place = self.place.clone();
+        let extensions = Arc::clone(&self.extensions);
         let answer = async move {
-            let answer = match place {
-                Place::Here(service) => {
-                    let Ok(answer) = service.oneshot(request).await;
-                    Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
+            let answer = async {
+                for extension in extensions.iter() {
+                    extension.send(&answered, request.headers_mut()).await?;
                 }
-                Place::There(client) => sent(&client, request).await,
-                Place::ThereOverMcp(client) => sent(&client, request).await,
+                if let Some(until) = until {
+                    let left = until.saturating_duration_since(Instant::now());
+                    say_time(request.headers_mut(), left);
+                }
+                match place {
+                    Place::Here(service) => {
+                        let Ok(answer) = service.oneshot(request).await;
+                        Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
+                    }
+                    Place::There(client) => sent(&client, request).await,
+                    Place::ThereOverMcp(client) => sent(&client, request).await,
+                }
             };
+            let answer = answer.await;
             let mark = HeaderValue::from_static("1");
             match answer {
                 Ok(answer) => {

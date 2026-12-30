@@ -6,7 +6,7 @@ use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jsonwebtoken::{Algorithm, Validation, decode, decode_header, errors::ErrorKind};
 use serde_json::{Map, Value};
 
-use crate::{Caller, Settings, keys::KeySet};
+use crate::{Brought, Caller, Settings, keys::KeySet};
 
 /// Why a token is not taken.
 #[derive(Debug, thiserror::Error)]
@@ -55,7 +55,7 @@ impl Tokens {
         Ok(Self { keys, validation })
     }
 
-    pub(crate) async fn check(&self, headers: &HeaderMap) -> Result<Caller, Refusal> {
+    pub(crate) async fn check(&self, headers: &HeaderMap) -> Result<(Caller, Brought), Refusal> {
         let (header, token) = bearer_token(headers)?;
         let key_id = decode_header(token).map_err(|error| invalid(&error))?.kid;
         let key_id = key_id.ok_or_else(|| Refusal::Invalid("it names no key".to_owned()))?;
@@ -73,12 +73,12 @@ impl Tokens {
         let client = said("azp").or_else(|| said("client_id"));
         let mut token = header.clone();
         token.set_sensitive(true);
-        Ok(Caller {
+        let caller = Caller {
             id,
             client,
             claims: Arc::new(claims),
-            token,
-        })
+        };
+        Ok((caller, Brought(token)))
     }
 }
 

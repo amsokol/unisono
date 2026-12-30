@@ -31,7 +31,7 @@ mod program {
         interceptor::{UnaryRequest, UnaryResponse},
     };
     use connectrpc_types::google::rpc::ErrorInfo;
-    use http::{HeaderValue, Uri, header::WWW_AUTHENTICATE};
+    use http::{Extensions, HeaderMap, HeaderValue, Uri, header::WWW_AUTHENTICATE};
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -45,7 +45,7 @@ mod program {
         Outgoing, Program, StartError, log, problem::Problem, test_support::stand_in,
     };
     use unisono_sign_in::{
-        Caller, Settings, SignIn,
+        Caller, OwnToken, Settings, SignIn,
         test_support::{Issuer, Key, PERSON},
     };
 
@@ -165,13 +165,17 @@ mod program {
                 sleep(Duration::from_millis(200)).await;
             }
             let asked = GetBookRequest::default().with_id(named.or(slowly).unwrap_or(id));
-            match self.0.get_book(asked).await {
+            // One thing more that is known of the call takes nothing away from the others.
+            match unisono::knowing(Asked, self.0.get_book(asked)).await {
                 Ok(answer) => Response::ok(answer.into_owned()),
                 Err(error) if named.is_some() => Err(GetBook::BOOK_NOT_FOUND.with(error)),
                 Err(error) => Err(error),
             }
         }
     }
+
+    #[derive(Clone)]
+    struct Asked;
 
     impl Asks {
         fn component(program: &Program, neighbour: &Neighbour) -> Result<Component, StartError> {
@@ -194,6 +198,40 @@ mod program {
             self.0.get_book(asked).await?;
             Response::ok(TakeCopyResponse::default())
         }
+    }
+
+    /// Asks a neighbour in the name of the program, and then again. The title of its book says whom the
+    /// neighbour has seen, one after the other.
+    struct InTwoNames(BooksServiceClient<Neighbour>, OwnToken);
+
+    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    impl CopiesService for InTwoNames {
+        async fn take_copy(
+            &self,
+            call: RequestContext,
+            _: ServiceRequest<'_, TakeCopyRequest>,
+        ) -> ServiceResult<TakeCopyResponse> {
+            // Nor does it help to know who they are: only their own call goes on in their name.
+            let caller = Caller::of(&call)?.clone();
+            let books = self.0.clone();
+            let task = unisono::knowing(caller, async move { who_calls(&books).await });
+            let refused = tokio::spawn(task).await.unwrap().unwrap_err();
+            assert_eq!(refused.code, ErrorCode::Internal);
+            let own = self.1.during(who_calls(&self.0)).await?;
+            let mut book = some_book();
+            book.title = Some(format!("{own}, {}", who_calls(&self.0).await?));
+            Response::ok(TakeCopyResponse {
+                book: book.into(),
+                ..TakeCopyResponse::default()
+            })
+        }
+    }
+
+    /// Whom the neighbour of a neighbour sees.
+    async fn who_calls(books: &BooksServiceClient<Neighbour>) -> Result<String, ConnectError> {
+        let found = books.find_books(FindBooksRequest::default()).await?;
+        let book = found.into_owned().books.pop().unwrap();
+        Ok(book.title.unwrap())
     }
 
     /// What became of the work of a call.
@@ -859,6 +897,208 @@ mod program {
                 }
             }
         }
+    }
+
+    /// It does so where it says it, and nowhere else: neither in the name of a person nor by mistake.
+    #[tokio::test]
+    async fn a_program_calls_in_its_own_name_where_it_says_so() {
+        const CLIENT: &str = "library-nightly";
+        let (issuer, key) = (Issuer::start("test", "a-program").await, Key::new("one"));
+        issuer.publish(Some(vec![key.published()]));
+        issuer.know(CLIENT, "secret", &key, Duration::from_hours(1));
+        let person = key.sign(&issuer.claims());
+        let mcp = Uri::from_static("http://library.test/mcp");
+        let settings = Settings::new(&issuer.url, "test", mcp);
+        let follows = Follows::default();
+        let extensions = || -> Vec<Arc<dyn Extension>> {
+            vec![
+                Arc::new(follows.clone()),
+                Arc::new(SignIn::new(&settings).unwrap()),
+            ]
+        };
+        let last = Running::start_with(extensions()).await;
+        let at =
+            |program: &Program| program.at(format!("http://{}", last.address).parse().unwrap());
+        for how in ["in memory", "over Connect", "over MCP"] {
+            let own = OwnToken::new(&issuer.url, CLIENT, "secret").unwrap();
+            let mut books = None;
+            let program = Running::start_as(extensions(), |program| {
+                let last = match how {
+                    "in memory" => {
+                        let logic = Arc::new(Logic).register(Router::new());
+                        program.nearby(&program.component(logic)?)
+                    }
+                    "over Connect" => at(program)?,
+                    _ => at(program)?.over_mcp("/mcp")?,
+                };
+                let asks = program.nearby(&Asks::component(program, &last)?);
+                let asks = asks.client(BooksServiceClient::new);
+                books = Some(asks.clone());
+                let copies = Arc::new(InTwoNames(asks, own.clone()));
+                program.component(CopiesServiceExt::register(copies, Router::new()))
+            });
+            let program = program.await;
+            let books = books.unwrap();
+
+            // A job of the night belongs to no call.
+            let (job, jobs) = (own.clone(), books.clone());
+            let job = tokio::spawn(async move { job.during(who_calls(&jobs)).await });
+            assert_eq!(job.await.unwrap().unwrap(), CLIENT, "{how}");
+            let error = who_calls(&books).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::Internal, "in nobody's name, {how}");
+
+            let call = program.post(TAKE_COPY, json!({ "id": "a-book" }).to_string());
+            let answer = call.bearer_auth(&person).send().await.unwrap();
+            let said: Value = answer.json().await.unwrap();
+            let title = &said["book"]["title"];
+            assert_eq!(*title, format!("{CLIENT}, {PERSON}"), "{how}: {said}");
+
+            // Without a token the call does not go out.
+            let own = OwnToken::new(&issuer.url, CLIENT, "not-the-secret").unwrap();
+            follows.seen().await;
+            let error = own.during(who_calls(&books)).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::Unavailable, "{how}: {error}");
+            let seen = follows.seen().await;
+            assert_eq!(seen, [format!("0 {FIND_BOOKS} unavailable")], "{how}");
+        }
+    }
+
+    /// The issuer has new keys, and the neighbour has read them.
+    #[tokio::test]
+    async fn a_token_that_a_neighbour_has_refused_is_not_used_again() {
+        const CLIENT: &str = "library-nightly";
+        let issuer = Issuer::start("test", "a-program").await;
+        let [before, now] = ["before", "now"].map(Key::new);
+        issuer.know(CLIENT, "secret", &before, Duration::from_hours(1));
+        let own = ["in memory", "over Connect", "over MCP"].map(|how| {
+            let own = OwnToken::new(&issuer.url, CLIENT, "secret").unwrap();
+            (how, own)
+        });
+        for (_, own) in &own {
+            own.get().await.unwrap();
+        }
+        issuer.know(CLIENT, "secret", &now, Duration::from_hours(1));
+        issuer.publish(Some(vec![now.published()]));
+        // One that is new is not thrown away.
+        sleep(Duration::from_secs(1)).await;
+
+        let mcp = Uri::from_static("http://library.test/mcp");
+        let settings = Settings::new(&issuer.url, "test", mcp);
+        let extensions =
+            || -> Vec<Arc<dyn Extension>> { vec![Arc::new(SignIn::new(&settings).unwrap())] };
+        let there = Running::start_with(extensions()).await;
+        for (how, own) in own {
+            let mut contracts = extensions();
+            contracts.push(Arc::new(Sees::default()));
+            contracts.push(Arc::new(InputCheck));
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], contracts).unwrap();
+            let books = if how == "in memory" {
+                let logic = Arc::new(Logic).register(Router::new());
+                program.nearby(&program.component(logic).unwrap())
+            } else {
+                let address = format!("http://{}", there.address).parse().unwrap();
+                let books = program.at(address).unwrap();
+                if how == "over MCP" {
+                    books.over_mcp("/mcp").unwrap()
+                } else {
+                    books
+                }
+            };
+            let books = books.client(BooksServiceClient::new);
+            let ask = async || {
+                let asked = GetBookRequest::default().with_id("of-the-caller");
+                let book = own.during(books.get_book(asked)).await?.into_owned().book;
+                Ok::<_, ConnectError>(book.into_option().unwrap().title.unwrap())
+            };
+            let refused = ask().await.unwrap_err();
+            assert_eq!(refused.code, ErrorCode::Unauthenticated, "{how}: {refused}");
+            assert_eq!(ask().await.unwrap(), CLIENT, "{how}");
+        }
+        assert_eq!(issuer.asked_for_tokens(), 6);
+    }
+
+    /// Whoever writes down what goes out has to know in whose name it does.
+    #[tokio::test]
+    async fn an_extension_sees_that_a_call_goes_out_in_the_name_of_the_program() {
+        #[derive(Clone, Default)]
+        struct InWhoseName(Arc<Mutex<Vec<String>>>);
+        impl Interceptor for InWhoseName {}
+        impl Extension for InWhoseName {
+            fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
+                let own = call.answered.get::<OwnToken>().map(OwnToken::client);
+                let caller = call.answered.get::<Caller>().map(|caller| &*caller.id);
+                let said = format!("{own:?} for {caller:?}");
+                self.0.lock().unwrap().push(said);
+                None
+            }
+        }
+
+        let issuer = Issuer::start("test", "a-program").await;
+        let key = Key::new("one");
+        issuer.publish(Some(vec![key.published()]));
+        issuer.know("the-program", "secret", &key, Duration::from_hours(1));
+        let own = OwnToken::new(&issuer.url, "the-program", "secret").unwrap();
+        let settings = Settings::new(
+            &issuer.url,
+            "test",
+            Uri::from_static("http://library.test/mcp"),
+        );
+        let sees = InWhoseName::default();
+        let extensions: Vec<Arc<dyn Extension>> = vec![
+            Arc::new(SignIn::new(&settings).unwrap()),
+            Arc::new(sees.clone()),
+        ];
+        let running = Running::start_as(extensions, |program| {
+            let last = program.component(Arc::new(Logic).register(Router::new()))?;
+            let asks = Asks::component(program, &program.nearby(&last))?;
+            let asks = program.nearby(&asks).client(BooksServiceClient::new);
+            let copies = Arc::new(InTwoNames(asks, own));
+            program.component(CopiesServiceExt::register(copies, Router::new()))
+        });
+        let running = running.await;
+        let call = running.post(TAKE_COPY, json!({ "id": "a-book" }).to_string());
+        let call = call.bearer_auth(key.sign(&issuer.claims())).send().await;
+        assert_eq!(call.unwrap().status(), 200);
+        let person = format!("None for Some({PERSON:?})");
+        let expected = [
+            // The task with a name that it only knows, whose neighbour is refused.
+            person.clone(),
+            "None for None".to_owned(),
+            // In the name of the program, and what that needs is a call of the program.
+            format!("Some(\"the-program\") for Some({PERSON:?})"),
+            "None for Some(\"the-program\")".to_owned(),
+            person.clone(),
+            person,
+        ];
+        assert_eq!(*sees.0.lock().unwrap(), expected);
+    }
+
+    /// Such as a token that has to be asked for.
+    #[tokio::test]
+    async fn what_an_extension_adds_to_a_call_takes_of_its_time() {
+        struct Fetches;
+        impl Interceptor for Fetches {}
+        #[async_trait]
+        impl Extension for Fetches {
+            async fn send(&self, _: &Extensions, _: &mut HeaderMap) -> Result<(), ConnectError> {
+                sleep(Duration::from_millis(600)).await;
+                Ok(())
+            }
+        }
+
+        let slow = Slow::default();
+        let last = slow.start().await;
+        let running = Running::start_as(vec![Arc::new(Fetches)], |program| {
+            let last = program.at(format!("http://{}", last.address).parse().unwrap())?;
+            Asks::component(program, &last)
+        });
+        let running = running.await;
+        let begun = Instant::now();
+        let call = running.post(GET_BOOK, json!({ "id": "a-book" }).to_string());
+        let call = call.header("connect-timeout-ms", 5000).send().await;
+        assert_eq!(call.unwrap().status(), 200);
+        let until = slow.0.until.lock().unwrap().unwrap() - begun;
+        has_no_more_than(until, 5, "the time of the neighbour");
     }
 
     /// So a test does not pass with what the contract forbids to the neighbour.
@@ -2571,11 +2811,12 @@ mod program {
         let late = "/mcp stopped deadline_exceeded";
         assert_eq!(follows.seen().await, [late]);
 
-        let slow = Slow::default().start().await;
-        let port = slow.address.port();
+        // It never answers. A program would end the call by itself, now and then before the caller does.
+        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = silent.local_addr().unwrap();
         let follows = Follows::default();
         let asks = Running::start_as(vec![Arc::new(follows.clone())], |program| {
-            let at = program.at(format!("http://{}", slow.address).parse().unwrap())?;
+            let at = program.at(format!("http://{address}").parse().unwrap())?;
             let books = Asks(at.client(|transport, config| {
                 let config = config.with_default_timeout(Duration::from_millis(50));
                 BooksServiceClient::new(transport, config)
@@ -2584,6 +2825,7 @@ mod program {
         });
         assert_eq!(asks.await.get_book("a-book").await.0, 504);
         let seen = follows.seen().await;
+        let port = address.port();
         assert_eq!(
             seen[0],
             format!("{port} {GET_BOOK} stopped deadline_exceeded")

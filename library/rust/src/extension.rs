@@ -48,9 +48,21 @@ pub trait Extension: Interceptor {
     }
 
     /// Adds headers to a call that goes out to a neighbour. The call that is answered with it is
-    /// known by what the interceptors have put into its extensions.
-    fn send(&self, answered: &Extensions, headers: &mut HeaderMap) {
+    /// known by what the interceptors have put into its extensions, and by what
+    /// [`knowing`](crate::knowing) adds. When something has to be fetched for it, the time for that is
+    /// a part of the time of the call.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be added. The call does not go out, and whoever made it gets this error as one
+    /// of the way to the neighbour.
+    async fn send(
+        &self,
+        answered: &Extensions,
+        headers: &mut HeaderMap,
+    ) -> Result<(), ConnectError> {
         let _ = (answered, headers);
+        Ok(())
     }
 
     /// Hears that a call which this one has let pass goes no further: an extension further inside has

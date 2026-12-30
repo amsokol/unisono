@@ -22,6 +22,22 @@ pub(crate) async fn during<Answer: Future>(call: Call, answer: Answer) -> Answer
     CURRENT.scope(call, answer).await
 }
 
+/// Does this work with one more thing known of the call that it belongs to. An extension reads it when
+/// the work calls a neighbour: it stands in what [`Extension::send`](crate::Extension::send) and
+/// [`Extension::follow_out`](crate::Extension::follow_out) get of the call that is answered.
+///
+/// Work in a task of its own, such as a job of the night, belongs to no call, and nothing else is
+/// known there. A task that this work begins knows nothing of it.
+pub async fn knowing<Known, Work>(known: Known, work: Work) -> Work::Output
+where
+    Known: Clone + Send + Sync + 'static,
+    Work: Future,
+{
+    let mut call = current();
+    call.known.insert(known);
+    during(call, work).await
+}
+
 pub(crate) fn current() -> Call {
     CURRENT.try_with(Clone::clone).unwrap_or_default()
 }

@@ -17,7 +17,12 @@ use aws_lc_rs::{
     rsa::{KeyPair, KeySize, PublicKeyComponents},
     signature::KeyPair as _,
 };
-use axum::{Json, Router, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    response::{IntoResponse as _, Response},
+    routing::{get, post},
+};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode, jwk::Jwk};
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, time::sleep};
@@ -88,6 +93,17 @@ struct State {
     keys: Option<Vec<Value>>,
     asked: usize,
     answers_after: Duration,
+    knows: Option<Program>,
+    asked_for_tokens: usize,
+}
+
+/// A program that gets tokens of its own.
+#[derive(Clone, Debug)]
+struct Program {
+    client: String,
+    secret: String,
+    key: Key,
+    lasts: Duration,
 }
 
 /// The issuer.
@@ -116,13 +132,24 @@ impl Issuer {
             keys.map(|keys| Json(json!({ "keys": keys })))
                 .ok_or(StatusCode::BAD_GATEWAY)
         };
+        let (gives, meant_for) = (Arc::clone(&state), audience.to_owned());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/issuer", listener.local_addr().unwrap());
-        let described = json!({ "issuer": url, "jwks_uri": format!("{url}/keys") });
-        let router = Router::new().route("/issuer/keys", get(certs)).route(
-            "/issuer/.well-known/openid-configuration",
-            get(async move || Json(described.clone())),
-        );
+        let described = json!({
+            "issuer": url,
+            "jwks_uri": format!("{url}/keys"),
+            "token_endpoint": format!("{url}/token"),
+            "token_endpoint_auth_methods_supported": ["client_secret_post"],
+        });
+        let name = url.clone();
+        let token = async move |form: String| give_token(&gives, &name, &meant_for, &form).await;
+        let router = Router::new()
+            .route("/issuer/keys", get(certs))
+            .route("/issuer/token", post(token))
+            .route(
+                "/issuer/.well-known/openid-configuration",
+                get(async move || Json(described.clone())),
+            );
         tokio::spawn(async { axum::serve(listener, router).await });
         Self {
             url,
@@ -148,6 +175,35 @@ impl Issuer {
         self.state.lock().unwrap().asked
     }
 
+    /// From now on this program, and no other, gets tokens of its own by the client credentials of
+    /// OAuth 2. They are signed with the key, name the program as the one who calls, and hold for so
+    /// long.
+    pub fn know(&self, client: &str, secret: &str, key: &Key, lasts: Duration) {
+        self.state.lock().unwrap().knows = Some(Program {
+            client: client.to_owned(),
+            secret: secret.to_owned(),
+            key: key.clone(),
+            lasts,
+        });
+    }
+
+    /// From now on no program gets a token: the issuer answers with an error, as when it is away.
+    pub fn know_nobody(&self) {
+        self.state.lock().unwrap().knows = None;
+    }
+
+    /// How often a program has asked for a token.
+    #[must_use]
+    pub fn asked_for_tokens(&self) -> usize {
+        self.state.lock().unwrap().asked_for_tokens
+    }
+
+    /// The address of its tokens.
+    #[must_use]
+    pub fn tokens_url(&self) -> String {
+        format!("{}/token", self.url)
+    }
+
     /// The address of its keys.
     #[must_use]
     pub fn keys_url(&self) -> String {
@@ -165,6 +221,49 @@ impl Issuer {
             "azp": self.client,
         })
     }
+}
+
+/// Answers a program that asks for a token of its own.
+async fn give_token(state: &Mutex<State>, issuer: &str, audience: &str, form: &str) -> Response {
+    let (knows, wait, number) = {
+        let mut state = state.lock().unwrap();
+        state.asked_for_tokens += 1;
+        let number = state.asked_for_tokens;
+        (state.knows.clone(), state.answers_after, number)
+    };
+    sleep(wait).await;
+    let Some(program) = knows else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    // A form is written as what follows the `?` of an address.
+    let form = reqwest::Url::parse(&format!("http://form.test/?{form}")).unwrap();
+    let said = |name: &str| {
+        let value = form.query_pairs().find(|(key, _)| key == name);
+        value.map(|(_, value)| value.into_owned())
+    };
+    let is_known = said("grant_type").as_deref() == Some("client_credentials")
+        && said("client_id") == Some(program.client.clone())
+        && said("client_secret") == Some(program.secret);
+    if !is_known {
+        // RFC 6749 lets it say more, and this one says what it must not.
+        let why = json!({
+            "error": "invalid_client",
+            "error_description": format!("not the secret: {:?}", said("client_secret")),
+        });
+        return (StatusCode::UNAUTHORIZED, Json(why)).into_response();
+    }
+    let lasts = i64::try_from(program.lasts.as_secs()).unwrap();
+    let token = program.key.sign(&json!({
+        "iss": issuer,
+        "aud": audience,
+        "exp": now() + lasts,
+        "sub": program.client,
+        "azp": program.client,
+        // No two are the same.
+        "jti": number.to_string(),
+    }));
+    let given = json!({ "access_token": token, "token_type": "Bearer", "expires_in": lasts });
+    Json(given).into_response()
 }
 
 /// The person of the tokens above.

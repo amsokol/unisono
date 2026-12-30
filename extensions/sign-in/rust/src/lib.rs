@@ -6,7 +6,9 @@
 //! The extension carries out one option, `(unisono.signin.v1.callers)`: every method says with it
 //! whom it lets in.
 
+mod issuer;
 mod keys;
+mod own;
 #[cfg(any(test, feature = "test_support"))]
 pub mod test_support;
 mod token;
@@ -22,13 +24,15 @@ use http::{
 };
 use serde_json::{Map, Value, json};
 use tracing::info;
-use unisono::{Extension, Method, Open};
+use unisono::{Extension, Follow, Method, Open, Outgoing};
 
 use crate::{
     generated::{__buffa::ext::CALLERS, Callers},
-    keys::whole,
+    issuer::whole,
     token::{Refusal, Tokens},
 };
+
+pub use crate::own::{NoToken, OwnToken};
 
 #[allow(
     warnings,
@@ -78,9 +82,12 @@ pub struct Caller {
     pub client: Option<String>,
     /// Everything that the token says.
     pub claims: Arc<Map<String, Value>>,
-    /// The token itself, for the calls that are made in their name.
-    token: HeaderValue,
 }
+
+/// The token with which they have come, for the calls that are made in their name. No component can
+/// lay hands on it: none can call in that name when it does not answer them.
+#[derive(Clone)]
+pub(crate) struct Brought(pub(crate) HeaderValue);
 
 impl Caller {
     /// Who has made the call, for a method whose contract lets no stranger in.
@@ -208,6 +215,7 @@ fn callers(method: &Method) -> Callers {
     said.unwrap_or(Callers::CALLERS_UNSPECIFIED)
 }
 
+#[async_trait]
 impl Extension for SignIn {
     fn options(&self) -> &'static [&'static str] {
         &["unisono.signin.v1.callers"]
@@ -220,10 +228,22 @@ impl Extension for SignIn {
         Ok(())
     }
 
-    fn send(&self, answered: &Extensions, headers: &mut HeaderMap) {
-        if let Some(caller) = answered.get::<Caller>() {
-            headers.insert(AUTHORIZATION, caller.token.clone());
+    fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
+        let own = call.answered.get::<OwnToken>()?;
+        Some(Box::new(own.goes_out()))
+    }
+
+    async fn send(
+        &self,
+        answered: &Extensions,
+        headers: &mut HeaderMap,
+    ) -> Result<(), ConnectError> {
+        if let Some(own) = answered.get::<OwnToken>() {
+            headers.insert(AUTHORIZATION, own.get().await?);
+        } else if let Some(Brought(token)) = answered.get() {
+            headers.insert(AUTHORIZATION, token.clone());
         }
+        Ok(())
     }
 }
 
@@ -240,8 +260,10 @@ impl Interceptor for SignIn {
             (None, None) => false,
         };
         match self.tokens.check(head.headers()).await {
-            Ok(caller) => {
-                head.extensions_mut().insert(caller);
+            Ok((caller, brought)) => {
+                let known = head.extensions_mut();
+                known.insert(caller);
+                known.insert(brought);
                 Ok(())
             }
             Err(Refusal::NoToken) if is_open => Ok(()),

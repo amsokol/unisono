@@ -24,6 +24,7 @@ pub mod test_support;
 mod work;
 
 pub use contract::{Contract, Method, Open};
+pub use current::knowing;
 pub use extension::Extension;
 pub use follow::{End, Follow, Outgoing};
 pub use limits::{InputCheck, Limits};

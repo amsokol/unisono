@@ -103,7 +103,7 @@ It is the logic behind one or more services: a type with the interface that conn
 - **The logic learns of it,** `call.extensions().get::<CancellationToken>()`. A change that takes long can stop where it is safe. A read needs it for what does not end with it: a long calculation without an `await`, a thread or a task of its own.
 - **Work has an end.** A change gets at least 30 seconds and at most 60, whatever the caller says; a read gets the time that the caller waits, 30 seconds when they do not say it, and at most 60 too. The program can set both numbers. After it the work is broken off at an `await`, and for the data it is as if the program had crashed there. What must happen as a whole is done in one transaction.
 - **A chain of calls has one time.** A neighbour gets no more than what is left of the work that needs it, in memory, over Connect and over MCP, so no read goes on behind work that has ended. A client that is given less, by `with_default_timeout`, asks for less. A change has its own time also as a neighbour.
-- **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name, and a neighbour that wants to know who calls refuses it. Nor has it a time: a neighbour over the network that never answers holds it for ever, unless its client is given one by `with_default_timeout`.
+- **A task of its own,** `tokio::spawn`, knows nothing of the call that began it: what it asks of a neighbour goes out in nobody's name, and a neighbour that wants to know who calls refuses it, also when the task knows who they were, unless it says that [the program itself](#an-extension) calls. Nor has it a time: a neighbour over the network that never answers holds it for ever, unless its client is given one by `with_default_timeout`.
 
 ## A program
 
@@ -153,7 +153,7 @@ The library writes a few lines by itself, and none of them holds what a call say
 | `unisono::problem` | the logic gives on an error of a neighbour, or one that its contract does not declare: the code and the name |
 | `unisono::panic` | where the code broke |
 | `unisono::health` | why the program is not ready |
-| `unisono_sign_in` | a call without a good token is refused; the keys of the issuer cannot be read |
+| `unisono_sign_in` | a call without a good token is refused; the keys of the issuer cannot be read; the program gets no token of its own |
 | `unisono_otel` | the collector does not take what is sent, takes it again, or got more than can be sent; the last of it did not arrive |
 | `unisono::log` | the line of each call, only with the extension `log::Calls` |
 
@@ -187,7 +187,7 @@ All of them are at the one address of the program:
 | `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())` |
 | any that the application says, such as `/health/live` and `/health/ready` | whether the program runs, and whether it can work: `{"status":"UP"}`, or 503 and `DOWN`. What it needs for its work, the application checks; however many ask at once, one check is at work | the application, `.route("/health/ready", health::ready(check))` |
 
-A program itself calls its neighbours, the issuer of the sign-in, and the collector of OpenTelemetry when it names one: `/v1/traces` and `/v1/logs` there, over `http://`, and nowhere else, whatever an answer says.
+A program itself calls its neighbours, the issuer of the sign-in, and the collector of OpenTelemetry when it names one: `/v1/traces` and `/v1/logs` there, over `http://`. The issuer names in its document where its keys are and where it gives out tokens, which may be another host; when it is at `https://` itself, these have to be so too. Nothing else that an answer says takes the program anywhere.
 
 ## An extension
 
@@ -198,7 +198,7 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 | `options`        | names the options that it carries out                                                |
 | `check`          | looks at each method at the start, and can refuse it                                 |
 | `follow`, `follow_out` | stays with a call from its first moment to its last, one that is answered or one that goes out to a neighbour: may give the span in which everything is done, and hears how it ended |
-| `send`           | adds headers to a call that goes out to a neighbour                                  |
+| `send`           | adds headers to a call that goes out to a neighbour, and may fetch first what it adds |
 | `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it            |
 | `refused`        | hears of a call that an extension further inside has refused before it was read, or for which there was no place |
 
@@ -215,6 +215,8 @@ Five come with the framework, and the [journal](example/journal) belongs to the 
 - **`log::Calls`** writes [a line](#the-log) for each call, however it ends, and gives a number to one that brings none. The number goes along to the neighbours. A call that was stopped has `canceled` or `deadline_exceeded`, or `internal` when an extension has broken. At the address of MCP only a message that ends badly has a line: a tool has the one of its method.
 - **The steps of the calls** go to a collector of OpenTelemetry: [above](#the-chain-of-calls). The tests of an application see them with `unisono_otel::test_support`, a collector made up for them.
 - **Problems** lets only those names of errors out that the method declares, and adds of which service they are. Every program has it, next to the logic. An error of an extension it does not see: the extension names it by a type of its own with the trait [`Problem`](library/rust/src/problem.rs), and no contract lists it.
+
+**A program calls in its own name where it says so,** and never by itself: else a mistake would give a person the rights of the program. `own.during(async { … })`, with an `OwnToken` of the package for the sign-in, does a piece of work so, such as a job of the night. Whatever calls a neighbour in it takes a token of the program along, which the issuer gives by the client credentials of OAuth 2, and the neighbour sees the program as the one who calls. The components in between need not know of it. The issuer is asked when the first token is needed, once for all who wait, and again from half of the life of a token on, while the old one is used: so an issuer that is away for a moment stops nobody whose token still holds. A job that runs once a day has none any more, and tries again itself. When there is no token, the call does not go out and ends with `unavailable`, and the log says why, but never the secret. When a neighbour refuses a token before its time, that call fails, and the next one takes a new token. `own.get()` gives a token for a service that is no neighbour, and `own.forget(…)` throws away one that was refused there. It is the same token, so a service that others run is asked in the name of another client, one that the neighbours do not let in.
 
 ### The limits
 

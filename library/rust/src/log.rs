@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use connectrpc::{Interceptor, RequestHead};
+use connectrpc::{ConnectError, Interceptor, RequestHead, async_trait};
 use http::{Extensions, HeaderMap, HeaderValue};
 use tracing::{Metadata, Span, error_span, info};
 use tracing_subscriber::{
@@ -237,6 +237,7 @@ impl Calls {
     }
 }
 
+#[async_trait]
 impl Extension for Calls {
     fn follow(&self, head: &mut RequestHead<'_>) -> Option<Box<dyn Follow>> {
         let (trace, _) = Trace::of(head);
@@ -254,13 +255,18 @@ impl Extension for Calls {
         }))
     }
 
-    fn send(&self, answered: &Extensions, headers: &mut HeaderMap) {
+    async fn send(
+        &self,
+        answered: &Extensions,
+        headers: &mut HeaderMap,
+    ) -> Result<(), ConnectError> {
         // An extension that has made a step of the call has written it.
         if let Some(trace) = answered.get::<Trace>()
             && !headers.contains_key(TRACEPARENT)
         {
             trace.write(headers);
         }
+        Ok(())
     }
 }
 

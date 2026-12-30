@@ -50,7 +50,7 @@ The owner has decided it: how many connections there are, and which of them has 
 
 ### 4. A program has a token of its own
 
-- [ ] **A program calls others in its own name,** when no person is behind the call, such as for a job of the night. It gets a token from the issuer by the client credentials of OAuth 2, and has a new one before the old one ends. The owner has approved that this is said for a piece of work, and never happens by itself:
+- [x] **A program calls others in its own name,** when no person is behind the call, such as for a job of the night. It gets a token from the issuer by the client credentials of OAuth 2, and has a new one before the old one ends. The owner has approved that this is said for a piece of work, and never happens by itself:
 
   ```rust
   own.during(async { readers.remind_readers(request).await }).await?;
@@ -88,6 +88,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address | tools for different people that have to stand apart, such as those of an administrator |
 | _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
+| _Show first:_ a program says for whom its [own token](#4-a-program-has-a-token-of-its-own) is meant and what it may do with it, `resource` of [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) and `scope`. Now the issuer decides both by the client | an issuer that gives no token that the neighbours take unless it is told |
 | The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again | options that others put beside theirs |
 | _Decide:_ the crates on crates.io. The tag of git is enough to take them | somebody who cannot take them from git |
 | _Decide:_ whether MCP is offered to the projects of Connect | it has proven itself in an application |

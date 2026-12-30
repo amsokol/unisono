@@ -1,12 +1,12 @@
 //! The public keys with which the issuer signs its tokens.
 
-use std::{collections::HashMap, error::Error, fmt, iter, sync::Arc, time::Duration};
+use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use jsonwebtoken::{
     DecodingKey,
     jwk::{AlgorithmParameters, Jwk, PublicKeyUse},
 };
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::{
     sync::{Mutex, OwnedMutexGuard, RwLock},
@@ -14,13 +14,7 @@ use tokio::{
 };
 use tracing::warn;
 
-/// What an error says, with all that has led to it. By itself one of reqwest only says at what it
-/// failed, and not that a certificate was not good.
-pub(crate) fn whole(error: &(dyn Error + 'static)) -> String {
-    let causes = iter::successors(Some(error), |&error| error.source());
-    let texts: Vec<_> = causes.map(ToString::to_string).collect();
-    texts.join(": ")
-}
+use crate::issuer::{self, Address, Unread, read_from, whole};
 
 /// How long keys are used.
 #[derive(Clone, Copy, Debug)]
@@ -49,28 +43,11 @@ pub(crate) struct Unavailable;
 #[derive(Clone)]
 pub(crate) struct KeySet {
     http: reqwest::Client,
-    published: Arc<Published>,
+    published: Arc<Address>,
     limits: Limits,
     known: Arc<RwLock<Known>>,
     /// When the keys may be read next. Who holds the lock reads; the others wait for the result.
     next_reading: Arc<Mutex<Instant>>,
-}
-
-/// Where the issuer publishes its keys.
-#[derive(Debug)]
-enum Published {
-    At(String),
-    /// In the document in which this issuer describes itself.
-    SaidBy(String),
-}
-
-/// Why the keys were not read.
-#[derive(Debug, thiserror::Error)]
-enum Unread {
-    #[error(transparent)]
-    Http(#[from] reqwest::Error),
-    #[error("the document of the issuer is that of another one, {0}")]
-    AnotherIssuer(String),
 }
 
 #[derive(Default)]
@@ -83,17 +60,12 @@ struct Known {
 impl KeySet {
     /// The keys of this issuer. Without an address for them the issuer is asked for it.
     pub(crate) fn new(issuer: &str, address: Option<String>) -> Result<Self, reqwest::Error> {
-        let said = || Published::SaidBy(issuer.to_owned());
-        Self::with_limits(address.map_or_else(said, Published::At), LIMITS)
+        let said = || Address::SaidBy(issuer.to_owned());
+        Self::with_limits(address.map_or_else(said, Address::At), LIMITS)
     }
 
-    fn with_limits(published: Published, limits: Limits) -> Result<Self, reqwest::Error> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .redirect(reqwest::redirect::Policy::none())
-            // Else the environment could name one, and it would choose who signs in.
-            .no_proxy()
-            .build()?;
+    fn with_limits(published: Address, limits: Limits) -> Result<Self, reqwest::Error> {
+        let http = issuer::client()?;
         Ok(Self {
             http,
             published: Arc::new(published),
@@ -170,34 +142,12 @@ impl KeySet {
         struct Answer {
             keys: Vec<Value>,
         }
-        #[derive(Deserialize)]
-        struct Described {
-            issuer: String,
-            jwks_uri: String,
-        }
-        let address = match &*self.published {
-            Published::At(address) => address.clone(),
-            Published::SaidBy(issuer) => {
-                let base = issuer.trim_end_matches('/');
-                let document = format!("{base}/.well-known/openid-configuration");
-                let described: Described = self.read_from(&document).await?;
-                if described.issuer != *issuer {
-                    return Err(Unread::AnotherIssuer(described.issuer));
-                }
-                described.jwks_uri
-            }
-        };
-        let answer: Answer = self.read_from(&address).await?;
+        let published = &self.published;
+        let address = published.find(&self.http, "jwks_uri", |said| said.jwks_uri.as_ref());
+        let (address, _) = address.await?;
+        let answer: Answer = read_from(&self.http, &address).await?;
         // One by one: an issuer also publishes keys of kinds that this program does not know.
         Ok(answer.keys.into_iter().filter_map(signing_key).collect())
-    }
-
-    async fn read_from<Said: DeserializeOwned>(
-        &self,
-        address: &str,
-    ) -> Result<Said, reqwest::Error> {
-        let answer = self.http.get(address).send().await?;
-        answer.error_for_status()?.json().await
     }
 }
 
@@ -249,7 +199,7 @@ mod tests {
         pause: Duration,
     ) -> KeySet {
         KeySet::with_limits(
-            Published::At(issuer.keys_url()),
+            Address::At(issuer.keys_url()),
             Limits {
                 read_again,
                 at_most,
