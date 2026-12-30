@@ -1,3 +1,0 @@
-kind: Internal
-body: 'The comments of the event in the example keep an agent from a subscription that never ends: it also ends when GetOrder says that the order is decided already, and whoever gives a number leaves out the outcome.'
-time: 2026-12-30T13:56:37.800862074+01:00

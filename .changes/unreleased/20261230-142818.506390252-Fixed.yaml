@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'Sign-in: when the issuer of the tokens does not answer, the log says at which address, but no longer what stands in it behind the `?`, which may be a key.'
-time: 2026-12-30T14:28:18.506390252+01:00
