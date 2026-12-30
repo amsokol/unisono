@@ -14,55 +14,14 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## The list
 
-### 1. Connections are the work of a proxy
+### 1. A stop loses no answer
 
-The owner has decided it: how many connections there are, and which of them has to go, is nothing that a framework does. A program that strangers can reach has a proxy such as Envoy beside it, one for each program and never one for all. That holds for every language, and here it would be written again for each. What was built for it is in no release, so it goes out again before one has it.
+- [ ] _Decide:_ **over HTTP/2 the caller closes the connection, and not the program.** A program that stops sends its last answer, says with GOAWAY that it was the last, and closes at once. What is still on its way can be lost then, and the caller has the status 200 with a part of the answer. Whoever says how far they have read meets a closed connection, and the system throws the rest away: a slow caller without a proxy got 1.6 of 3 MB. And a proxy drops what it still holds back: behind Envoy 1.40.2, with 100 calls at once and answers of 40 KB, each stop cut off 25 to 84 of them.
+  - **Where:** in connect-rust. Its 0.10.0 does not wait for the other side, and neither do its `main`, hyper 1.13.1 and h2 0.4.21, looked at on 2026-12-30. The server of gRPC for Go does, for a second. From outside nothing can be put around a connection, because `connectrpc::axum::serve` takes the listener, and the library has no accept loop of its own.
+  - **Proposed:** a time in its `ConnectionConfig`, a second when nobody says another. After GOAWAY the program reads on and throws away what comes, until the other side closes or that time is over. unisono says 5 seconds, and no more than `with_time_to_finish`. HTTP/1.1 stays as it is: it has no GOAWAY, so somebody who only stays connected would hold up every stop. In a trial 12 stops cut off nothing and took no longer.
+  - **Until then** [the proxy stops first](ARCHITECTURE.md#a-program). For a caller without one there is no help.
 
-- [x] **The times and sizes of a program can be set.** They stay: `with_time_for_a_call`, `with_time_to_wait`, `with_time_to_finish`, `with_time_to_rest`, `with_largest_message` and `with_largest_message_over_mcp`.
-- [x] **connect-rust takes the connections again,** by `connectrpc::axum::serve` as in 0.6.0, in a new commit that leaves the history as it is.
-  - **What goes:** `with_connections_at_once`, `connections.rs`, `moves.rs`, the feature `io` of tokio-util, `unisono::connections` in the log, and the tests that nothing else needs, in the example and from outside.
-  - **What stays, with its tests:** `with_calls_at_once` and the wait for a place, because only the program knows of a change that goes on when its caller has left, and a proxy takes that place for free. `with_time_to_rest` sets the times that connect-rust has itself: for the head of a request and for a connection without a call. The log says that calls did not finish only when there were some: `Places` knows it.
-  - **The documents:** ARCHITECTURE.md names the proxy, and says what a program without one does not keep off: whoever opens very many connections, and whoever never takes an answer, who may also hold up its end for as long as `with_time_to_finish` has it. The records of the two changes come out of `.changes/unreleased/`, because nobody has had them, and the one about times says of a connection that it is one without a call.
-  **Done when** no accept loop is left in the library, what stays is green, and a stop still waits for a change whose caller has left.
-
-### 2. Work that takes longer than a call
-
-- [x] **An agent hears by itself that long work is done, or that a person has approved it.** The contract has two methods, one that begins the work and one that tells how it stands, and says that they belong together. For an agent that knows [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) they are a task of MCP; for everybody else they stay two methods. The component keeps the state, and the framework none, so who calls is checked at every question. The owner has approved this form:
-
-  ```proto
-  rpc OrderBook(OrderBookRequest) returns (OrderBookResponse) {
-    option (unisono.mcp.v1.goes_on_in) = "GetOrder";
-  }
-
-  enum OrderState {
-    ORDER_STATE_WAITING = 1 [(unisono.mcp.v1.goes_on) = true];
-    ORDER_STATE_APPROVED = 2;
-  }
-  ```
-
-  Both answers have the same fields, because MCP wants the outcome in the form of the first one, and what does not fit is refused when the files are written.
-  **Done when** Claude Code goes on by itself after a person has approved, and a caller that knows nothing of tasks works as before. The owner looks at it in Claude Desktop, for which the program has to be reached from the internet.
-
-### 3. One time for a whole chain of calls
-
-- [x] **A neighbour gets no more time than the call that needs it has left.** Each had 30 seconds by itself, or a change up to 60, so the last one could still work when the first caller had long had an error. A change is carried to its end although its caller has gone, and that stays: what counts for it is the time of its own work.
-  **Done when** a chain of three ends in the time of the first call, in memory, over Connect and over MCP. It is wanted before an application has components that call each other.
-
-### 4. A program has a token of its own
-
-- [x] **A program calls others in its own name,** when no person is behind the call, such as for a job of the night. It gets a token from the issuer by the client credentials of OAuth 2, and has a new one before the old one ends. The owner has approved that this is said for a piece of work, and never happens by itself:
-
-  ```rust
-  own.during(async { readers.remind_readers(request).await }).await?;
-  ```
-
-  Inside of it the name of the program lies where that of a person lies otherwise: not a token, but what gives one that still holds. `own.get().await` gives a token for what is no neighbour, and one that was refused there can be thrown away. The first application has written this by itself, and nothing in it is its own.
-  **Done when** many calls at once ask the issuer only once, an issuer that is away for a moment stops nobody whose token still holds, the secret gets into no log, and the first application can throw its own code away.
-
-### 5. An application is set up on every system
-
-- [x] **What the [README](README.md#how-to-take-it) gives an application needs no shell.** Its tasks were in bash, and the framework itself has left it, because it is not the same on Linux, macOS and Windows. The owner has decided: the archive brings one more program, and `unisono skills` puts the skills of its version into the application and takes out those that are no more. The protos of others an application puts into itself, and `buf breaking` it runs itself; the README says how, and the framework has no program for them.
-  **Done when** an application on Windows without bash has the protos, the skills and the check for breaking changes. `mise run test:application` sets one up as the README says: the gate where it runs, and a release on every system.
+  **Done when** these pass from outside, over HTTP/2: a call has begun, the program is told to stop, the caller gets the answer and GOAWAY, and the connection stays open until they close it. Then the program ends at once. Whoever never closes holds it up no longer than the time that is set, and a connection over HTTP/1.1 on which nobody says anything does not at all.
 
 ## Agents side by side
 
@@ -77,7 +36,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 
 | What | When |
 | --- | --- |
-| _Decide:_ how a program proves to its neighbours who it is. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. The [token of its own](#4-a-program-has-a-token-of-its-own) is one half of it | before an application has a second program |
+| _Decide:_ how a program proves to its neighbours who it is. A service for neighbours only has to stay closed to others when the components live in two programs; now everyone who is signed in can call it. The [token of its own](ARCHITECTURE.md#an-extension) is one half of it | before an application has a second program |
 | _Decide:_ whether a call that a task of its own makes ends by itself, after the 60 seconds that a call may take at most. Now it [has no time](ARCHITECTURE.md#a-component) unless its client is given one, and a neighbour over the network that never answers holds it for ever | an application with work that no call has begun, such as a job of the night |
 | TLS to a neighbour, with the certificates that the system trusts. Now only `http://` is taken | a neighbour behind a network that is not trusted |
 | _Decide:_ the word for a component that another one calls, now "neighbour". A new word breaks every program, so later is dearer | before a second application |
@@ -88,7 +47,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address | tools for different people that have to stand apart, such as those of an administrator |
 | _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
-| _Show first:_ a program says for whom its [own token](#4-a-program-has-a-token-of-its-own) is meant and what it may do with it, `resource` of [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) and `scope`. Now the issuer decides both by the client | an issuer that gives no token that the neighbours take unless it is told |
+| _Show first:_ a program says for whom its [own token](ARCHITECTURE.md#an-extension) is meant and what it may do with it, `resource` of [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) and `scope`. Now the issuer decides both by the client | an issuer that gives no token that the neighbours take unless it is told |
 | The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again | options that others put beside theirs |
 | _Decide:_ the crates on crates.io. The tag of git is enough to take them | somebody who cannot take them from git |
 | _Decide:_ whether MCP is offered to the projects of Connect | it has proven itself in an application |

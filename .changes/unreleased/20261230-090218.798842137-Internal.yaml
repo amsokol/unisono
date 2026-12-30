@@ -1,0 +1,3 @@
+kind: Internal
+body: 'ARCHITECTURE.md says that a proxy stops before its program: the other way round the end of a long answer over HTTP/2 can be lost. The roadmap has the task to mend that.'
+time: 2026-12-30T09:02:18.798842137+01:00

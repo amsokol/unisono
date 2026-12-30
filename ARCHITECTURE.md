@@ -135,6 +135,8 @@ It is the logic behind one or more services: a type with the interface that conn
 
 **The proxy has to wait until a call has arrived as a whole.** The program gives a place only to such a call. A proxy that passes on what comes at once, and lets through as many calls as the program has places, gives those places away to whoever sends a part and stops: with 100 of them every other caller waits until their time is over, 30 seconds, and then for the next 100.
 
+**When a program stops, its proxy stops first.** It takes no new calls, brings those that it has to their end, and only then the program is told to stop. The other way round the end of a long answer over HTTP/2 can be lost, because the program closes the connection as soon as it has sent the last one: [ROADMAP.md](ROADMAP.md#1-a-stop-loses-no-answer). Envoy does it with `--drain-strategy immediate`: after a `POST` to `/drain_listeners` at its address for administration, wait until `downstream_rq_active` is 0.
+
 **Nothing waits for another to start.** A component starts when its neighbour is not there, and a call then ends with "unavailable", as at any other time. So nobody calls a neighbour while the program is put together, and a check whether it is ready asks only for what is its own, such as its database: if it asked for neighbours, one that is away would take all others with it. What one part needs of another it is given when it is made, so the code itself has the order, and a circle cannot be written.
 
 **Two programs that ask each other can wait for each other:** each answers with its last places the calls that need the other. Components that need each other belong into one program, or one of them does not wait for the answer.

@@ -25,6 +25,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- ARCHITECTURE.md says that a proxy stops before its program: the other way round the end of a long answer over HTTP/2 can be lost. The roadmap has the task to mend that.
+- The roadmap has no more what 0.7.0 brought.
+
 ## 0.7.0 - 2026-12-30
 
 ### Breaking
