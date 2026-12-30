@@ -1,3 +1,0 @@
-kind: Added
-body: 'An agent hears by itself what has happened, also what it has not begun, such as that an order made on a page is decided. In the contract `(unisono.mcp.v1.event)` gives a method that tells what is new the name of an event of MCP, and says how it is delivered: `DELIVERY_POLL`, the agent asks every 5 seconds, is the only way so far. An agent that knows the events of MCP can subscribe then, and each question is a call of the method in its name. `buf breaking` with the plugin of unisono finds an event that is gone. A server of `connectrpc-mcp` offers the events that its description names, in Go they are not offered yet.'
-time: 2026-12-30T05:20:48.127558936+01:00
