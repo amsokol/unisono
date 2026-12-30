@@ -22,8 +22,9 @@
 //! ```
 //!
 //! **What goes there.** Of a call its method, how it ended, how long it took and the address of the
-//! neighbour. Of the log what the program itself writes. Never what a call or an answer holds, no
-//! token, and no header but those of the chain, `traceparent` and `tracestate`.
+//! neighbour. The same of a question to the issuer of the tokens, with the path in place of a method.
+//! Of the log what the program itself writes. Never what a call or an answer holds, no token, and no
+//! header but those of the chain, `traceparent` and `tracestate`.
 //!
 //! **A step of your own** is a span of `tracing` with the field `otel.kind`, such as
 //! `info_span!("close a key", otel.kind = "internal")`, and its fields go along. Any other span

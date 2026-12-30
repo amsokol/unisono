@@ -11,12 +11,13 @@ use http::{
     HeaderValue, StatusCode,
     header::{ACCEPT, CONTENT_TYPE},
 };
+use reqwest::Response;
 use serde::Deserialize;
 use tokio::{
     sync::{Mutex, OwnedMutexGuard},
     time::Instant,
 };
-use tracing::warn;
+use tracing::{Instrument as _, info_span, warn};
 use unisono::{End, Follow};
 
 use crate::{
@@ -176,12 +177,19 @@ impl OwnToken {
                 && let Ok(turn) = Arc::clone(&self.turn).try_lock_owned()
                 && Instant::now() >= turn.next
             {
-                // It still holds, so nobody waits for the new one.
-                tokio::spawn(self.clone().ask(turn));
+                // It still holds, so nobody waits for the new one. Inside of the step that is current
+                // here, that one would last until the issuer has answered.
+                let step = info_span!(
+                    parent: None,
+                    "renewal",
+                    otel.name = "renew the token of the program",
+                    otel.kind = "internal"
+                );
+                tokio::spawn(self.clone().ask(turn).instrument(step));
             }
             return Ok(token);
         }
-        let turn = Arc::clone(&self.turn).lock_owned().await;
+        let turn = issuer::turn(&self.turn).await;
         // Someone else may have got one while this caller waited, or have heard why there is none.
         if let Some((token, _)) = self.look_up() {
             return Ok(token);
@@ -191,7 +199,7 @@ impl OwnToken {
         {
             return Err(failed.clone());
         }
-        let asked = tokio::spawn(self.clone().ask(turn)).await;
+        let asked = tokio::spawn(self.clone().ask(turn).in_current_span()).await;
         asked.unwrap_or_else(|_| Err(NoToken("the question broke off".into())))
     }
 
@@ -273,10 +281,9 @@ impl OwnToken {
         }
         // It holds for so long from when it was made, which was not before this.
         let asked = Instant::now();
-        let answer = ask.body(form).send().await;
-        let answer = answer.map_err(|error| whole(&error))?;
-        let status = answer.status();
-        let said = answer.bytes().await.map_err(|error| whole(&error))?;
+        let read = async |answer: Response| Ok((answer.status(), answer.bytes().await?));
+        let answer = issuer::ask(ask.body(form), read).await;
+        let (status, said) = answer.map_err(|error| whole(&error))?;
         if status != StatusCode::OK {
             let name = refusal(&said).unwrap_or_default();
             return Err(format!("the issuer answered {status} {name}"));

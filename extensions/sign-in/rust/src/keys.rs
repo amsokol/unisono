@@ -12,7 +12,7 @@ use tokio::{
     sync::{Mutex, OwnedMutexGuard, RwLock},
     time::Instant,
 };
-use tracing::warn;
+use tracing::{Instrument as _, warn};
 
 use crate::issuer::{self, Address, Unread, read_from, whole};
 
@@ -85,7 +85,7 @@ impl KeySet {
                 Err(_) => return Ok(Some(key)),
             },
             Ok(None) | Err(Unavailable) => {
-                let turn = Arc::clone(&self.next_reading).lock_owned().await;
+                let turn = issuer::turn(&self.next_reading).await;
                 // Someone else may have read them while this caller waited.
                 if let Ok(Some((key, _))) = self.look_up(id).await {
                     return Ok(Some(key));
@@ -112,11 +112,11 @@ impl KeySet {
     }
 
     /// Reads the keys, when the time for it has come. It is a task of its own: whoever waits for it
-    /// may hang up, and it goes on for all others.
+    /// may hang up, and it goes on for all others. It stays a part of the call that has begun it.
     async fn read(&self, turn: OwnedMutexGuard<Instant>) {
         if Instant::now() >= *turn {
             // If it broke, the keys are not there, which is what the caller finds.
-            let _ = tokio::spawn(self.clone().read_now(turn)).await;
+            let _ = tokio::spawn(self.clone().read_now(turn).in_current_span()).await;
         }
     }
 

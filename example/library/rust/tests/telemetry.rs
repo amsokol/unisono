@@ -1,5 +1,5 @@
 //! What a collector of OpenTelemetry gets of a program with logic that is written for it. The log
-//! takes only errors here, and the steps do not depend on that.
+//! takes only warnings here, and the steps do not depend on that.
 
 #[cfg(test)]
 mod telemetry {
@@ -11,9 +11,9 @@ mod telemetry {
     };
 
     use books_api::{
-        Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceExt, FindBooksRequest,
-        FindBooksResponse, Genre, GetBookRequest, GetBookResponse, TakeCopyRequest,
-        TakeCopyResponse,
+        Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceClient, CopiesServiceExt,
+        FindBooksRequest, FindBooksResponse, Genre, GetBookRequest, GetBookResponse,
+        TakeCopyRequest, TakeCopyResponse,
     };
     use connectrpc::{
         Interceptor, RequestContext, RequestHead, Response, Router, ServiceRequest, ServiceResult,
@@ -27,14 +27,19 @@ mod telemetry {
     };
     use tracing::{Instrument as _, Span, debug, error, error_span, info, info_span};
     use unisono::{
-        End, Extension, Follow, InputCheck, Program,
+        End, Extension, Follow, InputCheck, Neighbour, Program,
         log::{self, LevelFilter, Log},
     };
     use unisono_otel::{
         Settings, Telemetry, current,
         test_support::{Collector, Line, Step},
     };
+    use unisono_sign_in::{
+        OwnToken, SignIn,
+        test_support::{Issuer, Key},
+    };
 
+    const FIND_BOOKS: &str = "library.books.v1.BooksService/FindBooks";
     const GET_BOOK: &str = "library.books.v1.BooksService/GetBook";
     const TAKE_COPY: &str = "library.books.v1.CopiesService/TakeCopy";
 
@@ -57,7 +62,7 @@ mod telemetry {
         let collector = takes.recv().unwrap();
         let settings = Settings::new(collector.address.clone(), "test", "0.0.0");
         let telemetry = Telemetry::start(&settings).unwrap();
-        let log = Log::new(log::Format::Json, log::Level::ERROR);
+        let log = Log::new(log::Format::Json, log::Level::WARN);
         log.start_with(telemetry.layer(&log));
         (collector, telemetry)
     });
@@ -341,5 +346,347 @@ mod telemetry {
         assert_eq!(method.links, [&of_the_gateway[..]]);
         sent(&of_the_gateway, 1, 0).await;
         assert_eq!(SENT.0.chain(&of_the_gateway), ["test server POST /mcp"]);
+    }
+
+    /// Takes a copy in the name of the program.
+    struct InItsOwnName {
+        copies: CopiesServiceClient<Neighbour>,
+        own: OwnToken,
+    }
+
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and one of them waits for nothing"
+    )]
+    impl BooksService for InItsOwnName {
+        async fn find_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, FindBooksRequest>,
+        ) -> ServiceResult<FindBooksResponse> {
+            Response::ok(FindBooksResponse::default())
+        }
+
+        async fn get_book(
+            &self,
+            _: RequestContext,
+            request: ServiceRequest<'_, GetBookRequest>,
+        ) -> ServiceResult<GetBookResponse> {
+            let wanted = TakeCopyRequest::default().with_id(request.id.unwrap_or_default());
+            self.own.during(self.copies.take_copy(wanted)).await?;
+            Response::ok(GetBookResponse {
+                book: book().with_title("A title").into(),
+                ..GetBookResponse::default()
+            })
+        }
+    }
+
+    /// As whom the program signs in, and by what. Nobody else may read the second.
+    const CLIENT: &str = "library-nightly";
+    const SECRET: &str = "a-secret-of-the-program";
+
+    /// How long the issuer takes, which is long enough for another call to come meanwhile.
+    const SLOW: Duration = Duration::from_millis(400);
+
+    /// Its key takes a while to make, so there is one for all tests.
+    static KEY: LazyLock<Key> = LazyLock::new(|| Key::new("one"));
+
+    /// An issuer whose tokens hold for so long, and the way in which a program asks it for one.
+    async fn issuer(lasts: Duration) -> (Issuer, OwnToken) {
+        let issuer = Issuer::start("library", "an-agent").await;
+        issuer.publish(Some(vec![KEY.published()]));
+        issuer.know(CLIENT, SECRET, &KEY, lasts);
+        let own = OwnToken::new(&issuer.url, CLIENT, SECRET).unwrap();
+        (issuer, own)
+    }
+
+    /// The address of a program that asks the issuer: for its keys, and for tokens in this way.
+    async fn program_with(issuer: &Issuer, own: OwnToken) -> String {
+        program_that_reads(None, issuer, own).await
+    }
+
+    /// The same with keys that are read at this address, and not where the issuer says.
+    async fn program_that_reads(keys: Option<String>, issuer: &Issuer, own: OwnToken) -> String {
+        let at = "http://library.test/mcp".parse().unwrap();
+        let mut settings = unisono_sign_in::Settings::new(&issuer.url, "library", at);
+        settings.keys = keys;
+        let extensions: Vec<Arc<dyn Extension>> = vec![
+            Arc::new(SENT.1.calls()),
+            Arc::new(log::Calls::new()),
+            Arc::new(SignIn::new(&settings).unwrap()),
+            Arc::new(Journals),
+            Arc::new(InputCheck),
+        ];
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
+        let copies = CopiesServiceExt::register(Arc::new(Logic), Router::new());
+        let copies = program.component(copies).unwrap();
+        let copies = program.nearby(&copies).client(CopiesServiceClient::new);
+        let books = Arc::new(InItsOwnName { copies, own });
+        let books = program.component(BooksServiceExt::register(books, Router::new()));
+        let routes = program.open(&[books.unwrap()]).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { program.serve(listener, routes, pending()).await });
+        address
+    }
+
+    /// Carries out the option of the journal by doing nothing.
+    struct Journals;
+
+    impl Interceptor for Journals {}
+
+    impl Extension for Journals {
+        fn options(&self) -> &'static [&'static str] {
+            &["library.journal.v1.journaled"]
+        }
+    }
+
+    /// Anna calls the method in this chain, and gets an answer with this status.
+    async fn anna_calls(program: &str, issuer: &Issuer, method: &str, number: u32) -> u16 {
+        let token = KEY.sign(&issuer.claims());
+        let call = call(program, method, "a-book", &chain(number, "01").1);
+        let call = match method {
+            FIND_BOOKS => call.json(&json!({})),
+            _ => call,
+        };
+        call.bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    /// Two of them, and the second comes while the issuer still answers the first.
+    async fn anna_calls_twice(
+        program: &str,
+        issuer: &Issuer,
+        method: &str,
+        numbers: [u32; 2],
+    ) -> [u16; 2] {
+        let second = async {
+            sleep(SLOW / 4).await;
+            anna_calls(program, issuer, method, numbers[1]).await
+        };
+        let both = tokio::join!(anna_calls(program, issuer, method, numbers[0]), second);
+        both.into()
+    }
+
+    /// Waits until a chain is there as it should be, and gives its steps.
+    async fn seen(number: u32, expected: &[String]) -> Vec<Step> {
+        let chain = chain(number, "01").0;
+        let (mut steps, _) = sent(&chain, expected.len(), 0).await;
+        assert_eq!(SENT.0.chain(&chain), expected);
+        steps.retain(|step| step.name != FIND_BOOKS);
+        steps
+    }
+
+    /// The steps with these names, each two places further in than the line above says.
+    fn asks(depth: usize, questions: &[&str]) -> Vec<String> {
+        let into = "  ".repeat(depth);
+        let steps = questions.iter().map(|step| format!("{into}test {step}"));
+        steps.collect()
+    }
+
+    const DOCUMENT: &str = "client GET /issuer/.well-known/openid-configuration";
+    const WAITS: &str = "internal wait for the issuer";
+
+    /// Else whoever looks for what a call waited for finds nothing, also when it was another call that
+    /// asked.
+    #[tokio::test]
+    async fn a_call_that_waits_for_the_keys_of_the_issuer_has_a_step_for_it() {
+        let (issuer, own) = issuer(Duration::from_mins(1)).await;
+        let program = program_with(&issuer, own).await;
+        issuer.answer_after(SLOW);
+        let answers = anna_calls_twice(&program, &issuer, FIND_BOOKS, [20, 21]).await;
+        assert_eq!(answers, [200, 200]);
+        assert_eq!(issuer.asked(), 1);
+        let method = format!("test server {FIND_BOOKS}");
+        let mut expected = vec![method.clone()];
+        expected.extend(asks(1, &[DOCUMENT, "client GET /issuer/keys"]));
+        let steps = seen(20, &expected).await;
+        assert!(steps[1].took >= SLOW, "{steps:?}");
+        let steps = seen(21, &[vec![method.clone()], asks(1, &[WAITS])].concat()).await;
+        assert!(steps[0].took >= SLOW / 2, "{steps:?}");
+
+        assert_eq!(anna_calls(&program, &issuer, FIND_BOOKS, 22).await, 200);
+        seen(22, &[method]).await;
+    }
+
+    /// How a call goes that needs a token of the program, with these questions to the issuer.
+    fn in_its_own_name(questions: &[&str]) -> Vec<String> {
+        [
+            vec![
+                format!("test server {GET_BOOK}"),
+                format!("  test client {TAKE_COPY}"),
+            ],
+            asks(2, questions),
+            vec![format!("    test server {TAKE_COPY}")],
+        ]
+        .concat()
+    }
+
+    #[tokio::test]
+    async fn a_call_that_waits_for_a_token_of_the_program_has_a_step_for_it() {
+        let (issuer, own) = issuer(Duration::from_mins(1)).await;
+        let port = issuer.url.split([':', '/']).nth(4).unwrap().to_owned();
+        let program = program_with(&issuer, own).await;
+        // It reads the keys.
+        assert_eq!(anna_calls(&program, &issuer, FIND_BOOKS, 30).await, 200);
+        issuer.answer_after(SLOW);
+        let answers = anna_calls_twice(&program, &issuer, GET_BOOK, [31, 32]).await;
+        assert_eq!(answers, [200, 200]);
+        assert_eq!(issuer.asked_for_tokens(), 1);
+        let token = "client POST /issuer/token";
+        let steps = seen(31, &in_its_own_name(&[DOCUMENT, token])).await;
+        let steps: Vec<_> = steps.iter().filter(|step| step.took >= SLOW).collect();
+        let token = steps.iter().find(|step| step.name == "POST /issuer/token");
+        let said = token.unwrap().attributes.iter();
+        let said: Vec<_> = said
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        let expected = [
+            "http.request.method=POST".to_owned(),
+            "http.response.status_code=200".to_owned(),
+            "server.address=127.0.0.1".to_owned(),
+            format!("server.port={port}"),
+        ];
+        assert_eq!(said, expected);
+        seen(32, &in_its_own_name(&[WAITS])).await;
+
+        assert_eq!(anna_calls(&program, &issuer, GET_BOOK, 33).await, 200);
+        seen(33, &in_its_own_name(&[])).await;
+    }
+
+    /// The address of something that is no issuer: to every question it says the same.
+    async fn no_issuer() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let says = axum::Router::new().fallback(async || "Welcome!");
+        tokio::spawn(async { axum::serve(listener, says).await });
+        address
+    }
+
+    /// The line of the log says why, and belongs to the call that could not go on.
+    #[tokio::test]
+    async fn an_issuer_that_gives_no_token_is_a_step_that_has_failed() {
+        const NO_DOCUMENT: &str = "client GET /.well-known/openid-configuration!";
+        const NO_TOKEN: &str = "client POST /issuer/token!";
+        let minute = Duration::from_mins(1);
+        let (signs_in, _) = issuer(minute).await;
+        let (refuses, from_who_refuses) = issuer(minute).await;
+        refuses.know_nobody();
+        let (is_late, from_who_is_late) = issuer(minute).await;
+        is_late.answer_after(minute);
+        let from = |address: &str| OwnToken::new(address, CLIENT, SECRET).unwrap();
+        for (number, own, questions, error) in [
+            (40, from_who_refuses, &[DOCUMENT, NO_TOKEN][..], "502"),
+            (42, from("http://127.0.0.1:1"), &[NO_DOCUMENT], "connect"),
+            (44, from(&no_issuer().await), &[NO_DOCUMENT], "_OTHER"),
+            (46, from_who_is_late, &[DOCUMENT, NO_TOKEN], "timeout"),
+        ] {
+            let program = program_with(&signs_in, own).await;
+            let reads_keys = anna_calls(&program, &signs_in, FIND_BOOKS, number).await;
+            assert_eq!(reads_keys, 200);
+            let number = number + 1;
+            assert_eq!(anna_calls(&program, &signs_in, GET_BOOK, number).await, 503);
+            let mut expected = vec![
+                format!("test server {GET_BOOK} unavailable!"),
+                format!("  test client {TAKE_COPY} unavailable!"),
+            ];
+            expected.extend(asks(2, questions));
+            let steps = seen(number, &expected).await;
+            let last = steps
+                .iter()
+                .find(|step| step.has_failed && step.name.contains(" /"));
+            assert_eq!(last.unwrap().attributes["error.type"], error);
+            let line = line_in(number, NO_TOKEN_OF_ITS_OWN).await;
+            assert_eq!(line.fields["rpc.method"], GET_BOOK);
+        }
+    }
+
+    const NO_TOKEN_OF_ITS_OWN: &str = "the program gets no token of its own";
+
+    /// The line of the log with this text in a chain.
+    async fn line_in(number: u32, text: &str) -> Line {
+        let (_, lines) = sent(&chain(number, "01").0, 0, 1).await;
+        lines.into_iter().find(|line| line.text == text).unwrap()
+    }
+
+    /// Nobody waits for it, so it makes no step of any call longer.
+    #[tokio::test]
+    async fn a_token_that_is_renewed_beside_the_calls_is_a_chain_of_its_own() {
+        const RENEWS: &str = "renew the token of the program";
+        const LONG: Duration = Duration::from_secs(1);
+        let (issuer, own) = issuer(Duration::from_secs(4)).await;
+        let program = program_with(&issuer, own).await;
+        assert_eq!(anna_calls(&program, &issuer, GET_BOOK, 50).await, 200);
+        sleep(Duration::from_millis(2100)).await;
+        issuer.answer_after(LONG);
+        assert_eq!(anna_calls(&program, &issuer, GET_BOOK, 51).await, 200);
+        let renews = |collector: &Collector| {
+            let mut steps = collector.steps().into_iter();
+            steps.find(|step| step.name == RENEWS)
+        };
+        let renewal = SENT.0.until(renews).await;
+        assert!(renewal.parent.is_empty(), "{renewal:?}");
+        let expected = [
+            vec![format!("test internal {RENEWS}")],
+            asks(1, &[DOCUMENT, "client POST /issuer/token"]),
+        ];
+        assert_eq!(SENT.0.chain(&renewal.chain), expected.concat());
+        let steps = seen(51, &in_its_own_name(&[])).await;
+        assert!(steps.iter().all(|step| step.took < LONG), "{steps:?}");
+    }
+
+    #[tokio::test]
+    async fn nothing_says_a_token_a_secret_or_what_else_stands_in_an_address() {
+        let (issuer, own) = issuer(Duration::from_mins(1)).await;
+        let address = issuer.tokens_url().replace("http://", "http://me:my-word@");
+        let own = own.given_out_at(format!("{address}?key=in-the-address#of-the-end"));
+        let program = program_with(&issuer, own).await;
+        assert_eq!(anna_calls(&program, &issuer, GET_BOOK, 60).await, 200);
+        seen(
+            60,
+            &[
+                vec![format!("test server {GET_BOOK}")],
+                asks(1, &[DOCUMENT, "client GET /issuer/keys"]),
+                vec![format!("  test client {TAKE_COPY}")],
+                asks(2, &["client POST /issuer/token"]),
+                vec![format!("    test server {TAKE_COPY}")],
+            ]
+            .concat(),
+        )
+        .await;
+
+        // An error names the address too.
+        let nowhere =
+            |what| format!("http://me:my-word@127.0.0.1:1/{what}?key=in-the-address#of-the-end");
+        let (_, own) = self::issuer(Duration::from_mins(1)).await;
+        let program = program_with(&issuer, own.given_out_at(nowhere("token"))).await;
+        assert_eq!(anna_calls(&program, &issuer, GET_BOOK, 61).await, 503);
+        let line = line_in(61, NO_TOKEN_OF_ITS_OWN).await;
+        let why = line.fields["why"].as_str();
+        assert!(why.contains("(http://127.0.0.1:1/token)"), "{why}");
+        let (_, own) = self::issuer(Duration::from_mins(1)).await;
+        let program = program_that_reads(Some(nowhere("keys")), &issuer, own).await;
+        assert_eq!(anna_calls(&program, &issuer, FIND_BOOKS, 62).await, 503);
+        let line = line_in(62, "the keys of the issuer cannot be read").await;
+        let why = line.fields["why"].as_str();
+        assert!(why.contains("(http://127.0.0.1:1/keys)"), "{why}");
+
+        // It hears the other tests too, and they hide the same.
+        let raw = SENT.0.raw();
+        for hidden in [
+            SECRET,
+            "eyJ",
+            "earer",
+            "my-word",
+            "in-the-address",
+            "of-the-end",
+        ] {
+            assert!(!raw.contains(hidden), "{hidden}: {raw}");
+        }
     }
 }

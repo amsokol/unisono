@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Added
+
+- Sign-in: what a call waits for at the issuer of the tokens is a step in its chain, for whoever sends the steps to a collector of OpenTelemetry: each question for the keys of the issuer and for a token of the program itself, with its path, its status and the time that it took, or `wait for the issuer` while another call asks. A token that is renewed beside the calls is a chain of its own. No step holds a token, a secret or what stands in an address behind the `?`. At the collector the lines of the log about a question belong to the call that has asked it.
+
 ### Changed
 
 - The skill for contracts says how an event lets an agent choose what it hears of: by the number of one thing, a state, a time, a price, or by nothing, and then all of it comes. It says too what the comment of such a method asks of an agent, and that the number of what is not there is an error and not a silence. The comment of the option `(unisono.mcp.v1.event)` says the same of the fields. Nothing in the code changes.
@@ -35,6 +39,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Fixed
 
 - A skill in an application is whole: the example comes with every file that it names, such as a module or a contract that it imports, and the options, the library and the sections of ARCHITECTURE.md that a skill sends an agent to come along instead of an address on GitHub. They are taken anew for each release, and `mise run docs:check` fails when something is missing. Before, the component skill showed code that leads to `orders.rs`, which was not there, and an agent without network could not read what an option means.
+- Sign-in: when the issuer of the tokens does not answer, the log says at which address, but no longer what stands in it behind the `?`, which may be a key.
 
 ### Internal
 

@@ -13,7 +13,7 @@ use tokio::time::sleep;
 use unisono_otel::test_support::{Behaviour, Collector, Line};
 
 use crate::{
-    GET_BOOK, LEND_BOOK, LIST_LOANS, NOVEL, TAKE_COPY,
+    FIND_BOOKS, GET_BOOK, LEND_BOOK, LIST_LOANS, NOVEL, TAKE_COPY,
     programs::{FORMS, Form, Library, Reply, ends},
     protocols::configs,
 };
@@ -29,6 +29,17 @@ fn chain(number: usize) -> (String, String) {
 }
 
 impl Library {
+    /// Opens the library for this collector, and lets its programs read the keys of the issuer in calls
+    /// that nobody records: else the first call of a test would have the questions for them in it.
+    async fn ready(form: Form, collector: &Collector) -> Self {
+        let library = Self::open_seen(form, collector).await;
+        let parent = format!("00-{}-{CALLER}-00", "a".repeat(32));
+        for method in [FIND_BOOKS, LIST_LOANS] {
+            library.call_in(&parent, method, &json!({})).await.good();
+        }
+        library
+    }
+
     /// Calls a method over Connect as a step of a chain.
     async fn call_in(&self, parent: &str, method: &str, input: &Value) -> Reply {
         let call = self.http.post(self.address(method)).json(input);
@@ -77,7 +88,7 @@ fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
 async fn a_call_is_one_chain_through_all_programs_with_its_lines() {
     for form in FORMS {
         let collector = Collector::start().await;
-        let library = Library::open_seen(form, &collector).await;
+        let library = Library::ready(form, &collector).await;
         let anna = format!("Bearer {}", library.token("anna"));
         let mut expected = Vec::new();
         for (number, (how, http, config)) in configs(&library.loans).into_iter().enumerate() {
@@ -133,7 +144,7 @@ async fn a_call_is_one_chain_through_all_programs_with_its_lines() {
 #[tokio::test]
 async fn a_step_says_what_the_conventions_want() {
     let collector = Collector::start().await;
-    let library = Library::open_seen(Form::Apart, &collector).await;
+    let library = Library::ready(Form::Apart, &collector).await;
     let (chain, parent) = chain(1);
     let input = json!({ "bookId": "no-such-book" });
     library.call_in(&parent, LEND_BOOK, &input).await;
@@ -166,11 +177,46 @@ async fn a_step_says_what_the_conventions_want() {
     assert_eq!(said("client", TAKE_COPY), of_loans);
 }
 
+/// A call may wait for the issuer of the tokens, and then it says so.
+#[tokio::test]
+async fn what_a_program_asks_the_issuer_is_a_step_of_the_call_that_waits_for_it() {
+    let collector = Collector::start().await;
+    let library = Library::open_seen(Form::Apart, &collector).await;
+    let (chain, parent) = chain(1);
+    let input = json!({ "bookId": NOVEL });
+    library.call_in(&parent, LEND_BOOK, &input).await.good();
+    let questions = |into: &str, program: &str| {
+        ["/.well-known/openid-configuration", "/keys"]
+            .map(|path| format!("{into}{program} client GET /issuer{path}"))
+    };
+    let mut expected = lent(Form::Apart, ["", ""]);
+    // Each program checks the token itself, and reads the keys for it once.
+    expected.extend(questions("      ", "books"));
+    expected.splice(1..1, questions("  ", "loans"));
+    let seen = |collector: &Collector| (collector.chain(&chain) == expected).then_some(());
+    collector.until(seen).await;
+
+    let mut steps = collector.steps().into_iter();
+    let keys = steps.find(|step| step.name == "GET /issuer/keys").unwrap();
+    let said = keys.attributes.into_iter();
+    let said: Vec<_> = said
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    let port = library.issuer.url.split([':', '/']).nth(4).unwrap();
+    let expected = [
+        "http.request.method=GET".to_owned(),
+        "http.response.status_code=200".to_owned(),
+        "server.address=127.0.0.1".to_owned(),
+        format!("server.port={port}"),
+    ];
+    assert_eq!(said, expected);
+}
+
 /// Whoever looks for a call has to find it, also one that never came to its method.
 #[tokio::test]
 async fn a_call_that_is_refused_or_finds_nobody_is_seen_too() {
     let collector = Collector::start().await;
-    let mut library = Library::open_seen(Form::Apart, &collector).await;
+    let mut library = Library::ready(Form::Apart, &collector).await;
     let seen = async |number, expected: &[String]| {
         let chain = chain(number).0;
         let seen = |collector: &Collector| (collector.chain(&chain) == expected).then_some(());
@@ -220,7 +266,7 @@ async fn a_call_that_is_refused_or_finds_nobody_is_seen_too() {
 async fn the_collector_learns_nothing_that_is_said_in_a_call_or_in_the_environment() {
     for form in FORMS {
         let collector = Collector::start().await;
-        let library = Library::open_seen(form, &collector).await;
+        let library = Library::ready(form, &collector).await;
         let anna = library.token("anna");
         let (chain, parent) = chain(1);
         let input = json!({ "bookId": NOVEL, "days": 29 });
@@ -265,7 +311,7 @@ async fn the_collector_learns_nothing_that_is_said_in_a_call_or_in_the_environme
 
 /// The library is there for its readers, and the collector only for whoever looks after it.
 async fn nobody_waits(collector: &Collector) {
-    let library = Library::open_seen(Form::Apart, collector).await;
+    let library = Library::ready(Form::Apart, collector).await;
     let input = json!({ "bookId": NOVEL });
     let begun = Instant::now();
     for number in 0..200 {
@@ -320,7 +366,7 @@ async fn nobody_waits_for_a_collector_that_refuses() {
 async fn nobody_waits_for_a_collector_that_is_slow() {
     let collector = Collector::start().await;
     collector.behave(Behaviour::Slow(Duration::from_secs(1)));
-    let library = Library::open_seen(Form::Together, &collector).await;
+    let library = Library::ready(Form::Together, &collector).await;
     let input = json!({ "bookId": NOVEL });
     let begun = Instant::now();
     for number in 0..200 {
@@ -338,7 +384,7 @@ async fn what_was_lost_is_told_when_the_collector_is_back() {
     let collector = Collector::start().await;
     // After some others, such as 503, it would be sent again within the next seconds.
     collector.behave(Behaviour::Refuses(400));
-    let library = Library::open_seen(Form::Together, &collector).await;
+    let library = Library::ready(Form::Together, &collector).await;
     let input = json!({ "bookId": NOVEL });
     let lend = async |number| {
         library
@@ -372,7 +418,7 @@ async fn what_was_lost_is_told_when_the_collector_is_back() {
 #[tokio::test]
 async fn a_program_sends_the_last_of_it_when_it_is_told_to_stop() {
     let collector = Collector::start().await;
-    let mut library = Library::open_seen(Form::Together, &collector).await;
+    let mut library = Library::ready(Form::Together, &collector).await;
     let (chain, parent) = chain(1);
     let input = json!({ "bookId": NOVEL });
     library.call_in(&parent, LEND_BOOK, &input).await.good();
