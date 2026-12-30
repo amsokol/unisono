@@ -1,0 +1,3 @@
+kind: Added
+body: 'Go, not ready yet: sign-in. The package extensions/sign-in/go/signin checks the token of every call as it is done in Rust, tells a stranger where to sign in, and says who calls: signin.CallerOf(ctx). A neighbour gets the token of whoever the context names, also from a goroutine that the logic has begun. With signin.NewOwnToken a program calls in its own name, where it says so with own.During(ctx). signintest is an issuer made up for the tests of an application.'
+time: 2026-12-30T22:36:46.455162227+01:00

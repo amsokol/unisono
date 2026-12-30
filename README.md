@@ -13,7 +13,7 @@ flowchart LR
     end
 ```
 
-**Status: early.** It works for Rust. For Go there are so far MCP, the code that is made of a contract, and a program of components with its extensions, but without sign-in and without a limit of time; the rest comes stage by stage: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has).
+**Status: early.** It works for Rust. For Go there are so far MCP, the code that is made of a contract, and a program of components with its extensions and with sign-in, but without a limit of time; the rest comes stage by stage: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has).
 
 ## Why it is made
 

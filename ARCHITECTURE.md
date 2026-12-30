@@ -150,7 +150,7 @@ Settings are values in code. The framework reads no file and no variable of the 
 
 ### A program in Go
 
-It is not ready: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). There is what this section says, and nothing of the rest above: no program ends a call after a time of its own or counts the calls, nobody can sign in, and no step goes to a collector. An agent hears of no task and no event yet, so `goes_on_in`, `goes_on` and `event` in a contract do nothing.
+It is not ready: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). There is what this section says, and nothing of the rest above: no program ends a call after a time of its own or counts the calls, and no step goes to a collector. An agent hears of no task and no event yet, so `goes_on_in`, `goes_on` and `event` in a contract do nothing.
 
 ```go
 program, err := unisono.NewProgram("library", version, contracts, extensions, unisono.WithMCPAt("/mcp/library"))
@@ -164,6 +164,9 @@ routes, err := program.Open(desk)                                 // an *http.Se
 - **A neighbour in the same program gets the time and the end of the call, and the headers that the logic gives to its client,** as one elsewhere does. Text that is not UTF-8 does not reach it either. Of what the logic keeps in its `context` it learns nothing.
 - **A stand-in** is a type with `Unimplemented…Handler` of connect-go inside and only those methods that a test needs. The program holds it to the contract too.
 - **[An extension](#an-extension)** is a type with `unisono.BaseExtension` inside and the steps of [`Extension`](library/go/unisono/extension.go) that it needs, which are those of Rust. What one finds out it puts into the `context`, for the logic, for those further inside, and for its own `Send`. An error of its own gets a name by `contract.WithProblem(err, "", "TOO_MANY_CALLS")`, and `unisono.ProblemName(err)` reads that of any error. With the library come `unisono.InputCheck()` and `unisono.LogCalls()`, and the [journal](example/journal/go/journal/journal.go) of the example is there too.
+- **Sign-in** is an extension of its own package, [`signin`](extensions/sign-in/go/signin/signin.go): `signin.New(signin.Settings{…})` goes into the list, and `routes.Handle(signIn.Metadata())` opens the document that tells an agent where to sign in. It takes the same tokens as in Rust. `signin.CallerOf(ctx)` says who calls. The tests of an application sign in with [`signintest`](extensions/sign-in/go/signintest/signintest.go), an issuer made up for them.
+- **A neighbour is called in the name of whoever the `context` names,** also from a goroutine that the logic has begun; in Rust a task of its own calls in nobody's name. When the call is over, its `context` is cancelled, and no call goes out with it any more. Work that goes on takes `context.WithoutCancel(ctx)`: it calls in the name of the same person for as long as their token holds, or, with `own.During(…)` around it, in that of the program.
+- **A program calls in its own name** with the `context` that `own.During(ctx)` gives, where `own` is a `signin.NewOwnToken(issuer, client, secret)`. All else is [as in Rust](#an-extension).
 - **The framework reads a call, between `InterceptHead` and `InterceptUnary`.** connect-go does it in the code of the method, inside of all interceptors, and one that opens a transaction would open it there for a call that has not arrived.
 - **What an extension does after the work happens always.** Nothing breaks work off in Go: when the caller hangs up, the `context` is cancelled, and whoever does not look at it goes on.
 - **A rule of a contract that is wrong stops the start.** In Rust the first call finds it.
@@ -171,7 +174,7 @@ routes, err := program.Open(desk)                                 // an *http.Se
 - **A panic** ends the one call. One in a goroutine that the logic has begun itself ends the program: Go lets nobody else catch it.
 - **A service that is in no contract of the program** is refused by the `ServeMux` with a plain 404, which a client of each protocol reads as "unimplemented". So "/" and "GET /" are free for the pages of the application, but no pattern such as "/{a}/{b}", at which the `ServeMux` panics: it fits the addresses of the program and others.
 - **The server is that of the application so far.** For gRPC without TLS it has to be told to speak HTTP/2: `server.Protocols.SetUnencryptedHTTP2(true)`, and `SetHTTP1(true)` for the others.
-- **The log** is `slog.Default()`. Its lines have the parts below as `part`, `unisono/limits`, and beside it the method. The handler of a program goes into another one, `slog.New(unisono.NewLogHandler(handler))`: it gives every line that is written with the `context` of a call, `slog.InfoContext(ctx, …)`, its method, and with `LogCalls` its number as `trace`. An error of an extension that is not of Connect, or that a neighbour has given it, is treated as one of the logic, in `unisono/problem` too.
+- **The log** is `slog.Default()`. Its lines have the parts below as `part`, `unisono/limits` and for the sign-in `unisono/signin`, and beside it the method. The handler of a program goes into another one, `slog.New(unisono.NewLogHandler(handler))`: it gives every line that is written with the `context` of a call, `slog.InfoContext(ctx, …)`, its method, and with `LogCalls` its number as `trace`. An error of an extension that is not of Connect, or that a neighbour has given it, is treated as one of the logic, in `unisono/problem` too.
 - **Of a wrong message of more than 16 KiB only the first mistake is named.** Everything that is wrong with one of 4 MB would take more than a gigabyte of memory.
 
 ### The log
@@ -218,7 +221,7 @@ All of them are at the one address of the program:
 | -------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
 | `/<package>.<Service>/<Method>`              | a method, over Connect, gRPC and gRPC-Web; one that only reads also with `GET`, as Connect has it | `open`                              |
 | `/mcp`, or what `with_mcp_at` says           | the same methods over MCP                                   | `open`                              |
-| `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())` |
+| `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(sign_in.metadata())`, in Go `routes.Handle(signIn.Metadata())` |
 | any that the application says, such as `/health/live` and `/health/ready` | whether the program runs, and whether it can work: `{"status":"UP"}`, or 503 and `DOWN`. What it needs for its work, the application checks; however many ask at once, one check is at work | the application, `.route("/health/ready", health::ready(check))` |
 
 A program itself calls its neighbours, the issuer of the sign-in, and the collector of OpenTelemetry when it names one: `/v1/traces` and `/v1/logs` there, over `http://`. The issuer names in its document where its keys are and where it gives out tokens, which may be another host; when it is at `https://` itself, these have to be so too. Nothing else that an answer says takes the program anywhere.

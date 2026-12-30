@@ -15,9 +15,14 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// ofConnect reads what a server answers. A newer one may name a value of an enum that is not known here, and the
+// program goes on without it.
+var ofConnect = connectproto.NewJSONCodec()
 
 const (
 	// version is the one of MCP that the calls speak. It needs no greeting before the first call.
@@ -59,7 +64,7 @@ func (c *clientStream) CloseSend() error   { return nil }
 func (c *clientStream) Close() error       { return nil }
 
 func (c *clientStream) Send(message any) error {
-	return ofTheWay(ofProgram.MarshalWrite(c.ctx, &c.input, message))
+	return ofTheWay(ofConnect.MarshalWrite(c.ctx, &c.input, message))
 }
 
 func (c *clientStream) Receive(message any) error {
@@ -118,7 +123,7 @@ func (c *clientStream) receive(message any) error {
 	if err != nil {
 		return err
 	}
-	return ofProgram.UnmarshalRead(c.ctx, bytes.NewReader(output), message)
+	return ofConnect.UnmarshalRead(c.ctx, bytes.NewReader(output), message)
 }
 
 // fromEvents gives the answer among the events of a stream. Others may come before it, such as one

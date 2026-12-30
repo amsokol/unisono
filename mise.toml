@@ -119,6 +119,10 @@ description = "Run the tests in Go"
 depends = ["protos"]
 run = "python scripts/mise/test_go.py"
 
+[tasks."test:outside"]
+description = "Run the tests from outside with the programs of the example in Go"
+run = "python scripts/mise/test_outside.py"
+
 [tasks."lint:rust"]
 description = "Lint the Rust code with clippy"
 run = "cargo clippy --workspace --all-targets --locked"
@@ -134,7 +138,7 @@ run = "python scripts/mise/test_application.py"
 
 [tasks.test]
 description = "Run all tests, which GitHub does on every system for a release"
-depends = ["test:application", "test:go", "test:rust"]
+depends = ["test:application", "test:go", "test:outside", "test:rust"]
 
 [tasks.measure]
 description = "Measure how long a call between two components of one program takes. Not in the gate"
@@ -224,5 +228,6 @@ depends = [
   "secrets",
   "test:application",
   "test:go",
+  "test:outside",
   "test:rust",
 ]

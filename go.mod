@@ -11,6 +11,7 @@ require (
 	buf.build/go/protovalidate v1.4.1
 	connectrpc.com/connect/v2 v2.2.0
 	connectrpc.com/protoc-gen-connect-openapi v0.31.0
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/gnostic v0.7.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pb33f/ordered-map/v2 v2.3.2

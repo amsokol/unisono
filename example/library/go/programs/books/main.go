@@ -1,0 +1,29 @@
+// The books alone. The copies are open too: the loans live in another program and take them.
+package main
+
+import (
+	"os"
+
+	"github.com/amsokol/unisono/example/books/go/books"
+	"github.com/amsokol/unisono/example/library/go/programs"
+	"github.com/amsokol/unisono/library/go/unisono"
+)
+
+func main() { os.Exit(programs.Run("books", start)) }
+
+func start(program *unisono.Program) ([]*unisono.Component, error) {
+	shelf := books.NewShelf()
+	readers, err := program.Component(shelf.Books)
+	if err != nil {
+		return nil, err
+	}
+	copies, err := program.Component(shelf.Copies)
+	if err != nil {
+		return nil, err
+	}
+	orders, err := program.Component(books.NewOrders().Orders)
+	if err != nil {
+		return nil, err
+	}
+	return []*unisono.Component{readers, copies, orders}, nil
+}

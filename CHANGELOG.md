@@ -35,17 +35,21 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 - Go, not ready yet: the code of the options of the framework, for contracts that take them by a plain import, lies in library/go/generated.
 - Go, not ready yet: unisono.NewProgram makes a program of components from their contracts. It does not start when a contract promises what nobody does, when a rule of a contract is wrong, or when an address cannot be one. A component calls another one through memory (Nearby), over Connect or over MCP (At, OverMCP), and Open gives an http.ServeMux with all that is open. Only errors that the contract names go out by name, a panic ends the one call, and an answer that breaks the contract goes to nobody. No call has a limit of time of its own yet.
 - Go, not ready yet: an extension stands around every call of a program, with the steps that it has in Rust: a type with unisono.BaseExtension inside. The first of the list stands outside of all others, wherever a call comes from, and whoever follows a call hears of its end once, whatever ends it. With the library come unisono.InputCheck, which refuses an input that breaks the contract and says what is wrong, field by field, and unisono.LogCalls, which writes a line for each call and gives it a number that goes along to the neighbours. unisono.NewLogHandler puts that number and the method into every line of log/slog that is written during a call, and unisono.ProblemName reads the name of any error.
+- Go, not ready yet: sign-in. The package extensions/sign-in/go/signin checks the token of every call as it is done in Rust, tells a stranger where to sign in, and says who calls: signin.CallerOf(ctx). A neighbour gets the token of whoever the context names, also from a goroutine that the logic has begun. With signin.NewOwnToken a program calls in its own name, where it says so with own.During(ctx). signintest is an issuer made up for the tests of an application.
+- MCP for Go: connectmcp.JSONCodec reads the JSON of Connect and gRPC as MCP is read, for a server that takes it by connecthttp.WithCodecs: it refuses a name that an enum does not have, which the codec of connect-go passes over.
 
 ### Fixed
 
 - MCP for Go: every error that the transport for a client makes, such as when nobody answers, is now marked as one of a remote call, as the other transports of connect-go do. A method that gave such an error on sent its words to its own caller.
 - MCP for Go: a method that returns a nil *connect.Error as an error, or an error that panics when it is read, ends its own call as internal or unknown. Before, the whole program crashed.
+- MCP for Go: whoever names a value that an enum does not have hears so. Before, a call of a program went on as if nobody had set the field, and the answer was one to another question, such as all books for a genre that is not there.
 
 ### Internal
 
 - ROADMAP.md says stage by stage how Go gets all that Rust has: the library, the extensions, MCP and what an application needs.
 - The gate checks the modules of Go for vulnerabilities and licences, and on Linux the tests in Go look for data races. ROADMAP.md says how the library for Go will look.
 - ROADMAP.md has a task for both languages: an agent sees only the tools and events that are for whoever asks. To see a method and to call it are two rights.
+- The example is there in Go too, with its three programs. mise run test:outside, a part of the gate, runs the tests from outside with them.
 
 ## 0.7.3 - 2026-12-30
 

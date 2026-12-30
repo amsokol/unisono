@@ -47,6 +47,7 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 		described = append(described, read)
 		about = append(about, read.about(has)...)
 	}
+	taken := map[string]bool{}
 	tools := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{
 		Instructions: strings.Join(about, "\n\n"),
 	})
@@ -58,15 +59,17 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 			}
 			name, named := asked.Params.Meta[methodKey].(string)
 			if spec, found := has[name]; found && spec.StreamType == connect.StreamTypeUnary {
-				return call(server, spec, ofProgram)(ctx, asked)
+				return call(server, spec, fromPrograms)(ctx, asked)
 			}
 			if named {
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "There is no such method."}
 			}
+			if !taken[asked.Params.Name] {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "There is no such tool."}
+			}
 			return next(ctx, method, request)
 		}
 	})
-	taken := map[string]bool{}
 	for _, description := range described {
 		for _, tool := range description.Tools {
 			method, named := tool.Meta[methodKey].(string)
@@ -91,7 +94,7 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 				OutputSchema: tool.OutputSchema,
 				Annotations:  tool.Annotations,
 				Meta:         tool.Meta,
-			}, call(server, spec, ofAgent)); err != nil {
+			}, call(server, spec, fromAgents)); err != nil {
 				return nil, err
 			}
 		}
@@ -214,7 +217,7 @@ func (h *heldResponse) send(w http.ResponseWriter) {
 }
 
 // call makes a tool of a method. The codec reads the input.
-func call(server *connect.Server, spec connect.Spec, codec *connectproto.JSONCodec) mcp.ToolHandler {
+func call(server *connect.Server, spec connect.Spec, codec jsonCodec) mcp.ToolHandler {
 	return func(ctx context.Context, asked *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		info := &connect.CallInfo{Spec: spec, Protocol: Protocol, Codec: connect.CodecNameJSON}
 		info.PeerAddr, _ = ctx.Value(peerKey{}).(string)
@@ -285,21 +288,10 @@ func text(err *connect.Error) string {
 	return told
 }
 
-// The codecs are the one of Connect, so an answer is the same. It passes over a field that the
-// contract does not have, because whoever sent it may be a newer program. An agent has just read the
-// schema, so for it the field is a mistake, and the answer would be one to another question.
-var ofProgram, ofAgent = connectproto.NewJSONCodec(), strict()
-
-func strict() *connectproto.JSONCodec {
-	codec := connectproto.NewJSONCodec()
-	codec.UnmarshalOptions.DiscardUnknown = false
-	return codec
-}
-
 // A serverStream is one call of a tool: one message in, one out.
 type serverStream struct {
 	ctx    context.Context //nolint:containedctx // A stream lives as long as its call.
-	codec  *connectproto.JSONCodec
+	codec  jsonCodec
 	input  json.RawMessage
 	read   bool
 	output bytes.Buffer
@@ -314,7 +306,7 @@ func (s *serverStream) Receive(message any) error {
 		s.input = json.RawMessage("{}")
 	}
 	if err := s.codec.UnmarshalRead(s.ctx, bytes.NewReader(s.input), message); err != nil {
-		return connect.Errorf(connect.CodeInvalidArgument, "The input cannot be read: %s", shortened(err.Error()))
+		return connect.Errorf(connect.CodeInvalidArgument, "The input cannot be read: %s", err)
 	}
 	return nil
 }

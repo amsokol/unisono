@@ -56,7 +56,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components and extensions.
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions and sign-in.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -126,20 +126,20 @@ The logic of the loans, their test, the journal and the program `library` were w
 - [x] **`InputCheck` refuses a wrong input at its place in the list.** Whoever sent it reads field by field what is wrong, in no more than about 2 KB.
 - [x] **An extension has errors of its own,** without a service, and reads the name of any error, whoever has given it, by `unisono.ProblemName`.
 - [x] **`LogCalls` writes a line for each call,** and every line that is written during a call has its number and its method. The number goes along to the neighbours by `traceparent`.
-- [x] **The journal of the example** is there in Go, with its own option, and the library knows nothing of it. It does not write down who calls before [Go 5](#go-5-sign-in).
+- [x] **The journal of the example** is there in Go, with its own option, and the library knows nothing of it.
 
 **Done when** the like of the tests of extensions in [program.rs](example/library/rust/tests/program.rs) pass, those with `followed` in their names among them.
 
 ### Go 5. Sign-in
 
-- [ ] _Decide:_ **what reads a token.** Proposed: `golang-jwt/jwt`, for the signature and the claims alone. `go-oidc` brings a set of keys of its own, and ours has to renew them after 5 minutes, use them for up to an hour without the issuer, and ask once for all who wait.
-- [ ] **A token is checked as in Rust:** RS256 alone, the issuer, the audience, the time; and a stranger is told where to sign in, with the document of RFC 9728.
-- [ ] **`signin.CallerOf(ctx)` says who calls,** and a neighbour gets the same token. The journal of the example writes them down.
-- [ ] **A goroutine calls in the name of whoever its `context` names.** In Rust a task of its own calls in nobody's name. What becomes of a `context` that outlives its call is tried and said in ARCHITECTURE.md.
-- [ ] **`OwnToken`:** a program calls in its own name where it says so, with the `context` that `own.During(ctx)` gives, and the token is renewed while the old one holds.
-- [ ] **An issuer made up for tests** comes in a package of its own, `signintest`.
-- [ ] **The loans and the orders of the example** are there in Go. They ask who calls.
-- [ ] **The programs `library`, `books` and `loans` in Go,** and a task in the gate that starts the tests from outside with them, by `PROGRAMS`. It leaves out what later stages bring, by name, and the list of these gets shorter with each.
+- [x] **`golang-jwt/jwt` reads a token,** the signature and the claims alone. `go-oidc` brings a set of keys of its own, and ours has to renew them after 5 minutes, use them for up to an hour without the issuer, and ask once for all who wait.
+- [x] **A token is checked as in Rust:** RS256 alone, the issuer, the audience, the time; and a stranger is told where to sign in, with the document of RFC 9728.
+- [x] **`signin.CallerOf(ctx)` says who calls,** and a neighbour gets the same token. The journal of the example writes them down.
+- [x] **A goroutine calls in the name of whoever its `context` names.** In Rust a task of its own calls in nobody's name. What becomes of a `context` that outlives its call [ARCHITECTURE.md](ARCHITECTURE.md#a-program-in-go) says.
+- [x] **`OwnToken`:** a program calls in its own name where it says so, with the `context` that `own.During(ctx)` gives, and the token is renewed while the old one holds.
+- [x] **An issuer made up for tests** comes in a package of its own, `signintest`.
+- [x] **The loans and the orders of the example** are there in Go. They ask who calls.
+- [x] **The programs `library`, `books` and `loans` in Go,** and a task in the gate that starts the tests from outside with them, `mise run test:outside`. It leaves out what later stages bring, by name, and the list of these gets shorter with each.
 
 **Done when** [main.rs](tests/outside/main.rs), [protocols.rs](tests/outside/protocols.rs), [tokens.rs](tests/outside/tokens.rs) and [agent.rs](tests/outside/agent.rs) pass with the programs in Go, in all three forms, but for the field that is not there, which Go 8 brings. The tests of the loans alone pass without the code of the books.
 

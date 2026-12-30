@@ -1,4 +1,4 @@
-// Package journal is the journal of the library: which method was called, and how it ended. It is an extension
+// Package journal is the journal of the library: which method was called, by whom, and how it ended. It is an extension
 // of the example itself: its option stands in `library/journal/v1/journal.proto`, and here is the code that
 // carries it out. The framework knows of neither.
 package journal
@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
+	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -46,8 +47,10 @@ func (*Journal) Options() []protoreflect.ExtensionType {
 
 type line struct {
 	Event string `json:"event"`
-	How   string `json:"how"`
-	Call  string `json:"call,omitempty"`
+	// Caller is nil when a stranger has called.
+	Caller *string `json:"caller"`
+	How    string  `json:"how"`
+	Call   string  `json:"call,omitempty"`
 }
 
 // InterceptUnary writes a line for a call that its contract wants in the journal.
@@ -60,6 +63,9 @@ func (j *Journal) InterceptUnary(ctx context.Context, call *unisono.Call, reques
 	line := line{Event: event, How: "ok"}
 	if err != nil {
 		line.How = connect.CodeOf(err).String()
+	}
+	if caller, err := signin.CallerOf(ctx); err == nil {
+		line.Caller = &caller.ID
 	}
 	if trace, has := unisono.TraceOf(ctx); has {
 		line.Call = trace.ID

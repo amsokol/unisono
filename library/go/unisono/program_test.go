@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -750,6 +751,52 @@ func TestWhatIsNotThereIsRefusedInTheWayOfTheProtocol(t *testing.T) {
 	} {
 		if answer := post(t, address+path, "application/json", `{}`); answer != expected {
 			t.Errorf("%s: %s", path, answer)
+		}
+	}
+}
+
+// Read as a field that is not there, it would be a question for all books.
+func TestANameThatAnEnumDoesNotHaveIsNotPassedOver(t *testing.T) {
+	t.Parallel()
+	program := library(t)
+	address := open(t, program, component(t, program, books.NewShelf().Books)) + "/library.books.v1.BooksService/FindBooks"
+	for how, ask := range map[string]func(message string) (*http.Request, error){
+		"POST": func(message string) (*http.Request, error) {
+			return http.NewRequestWithContext(t.Context(), http.MethodPost, address, strings.NewReader(message))
+		},
+		"GET": func(message string) (*http.Request, error) {
+			query := url.Values{"connect": {"v1"}, "encoding": {"json"}, "message": {message}}
+			return http.NewRequestWithContext(t.Context(), http.MethodGet, address+"?"+query.Encode(), http.NoBody)
+		},
+		"gRPC-Web": func(message string) (*http.Request, error) {
+			framed := string([]byte{0, 0, 0, 0, byte(len(message))}) + message
+			return http.NewRequestWithContext(t.Context(), http.MethodPost, address, strings.NewReader(framed))
+		},
+	} {
+		said := func(message string) string {
+			request, err := ask(message)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Content-Type", map[string]string{"POST": "application/json", "gRPC-Web": "application/grpc-web+json"}[how])
+			answer, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = answer.Body.Close() }()
+			text, err := io.ReadAll(answer.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// An error of gRPC-Web stands in the head.
+			return answer.Header.Get("Grpc-Message") + string(text)
+		}
+		if refused := said(`{"genre":"GENRE_OTHER"}`); !strings.Contains(refused, "GENRE_OTHER") {
+			t.Errorf("%s: %s", how, refused)
+		}
+		// A newer program may say more than this one knows.
+		if found := said(`{"genre":"GENRE_POETRY","shelf":"7"}`); strings.Count(found, "GENRE_") != 1 || !strings.Contains(found, "Blake") {
+			t.Errorf("%s: %s", how, found)
 		}
 	}
 }

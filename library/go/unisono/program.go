@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 
 	"github.com/amsokol/unisono/mcp/go/connectmcp"
 )
@@ -140,7 +141,8 @@ func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
 		return nil, err
 	}
 	routes := http.NewServeMux()
-	connecthttp.Mount(onlyMethods{p, routes}, open)
+	connecthttp.Mount(onlyMethods{p, routes}, open,
+		connecthttp.WithCodecs(connectproto.NewBinaryCodec(), connectmcp.JSONCodec()))
 	for service := range p.methods.services() {
 		handle(routes, fmt.Sprintf("/%s/", service), http.HandlerFunc(refuse))
 	}
