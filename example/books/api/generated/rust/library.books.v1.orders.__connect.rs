@@ -14,6 +14,18 @@ pub type OwnedGetOrderRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetOrderResponseView = ::buffa::view::OwnedView<
     crate::proto::library::books::v1::__buffa::view::GetOrderResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ListOrderDecisionsRequestView<'static>>`.
+pub type OwnedListOrderDecisionsRequestView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<ListOrderDecisionsResponseView<'static>>`.
+pub type OwnedListOrderDecisionsResponseView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<DecideOrderRequestView<'static>>`.
 pub type OwnedDecideOrderRequestView = ::buffa::view::OwnedView<
     crate::proto::library::books::v1::__buffa::view::DecideOrderRequestView<'static>,
@@ -90,6 +102,46 @@ for ::buffa::view::OwnedView<
         )
     }
 }
+impl ::connectrpc::Encodable<
+    crate::proto::library::books::v1::ListOrderDecisionsResponse,
+>
+for crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::library::books::v1::ListOrderDecisionsResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+    /// An `OwnedView` still holds the buffer it was decoded from, so
+    /// its large fields can be handed to the response body by
+    /// reference count instead of copied. The bare view impl above
+    /// cannot do this: it has borrows but no buffer to name.
+    fn encode_segments(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::connectrpc::EncodedBody, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body_segments(
+            self.reborrow(),
+            self.bytes(),
+            codec,
+        )
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::library::books::v1::DecideOrderResponse>
 for crate::proto::library::books::v1::__buffa::view::DecideOrderResponseView<'_> {
     fn encode(
@@ -135,6 +187,12 @@ pub const ORDERS_SERVICE_ORDER_BOOK_SPEC: ::connectrpc::Spec = ::connectrpc::Spe
 /// Static [`Spec`](::connectrpc::Spec) for the `GetOrder` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
 pub const ORDERS_SERVICE_GET_ORDER_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/library.books.v1.OrdersService/GetOrder",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the `ListOrderDecisions` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
+pub const ORDERS_SERVICE_LIST_ORDER_DECISIONS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/library.books.v1.OrdersService/ListOrderDecisions",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
@@ -238,6 +296,30 @@ pub trait OrdersService: ::std::marker::Send + ::std::marker::Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::library::books::v1::GetOrderResponse,
+            > + ::std::marker::Send + use<'a, Self>,
+        >,
+    > + ::std::marker::Send;
+    /// Tells which orders of whoever calls have been approved or refused since the last question. An agent
+    /// hears of them by itself, also when the order was made on a page.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_order_decisions<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::library::books::v1::ListOrderDecisionsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::library::books::v1::ListOrderDecisionsResponse,
             > + ::std::marker::Send + use<'a, Self>,
         >,
     > + ::std::marker::Send;
@@ -355,6 +437,35 @@ impl<S: OrdersService> OrdersServiceExt for S {
                 },
             )
             .with_spec(ORDERS_SERVICE_GET_ORDER_SPEC)
+            .route_view_idempotent(
+                ORDERS_SERVICE_SERVICE_NAME,
+                "ListOrderDecisions",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::library::books::v1::ListOrderDecisionsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_order_decisions(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::library::books::v1::ListOrderDecisionsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(ORDERS_SERVICE_LIST_ORDER_DECISIONS_SPEC)
             .route_view(
                 ORDERS_SERVICE_SERVICE_NAME,
                 "DecideOrder",
@@ -450,6 +561,12 @@ impl<T: OrdersService> ::connectrpc::Dispatcher for OrdersServiceServer<T> {
                         .with_spec(ORDERS_SERVICE_GET_ORDER_SPEC),
                 )
             }
+            "ListOrderDecisions" => {
+                ::std::option::Option::Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(ORDERS_SERVICE_LIST_ORDER_DECISIONS_SPEC),
+                )
+            }
             "DecideOrder" => {
                 ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
@@ -513,6 +630,28 @@ impl<T: OrdersService> ::connectrpc::Dispatcher for OrdersServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::library::books::v1::GetOrderResponse,
+                        >(format)
+                })
+            }
+            "ListOrderDecisions" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                ::std::boxed::Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::library::books::v1::ListOrderDecisionsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                        ctx.decode_options(),
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::library::books::v1::ListOrderDecisionsRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_order_decisions(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::library::books::v1::ListOrderDecisionsResponse,
                         >(format)
                 })
             }
@@ -761,6 +900,51 @@ where
                 &self.transport,
                 &self.config,
                 ORDERS_SERVICE_GET_ORDER_SPEC
+                    .with_origin(::connectrpc::SpecOrigin::Client),
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListOrderDecisions RPC. Sends a request to /library.books.v1.OrdersService/ListOrderDecisions.
+    pub async fn list_order_decisions(
+        &self,
+        request: crate::proto::library::books::v1::ListOrderDecisionsRequest,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_order_decisions_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListOrderDecisions RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_order_decisions_with_options(
+        &self,
+        request: crate::proto::library::books::v1::ListOrderDecisionsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::books::v1::__buffa::view::ListOrderDecisionsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                ORDERS_SERVICE_LIST_ORDER_DECISIONS_SPEC
                     .with_origin(::connectrpc::SpecOrigin::Client),
                 request,
                 options,

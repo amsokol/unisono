@@ -16,4 +16,6 @@ books-api.workspace = true
 unisono.workspace = true
 unisono-sign-in.workspace = true
 
+buffa-types.workspace = true
 connectrpc.workspace = true
+jiff.workspace = true

@@ -10,6 +10,7 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
         ::unisono::Limits::of::<copies_service::TakeCopy>(),
         ::unisono::Limits::of::<orders_service::OrderBook>(),
         ::unisono::Limits::of::<orders_service::GetOrder>(),
+        ::unisono::Limits::of::<orders_service::ListOrderDecisions>(),
         ::unisono::Limits::of::<orders_service::DecideOrder>(),
     ],
 };
@@ -149,6 +150,29 @@ pub mod orders_service {
         type Answer = crate::proto::library::books::v1::GetOrderResponse;
         const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
             "/library.books.v1.OrdersService/GetOrder",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    /// `/library.books.v1.OrdersService/ListOrderDecisions` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ListOrderDecisions {}
+
+    impl ::unisono::problem::Problem for ListOrderDecisions {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.books.v1.OrdersService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for ListOrderDecisions {
+        type Input = crate::proto::library::books::v1::ListOrderDecisionsRequest;
+        type Answer = crate::proto::library::books::v1::ListOrderDecisionsResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.OrdersService/ListOrderDecisions",
             ::connectrpc::StreamType::Unary,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);

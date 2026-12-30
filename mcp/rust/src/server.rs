@@ -13,7 +13,10 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+};
 use buffa::{Message as _, MessageName as _};
 use connectrpc::{ConnectError, ErrorCode};
 use connectrpc_types::google::rpc::ErrorInfo;
@@ -27,21 +30,26 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
-        CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, JsonObject,
-        ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
-        ServerConfig, Tool, UpdateTaskParams,
+        CreateTaskResult, CustomRequest, CustomResult, DiscoverResult, ErrorCode as McpErrorCode,
+        GetTaskParams, GetTaskResult, Implementation, JsonObject, ListToolsResult, MetaObject,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
+        UpdateTaskParams,
     },
     service::RequestContext,
-    transport::streamable_http_server::{
-        StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
+    transport::{
+        common::http_header::{BASE64_HEADER_PREFIX, BASE64_HEADER_SUFFIX, HEADER_MCP_NAME},
+        streamable_http_server::{
+            StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
+        },
     },
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
 use crate::{
     ERROR, GOES_ON, METHOD, TRACE,
+    events::{self, Delivery, Event, Poll},
     input::unknown_field,
     tasks::{GoesOn, Id},
 };
@@ -61,6 +69,9 @@ pub enum ToolError {
     /// An agent could not tell them apart.
     #[error("Two methods would be one tool of MCP: {0}")]
     SameName(String),
+    /// An agent could not tell which of them it has subscribed to.
+    #[error("Two methods would be one event of MCP: {0}")]
+    SameEvent(String),
 }
 
 /// A server of MCP. Its tools are methods of Connect.
@@ -75,6 +86,8 @@ pub struct Server {
     paths: HashMap<String, String>,
     /// How the work of a tool goes on after its answer, by the name of the tool.
     goes_on: HashMap<String, GoesOn>,
+    /// In the order in which they were given.
+    events: Vec<Event>,
     /// Every method by its path, also one that is no tool.
     methods: HashMap<String, Methods>,
     largest_message: usize,
@@ -93,6 +106,7 @@ impl Server {
             tools: Vec::new(),
             paths: HashMap::new(),
             goes_on: HashMap::new(),
+            events: Vec::new(),
             methods: HashMap::new(),
             largest_message: LARGEST_MESSAGE,
         }
@@ -110,11 +124,15 @@ impl Server {
     /// `ConnectRpcService`, alone or with layers of tower around it. Those are tools that the
     /// description names, which may speak of more. The others an agent does not hear of, and a
     /// program with the transport of this crate calls them too. What the contract says of a service
-    /// that has tools is a part of the instructions of the server.
+    /// that has tools or events is a part of the instructions of the server.
     ///
     /// The description may say that the work of a tool goes on after the answer, and which other method
     /// tells how it stands. A client that knows the tasks of MCP gets one then, and each time that it
     /// asks for it, that method is called in the name of whoever asks. Nothing of it is kept here.
+    ///
+    /// It may name methods that tell events of MCP, too. A client that has subscribed to one asks what is
+    /// new every few seconds, and each time the method is called in the name of whoever asks. Of this
+    /// nothing is kept here either.
     ///
     /// When whoever calls hangs up, the call to the service is dropped, as it is over Connect. That is
     /// what MCP wants since its version 2026-07-28. In those before it a broken connection says
@@ -123,7 +141,7 @@ impl Server {
     /// # Errors
     ///
     /// When the description cannot be read, when it names a method that tells how a work stands and is
-    /// not among those that were given, or when a tool of this name is there already.
+    /// not among those that were given, or when a tool or an event of this name is there already.
     pub fn with_service<Name, Answers>(
         mut self,
         description: &str,
@@ -141,6 +159,8 @@ impl Server {
             #[serde(default)]
             services: Vec<About>,
             tools: Vec<Tool>,
+            #[serde(default)]
+            events: Vec<Value>,
         }
         #[derive(Deserialize)]
         struct About {
@@ -178,15 +198,30 @@ impl Server {
             }
             self.tools.push(tool);
         }
+        for described in read.events {
+            let event = Event::read(described).map_err(ToolError::Description)?;
+            if !added.contains_key(&event.method) {
+                continue;
+            }
+            if self.event(&event.name).is_some() {
+                return Err(ToolError::SameEvent(event.name));
+            }
+            self.events.push(event);
+        }
         for About { name, instructions } in read.services {
             let methods = format!("/{name}/");
-            let mut tools = self.paths.values();
-            if tools.any(|path| added.contains_key(path) && path.starts_with(&methods)) {
+            let events = self.events.iter().map(|event| &event.method);
+            let mut told = self.paths.values().chain(events);
+            if told.any(|path| added.contains_key(path) && path.starts_with(&methods)) {
                 self.about.push(instructions);
             }
         }
         self.methods.extend(added);
         Ok(self)
+    }
+
+    fn event(&self, name: &str) -> Option<&Event> {
+        self.events.iter().find(|event| event.name == name)
     }
 
     /// The server as routes. It answers at the root of them: `nest_service("/mcp", …)`.
@@ -259,6 +294,21 @@ impl ServerHandler for Handler {
         config.with_instructions(self.0.about.join("\n\n"))
     }
 
+    /// Whoever asks this speaks a version that has events. An older one is greeted by `initialize`, and
+    /// is told of none.
+    fn discover(
+        &self,
+        _: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<DiscoverResult, ErrorData>> + Send {
+        let mut config = self.get_info();
+        if !self.0.events.is_empty() {
+            let extensions = config.capabilities.extensions.get_or_insert_default();
+            extensions.insert(events::EXTENSION.to_owned(), JsonObject::new());
+        }
+        let versions = self.supported_protocol_versions().into_owned();
+        ready(Ok(DiscoverResult::from_server_info(versions, config)))
+    }
+
     fn list_tools(
         &self,
         _: Option<PaginatedRequestParams>,
@@ -283,12 +333,8 @@ impl ServerHandler for Handler {
         let tool = self.0.tools.iter().find(|tool| tool.name == call.name);
         let tool = tool.filter(|_| named.is_none());
         let wrong = tool.and_then(|tool| unknown_field(&tool.input_schema, &input));
-        let input = match wrong {
-            Some(_) => UNREADABLE.to_owned(),
-            None => Value::Object(input).to_string(),
-        };
-        match (ask(service, path, input, &context).await, wrong) {
-            (Ok(answer), _) => {
+        match ask_exactly(service, path, input, wrong, &context).await {
+            Ok(answer) => {
                 let can = context.client_capabilities();
                 let follows = can.is_some_and(|can| can.supports_tasks());
                 let goes_on = tool.filter(|_| follows);
@@ -299,10 +345,7 @@ impl ServerHandler for Handler {
                     None => CallToolResult::structured(answer).into(),
                 })
             }
-            (Err(error), Some(wrong)) if error.code == ErrorCode::InvalidArgument => {
-                Ok(told(&ConnectError::invalid_argument(wrong)).into())
-            }
-            (Err(error), _) => Ok(told(&error).into()),
+            Err(error) => Ok(told(&error).into()),
         }
     }
 
@@ -355,6 +398,133 @@ impl ServerHandler for Handler {
         let asked = GetTaskParams::new(asked.task_id);
         self.get_task(asked, context).await.map(drop)
     }
+
+    /// rmcp knows no events.
+    async fn on_custom_request(
+        &self,
+        request: CustomRequest,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CustomResult, ErrorData> {
+        let CustomRequest { method, params, .. } = request;
+        let delivery = match &*method {
+            _ if self.0.events.is_empty() || is_older(&context) => None,
+            "events/list" => {
+                let all: Vec<_> = self.0.events.iter().map(|event| &event.described).collect();
+                let all = json!({ "resultType": "complete", "events": all });
+                return Ok(CustomResult::new(all));
+            }
+            "events/poll" => Some("poll"),
+            "events/stream" => Some("push"),
+            "events/subscribe" | "events/unsubscribe" => Some("webhook"),
+            _ => None,
+        };
+        let Some(delivery) = delivery else {
+            return Err(ErrorData::new(McpErrorCode::METHOD_NOT_FOUND, method, None));
+        };
+        let params = params.unwrap_or_default();
+        let name = params.get("name").and_then(Value::as_str);
+        let name = name.ok_or_else(|| ErrorData::invalid_params("No event is named.", None))?;
+        // Those in between go by the header, so it has to say what is asked.
+        let asked = context.extensions.get::<Parts>();
+        if asked.and_then(|asked| named(&asked.headers)).as_deref() != Some(name) {
+            let why = "There has to be one header Mcp-Name, with the name of the event.";
+            return Err(ErrorData::header_mismatch(why, None));
+        }
+        let event = self.0.event(name).ok_or_else(events::unknown)?;
+        if delivery != "poll" || !event.delivery.contains(&Delivery::Poll) {
+            return Err(events::unsupported(delivery));
+        }
+        let poll = Poll::deserialize(&params);
+        let poll = poll.map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+        let answer = self.poll(event, &poll, &context).await?;
+        Ok(CustomResult::new(answer))
+    }
+}
+
+impl Handler {
+    /// Asks the method what has happened since the cursor.
+    async fn poll(
+        &self,
+        event: &Event,
+        poll: &Poll,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<Value, ErrorData> {
+        let path = &event.method;
+        let service = self.0.methods.get(path).ok_or_else(events::unknown)?;
+        let arguments = poll.arguments.as_ref();
+        let wrong = arguments.and_then(|chosen| unknown_field(&event.input_schema, chosen));
+        let ask = |after| {
+            let input = poll.question(event, after);
+            ask_exactly(service, path, input, wrong.clone(), context)
+        };
+        let mut after = poll.cursor.as_deref();
+        let mut answer = ask(after).await;
+        if after.is_some()
+            && let Err(error) = &answer
+            && error.code == ErrorCode::OutOfRange
+        {
+            // Nobody knows any more what came after it. So the client goes on from now.
+            after = None;
+            answer = ask(after).await;
+        }
+        let answer = answer.map_err(|error| match error.code {
+            ErrorCode::PermissionDenied => events::forbidden(text(&error)),
+            // What the agent has chosen by is not there, or is not good.
+            ErrorCode::NotFound | ErrorCode::InvalidArgument => {
+                ErrorData::invalid_params(text(&error), None)
+            }
+            // The client asks again, and perhaps it is told then.
+            _ => ErrorData::internal_error(text(&error), None),
+        })?;
+        let told = poll.told(event, after, answer);
+        told.map_err(|why| ErrorData::internal_error(why, None))
+    }
+}
+
+/// Asks the method as [`ask`] does, with what an agent sends. `wrong` says that it has a field which is
+/// not there. No method runs with that, but the call passes all that stands around the method, as it
+/// does with any other input that cannot be read: whoever has to sign in hears that first, and the log
+/// has its line.
+async fn ask_exactly(
+    service: &Methods,
+    path: &str,
+    input: JsonObject,
+    wrong: Option<String>,
+    context: &RequestContext<RoleServer>,
+) -> Result<Value, ConnectError> {
+    let input = match wrong {
+        Some(_) => "[".to_owned(),
+        None => Value::Object(input).to_string(),
+    };
+    let answer = ask(service, path, input, context).await;
+    answer.map_err(|error| match wrong {
+        Some(wrong) if error.code == ErrorCode::InvalidArgument => {
+            ConnectError::invalid_argument(wrong)
+        }
+        _ => error,
+    })
+}
+
+/// Whether the message is of an MCP before 2026-07-28, which has no events and no word for hanging up.
+fn is_older(context: &RequestContext<RoleServer>) -> bool {
+    let version = context.protocol_version();
+    version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28)
+}
+
+/// The name in the header, also when it is written in Base64, as every name may be and one with other
+/// letters than those of ASCII has to be. There is none when it is there twice: whoever stands in between
+/// may go by the other one.
+fn named(headers: &HeaderMap) -> Option<String> {
+    let mut all = headers.get_all(HEADER_MCP_NAME).iter();
+    let (Some(name), None) = (all.next(), all.next()) else {
+        return None;
+    };
+    let name = name.to_str().ok()?;
+    let coded = name.strip_prefix(BASE64_HEADER_PREFIX);
+    match coded.and_then(|coded| coded.strip_suffix(BASE64_HEADER_SUFFIX)) {
+        Some(coded) => String::from_utf8(STANDARD.decode(coded).ok()?).ok(),
+        None => Some(name.to_owned()),
+    }
 }
 
 /// Asks the method in the name of whoever has sent the message, until they hang up.
@@ -369,8 +539,7 @@ async fn ask(
     belongs(&mut headers, &context.meta);
     let answer = answer(service, path, input, headers, extensions(asked));
     let hung_up = async {
-        let version = context.protocol_version();
-        if version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28) {
+        if is_older(context) {
             pending::<()>().await;
         }
         context.ct.cancelled().await;
@@ -388,11 +557,6 @@ async fn ask(
     }
     answer
 }
-
-/// Goes to the method in place of an input with a field that is not there. No method runs with it, but
-/// the call passes all that stands around the method, as it does with any other input that cannot be
-/// read: whoever has to sign in hears that first, and the log has its line.
-const UNREADABLE: &str = "[";
 
 /// Calls the method as a client of Connect would. What layers have put into the extensions of the
 /// request goes along, as it does over the other protocols.

@@ -1,10 +1,10 @@
 // protoc-gen-unisono writes the two descriptions of a contract: for those who call it over Connect,
-// in OpenAPI, and for those who call it over MCP, as a server of MCP lists its tools.
+// in OpenAPI, and for those who call it over MCP, as a server of MCP lists its tools and events.
 //
 // Each is written when `opt` names its file, seen from the folder in `out`:
 //
 //   - openapi=books.openapi.yaml: the one in OpenAPI, in YAML.
-//   - mcp=books.mcp.json: the tools for MCP, in JSON. protoc-gen-unisono-rust is told where it is.
+//   - mcp=books.mcp.json: the tools and events for MCP, in JSON. protoc-gen-unisono-rust is told where it is.
 package main
 
 import (

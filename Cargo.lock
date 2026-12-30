@@ -228,7 +228,9 @@ name = "books"
 version = "0.6.0"
 dependencies = [
  "books-api",
+ "buffa-types",
  "connectrpc",
+ "jiff 1.1.1",
  "unisono",
  "unisono-sign-in",
 ]

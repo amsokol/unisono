@@ -88,7 +88,7 @@ pub enum StartError {
          {0:?}"
     )]
     McpAddress(String),
-    /// The methods cannot be tools of MCP.
+    /// The methods cannot be tools or events of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),
 }
@@ -356,7 +356,7 @@ impl Program {
     ///
     /// # Errors
     ///
-    /// When two methods would be one tool of MCP, or MCP and a method have the same address.
+    /// When two methods would be one tool or one event of MCP, or MCP and a method have the same address.
     pub fn open(&self, components: &[Component]) -> Result<axum::Router, StartError> {
         let (name, version) = self.itself;
         let mut routes = axum::Router::new();

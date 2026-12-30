@@ -24,7 +24,7 @@ use crate::{Limits, StartError};
 pub struct Contract {
     /// The contract itself: the files of proto, compiled.
     pub descriptors: &'static [u8],
-    /// Its tools for an agent, as MCP describes them.
+    /// Its tools and events for an agent, as MCP describes them.
     pub tools: &'static str,
     /// The limits of each method.
     pub limits: &'static [Limits],
@@ -73,7 +73,7 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
             carried_out,
             seen: HashSet::new(),
         };
-        let mut tools = BTreeSet::new();
+        let (mut tools, mut events) = (BTreeSet::new(), BTreeSet::new());
         for limits in contract.limits {
             let path = limits.path.trim_start_matches('/');
             let (service, method) = path
@@ -95,12 +95,22 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
             if method.option(&TOOL) == Some(true) {
                 tools.insert(method.path.clone());
             }
+            let mut said = method.options.unknown_fields().iter();
+            if said.any(|option| option.number == EVENT) {
+                events.insert(method.path.clone());
+            }
             methods.insert(method.path.clone(), Arc::new(method));
         }
-        let described = described(contract.tools)?;
-        if let Some(other) = tools.symmetric_difference(&described).next() {
-            let why = format!("its tools are not the methods that it marks: {other}");
-            return Err(StartError::Contract(why));
+        let described = Description::read(contract.tools)?;
+        for (what, marked, described) in [
+            ("tools", tools, described.tools),
+            ("events", events, described.events),
+        ] {
+            let described = described.iter().filter_map(Described::method);
+            if let Some(other) = marked.symmetric_difference(&described.collect()).next() {
+                let why = format!("its {what} are not the methods that it marks: {other}");
+                return Err(StartError::Contract(why));
+            }
         }
     }
     Ok(methods)
@@ -109,33 +119,45 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
 /// `(unisono.mcp.v1.tool)`
 const TOOL: Extension<Bool> = Extension::new(50130, MethodOptions::PROTO_FQN);
 
-/// The methods that the description of the tools names. It is written beside the code of a contract,
-/// and whoever lays that out may take the one of another contract.
-fn described(tools: &str) -> Result<BTreeSet<String>, StartError> {
-    #[derive(Deserialize)]
-    struct Description {
-        tools: Vec<Tool>,
-    }
-    #[derive(Deserialize)]
-    struct Tool {
-        #[serde(rename = "_meta", default)]
-        meta: Map<String, Value>,
-    }
-    let read: Description = serde_json::from_str(tools)
-        .map_err(|error| StartError::Contract(format!("its tools: {error}")))?;
-    let methods = read.tools.iter().filter_map(|tool| tool.meta.get(METHOD));
-    Ok(methods
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect())
+/// `(unisono.mcp.v1.event)`
+const EVENT: u32 = 50133;
+
+/// The description of the tools and the events. It is written beside the code of a contract, and whoever
+/// lays that out may take the one of another contract.
+#[derive(Deserialize)]
+struct Description {
+    tools: Vec<Described>,
+    #[serde(default)]
+    events: Vec<Described>,
 }
 
-/// The options that the framework carries out itself: which methods are tools of MCP, and which of
-/// them only begin a work that goes on.
-const OWN: [&str; 3] = [
+#[derive(Deserialize)]
+struct Described {
+    #[serde(rename = "_meta", default)]
+    meta: Map<String, Value>,
+}
+
+impl Described {
+    /// The path of the method that it is.
+    fn method(&self) -> Option<String> {
+        self.meta.get(METHOD)?.as_str().map(str::to_owned)
+    }
+}
+
+impl Description {
+    fn read(tools: &str) -> Result<Self, StartError> {
+        serde_json::from_str(tools)
+            .map_err(|error| StartError::Contract(format!("its tools: {error}")))
+    }
+}
+
+/// The options that the framework carries out itself: which methods are tools of MCP, which of them
+/// only begin a work that goes on, and which methods tell events of MCP.
+const OWN: [&str; 4] = [
     "unisono.mcp.v1.tool",
     "unisono.mcp.v1.goes_on_in",
     "unisono.mcp.v1.goes_on",
+    "unisono.mcp.v1.event",
 ];
 
 /// Looks for options that nobody carries out, everywhere where a call of a method leads.

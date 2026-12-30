@@ -30,7 +30,7 @@ breaking:
   use:
     # The code of a contract is one package, so in which file of it something stands nobody feels.
     - PACKAGE
-    # Our own: the errors, the limits, the tools, who may call.
+    # Our own: the errors, the limits, the tools, the events, who may call.
     - UNISONO_BREAKING
 plugins:
   - plugin: target/plugins/buf-plugin-unisono

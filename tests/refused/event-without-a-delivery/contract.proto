@@ -1,0 +1,35 @@
+edition = "2024";
+
+package library.orders.v1;
+
+import "google/protobuf/timestamp.proto";
+import option "buf/validate/validate.proto";
+import option "unisono/mcp/v1/tool.proto";
+import option "unisono/signin/v1/sign_in.proto";
+
+service OrdersService {
+  // Tells which orders have been decided.
+  rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.mcp.v1.event) = {name: "order.decided"};
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+}
+
+message ListDecisionsRequest {
+  string after = 1 [(buf.validate.field).string.max_len = 40];
+  int32 limit = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+message ListDecisionsResponse {
+  repeated Decision events = 1;
+  string mark = 2 [(buf.validate.field).required = true];
+}
+
+message Decision {
+  string event_id = 1 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp happened_at = 2 [(buf.validate.field).required = true];
+}

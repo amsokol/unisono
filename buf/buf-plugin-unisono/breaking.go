@@ -26,6 +26,7 @@ var (
 		breaks("UNISONO_CALLERS_NO_FEWER", "Checks that whoever could call a method still can.", checkFewerCallers),
 		breaks("UNISONO_PROBLEM_NO_DELETE", "Checks that a method still has the errors that its callers look for.", checkGoneProblems),
 		breaks("UNISONO_TOOL_NO_DELETE", "Checks that an agent still has the tools that it had.", checkGoneTool),
+		breaks("UNISONO_EVENT_NO_DELETE", "Checks that an agent still hears of the events that it has subscribed to.", checkGoneEvent),
 		breaks("UNISONO_INPUT_LIMITS_NO_NARROWER", "Checks that a method still takes whatever it took.", checkNarrowerInput),
 		breaks("UNISONO_ANSWER_REQUIRED_NO_DELETE", "Checks that an answer still has what was always there.", checkGoneAnswer),
 	}
@@ -75,6 +76,15 @@ func checkGoneProblems(is, was protoreflect.MethodDescriptor) ([]string, error) 
 func checkGoneTool(is, was protoreflect.MethodDescriptor) ([]string, error) {
 	if options.Number(was, options.Tool) != 0 && options.Number(is, options.Tool) == 0 {
 		return []string{"it was a tool of MCP, and is none now"}, nil
+	}
+	return nil, nil
+}
+
+func checkGoneEvent(is, was protoreflect.MethodDescriptor) ([]string, error) {
+	before, now := options.EventOf(was), options.EventOf(is)
+	if before != nil && (now == nil || now.Name != before.Name) {
+		return []string{"it tells the event " + before.Name + " no more, so an agent that listens hears nothing, " +
+			"or loses its place when another method tells of it"}, nil
 	}
 	return nil, nil
 }

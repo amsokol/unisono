@@ -14,16 +14,16 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## The list
 
-### 1. Nobody holds a program up from outside
+### 1. Connections are the work of a proxy
 
-It comes first, because it takes no sign-in to do it, and a program that strangers can reach waits for it.
+The owner has decided it: how many connections there are, and which of them has to go, is nothing that a framework does. A program that strangers can reach has a proxy such as Envoy beside it, one for each program and never one for all. That holds for every language, and here it would be written again for each. What was built for it is in no release, so it goes out again before one has it.
 
-- [x] **A connection on which nothing moves is let go.** A caller who never reads the answer keeps the connection for as long as they like. When the program stops, one of them holds it up for the whole 20 seconds, though no call is at work any more. So does one that has sent half a request, and a client of HTTP/2 that has gone without a word. connect-rust 0.10 has times for the head of a request, for a connection without calls and for the pings of HTTP/2, and none for an answer that nobody takes.
-  **Done when** a test with each of these callers sees the connection end by itself, and a program without a call at work stops at once.
-- [x] **How many connections there are is limited.** Now ARCHITECTURE.md leaves that to a gateway. The checks of health come to the same address, so say to the owner what becomes of them when all connections are taken. A second port is no answer.
-  **Done when** callers who only open connections do not keep out one who calls.
-- [x] **The times and sizes of a program can be set.** _Show first._ They are constants: how long a call may take, waits for its place and may still finish when the program stops, how long a connection may be idle, how large a message may be. They become values in code beside `with_calls_at_once`, and those of today stay for whoever sets none.
-  **Done when** a program can set every such number that ARCHITECTURE.md names.
+- [x] **The times and sizes of a program can be set.** They stay: `with_time_for_a_call`, `with_time_to_wait`, `with_time_to_finish`, `with_time_to_rest`, `with_largest_message` and `with_largest_message_over_mcp`.
+- [ ] **connect-rust takes the connections again,** by `connectrpc::axum::serve` as in 0.6.0, in a new commit that leaves the history as it is.
+  - **What goes:** `with_connections_at_once`, `connections.rs`, `moves.rs`, the feature `io` of tokio-util, `unisono::connections` in the log, and the tests that nothing else needs, in the example and from outside.
+  - **What stays, with its tests:** `with_calls_at_once` and the wait for a place, because only the program knows of a change that goes on when its caller has left, and a proxy takes that place for free. `with_time_to_rest` sets the times that connect-rust has itself: for the head of a request and for a connection without a call. The log says that calls did not finish only when there were some: `Places` knows it.
+  - **The documents:** ARCHITECTURE.md names the proxy, and says what a program without one does not keep off: whoever opens very many connections, and whoever never takes an answer, who may also hold up its end for as long as `with_time_to_finish` has it. The records of the two changes come out of `.changes/unreleased/`, because nobody has had them, and the one about times says of a connection that it is one without a call.
+  **Done when** no accept loop is left in the library, what stays is green, and a stop still waits for a change whose caller has left.
 
 ### 2. Work that takes longer than a call
 
@@ -81,9 +81,9 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | TLS to a neighbour, with the certificates that the system trusts. Now only `http://` is taken | a neighbour behind a network that is not trusted |
 | _Decide:_ the word for a component that another one calls, now "neighbour". A new word breaks every program, so later is dearer | before a second application |
 | In JSON a program in Rust refuses the whole answer when it holds a value of an enum that is newer than the program. In the binary form of proto it does not | a program in Rust that calls another over MCP |
-| Go: the library, sign-in and the example, and the limits of the fields, which MCP for connect-go only tells to an agent, and the tasks of MCP, which go-sdk 1.9 does not know. It is done when a component in Go calls one in Rust and is called by it, and its example passes the tests from outside. Look first at [dedo](https://github.com/raveesh-me/dedo) 0.42.0, a framework in Go with nearly the same idea, open under Apache 2.0 and no longer developed in the open. Two of its checks are worth having: `dedo modules` finds modules that need each other in a circle, and `dedo vet` an error that the code gives and the contract does not name, which in Rust the compiler finds | an application with a program in Go |
+| Go: the library, sign-in and the example, and the limits of the fields, which MCP for connect-go only tells to an agent, and the tasks and events of MCP, which go-sdk 1.9 does not know. It is done when a component in Go calls one in Rust and is called by it, and its example passes the tests from outside. Look first at [dedo](https://github.com/raveesh-me/dedo) 0.42.0, a framework in Go with nearly the same idea, open under Apache 2.0 and no longer developed in the open. Two of its checks are worth having: `dedo modules` finds modules that need each other in a circle, and `dedo vet` an error that the code gives and the contract does not name, which in Rust the compiler finds | an application with a program in Go |
 | Methods that stream | an application that needs one |
-| [Events](https://modelcontextprotocol.io/extensions/events/overview) of MCP, by which an agent hears that something has happened. First those that the agent asks for: a method that tells what is new since a mark. It needs no stream. In December 2026 Claude Code takes them only in a terminal and as a trial, and Claude Desktop does not | an application that needs them, and an agent for people that takes them |
+| The two other ways in which MCP delivers [events](https://modelcontextprotocol.io/extensions/events/overview): a stream, and a call to an address of the agent. In a contract each is one more value of `unisono.mcp.v1.Delivery`, and the method that tells what is new stays as it is. The rule for changes that break has to learn then that a way is gone | an agent that does not ask, or for which every 5 seconds is too late |
 | Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address | tools for different people that have to stand apart, such as those of an administrator |
 | _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
@@ -101,11 +101,12 @@ _Decide:_ whether the contracts are written in Smithy, and one program of ours m
 | One of these values, and no other | A value zero that means nothing, and at each field a rule that refuses it | An enum has only the values that mean something | the example, an application |
 | The field is always there | `(buf.validate.field).required = true` at almost every field of an answer, longer than the field itself. The code in Rust has an `Option` all the same, so the logic says what to do when it is not there, and that never happens. `features.field_presence = LEGACY_REQUIRED` gives plain types, and does not help: with buffa 0.9.2 a field that was not sent is then empty or zero, and no check finds it | `@required`, and code in which the field is always there | the example, an application |
 | A list in an option, such as the errors of a method | The whole option again for each item | A list | the example, an application |
+| A method tells events: it takes a mark and a limit, and gives the events and the next mark | The names of the fields, `after`, `limit`, `events`, `mark`, `event_id` and `happened_at`, stand in a comment of the option, and our program looks whether they are there | `@paginated` names the fields of the mark, of the limit and of the list, and is refused when they do not fit | the example |
 | One method tells how the work of another one stands | The name of the method as a text. proto does not look whether it is there, so our program does | A trait that takes an operation and is refused without it, `@idRef`. Its own `@waitable` says the same of work that goes on | the example |
 
 ## What an agent can use
 
-Claude Code is the measure for MCP: what it can take from a server, we want to give, or to know why not. Compared on 2026-12-29 with [its documentation](https://code.claude.com/docs/en/mcp), without what is experimental there. Whoever changes something here changes the table too.
+Claude Code is the measure for MCP: what it can take from a server, we want to give, or to know why not. Compared on 2026-12-29 with [its documentation](https://code.claude.com/docs/en/mcp), without what is experimental there, except for events. Whoever changes something here changes the table too.
 
 | What Claude Code takes from a server | Here | When |
 | --- | --- | --- |
@@ -114,6 +115,7 @@ Claude Code is the measure for MCP: what it can take from a server, we want to g
 | Sign-in: the server says where | yes | |
 | What the server is about, `instructions`: at the start it sees only this and the names of the tools | yes, from the comment above a service | |
 | Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | yes, from `goes_on_in` in the contract; in Go not yet | |
+| What has happened, [events](https://modelcontextprotocol.io/extensions/events/overview): a trial there, switched on with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` | yes, from `event` in the contract, when the agent asks for it; in Go not yet | |
 | A question to the person in the middle of a call | no | when an application needs it; a task can ask in the same way |
 | A tool for which the person is asked every time | no | when an application needs it; an approval on a page of its own is safer |
 | Resources by `@`, prompts by `/` | no | not without a real case: methods give the same |

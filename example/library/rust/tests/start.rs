@@ -9,6 +9,7 @@ mod start {
     use buffa_descriptor::generated::descriptor::{FileDescriptorProto, FileDescriptorSet};
     use http::Uri;
     use journal::Journal;
+    use serde_json::Value;
     use unisono::{Contract, Extension, InputCheck, Program, StartError};
     use unisono_sign_in::{Settings, SignIn};
 
@@ -156,6 +157,24 @@ mod start {
             );
             assert!(mixed.contains(method), "{mixed}");
         }
+    }
+
+    /// An agent that has subscribed would wait for ever.
+    #[tokio::test]
+    async fn a_contract_with_an_event_that_nobody_describes() {
+        let [books, _] = CONTRACTS;
+        let mut tools: Value = serde_json::from_str(books.tools).unwrap();
+        let events = tools.as_object_mut().unwrap().remove("events").unwrap();
+        assert_eq!(events[0]["name"], "order.decided");
+        let silent = Contract {
+            tools: tools.to_string().leak(),
+            ..books
+        };
+        assert_eq!(
+            why(program(&[silent], vec![journal().await, sign_in()])),
+            "A contract cannot be read: its events are not the methods that it marks: \
+             /library.books.v1.OrdersService/ListOrderDecisions"
+        );
     }
 
     #[tokio::test]

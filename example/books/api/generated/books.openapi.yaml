@@ -71,6 +71,13 @@ components:
           description: Deserialized error detail payload. The 'type' field indicates the schema. This field is for easier debugging and should not be relied upon for application logic.
       additionalProperties: true
       description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message, with an additional debug field for ConnectRPC error details.
+    google.protobuf.Timestamp:
+      type: string
+      examples:
+        - "2023-01-15T01:30:15.01Z"
+        - "2024-12-25T12:00:00Z"
+      format: date-time
+      description: A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC.
     library.books.v1.Book:
       type: object
       properties:
@@ -230,6 +237,46 @@ components:
       title: GetOrderResponse
       required:
         - order
+    library.books.v1.ListOrderDecisionsRequest:
+      type: object
+      properties:
+        after:
+          type: string
+          title: after
+          maxLength: 40
+          description: The mark of the last answer. Without it there are no decisions, only the mark of now.
+        limit:
+          type: integer
+          title: limit
+          maximum: 100
+          minimum: 1
+          format: int32
+          description: 'How many decisions at most: 100, when it is not said.'
+        orderId:
+          type: string
+          title: order_id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: Only the decision about this order.
+      title: ListOrderDecisionsRequest
+      additionalProperties: false
+    library.books.v1.ListOrderDecisionsResponse:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/library.books.v1.OrderDecision'
+          title: events
+          description: The decisions, the oldest first.
+        mark:
+          type: string
+          title: mark
+          description: Where the next question goes on.
+      title: ListOrderDecisionsResponse
+      required:
+        - mark
     library.books.v1.Order:
       type: object
       properties:
@@ -279,6 +326,27 @@ components:
       title: OrderBookResponse
       required:
         - order
+    library.books.v1.OrderDecision:
+      type: object
+      properties:
+        eventId:
+          type: string
+          title: event_id
+          description: The number of the decision.
+        happenedAt:
+          title: happened_at
+          description: When it was.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        order:
+          title: order
+          description: The order as it stands since then.
+          $ref: '#/components/schemas/library.books.v1.Order'
+      title: OrderDecision
+      required:
+        - eventId
+        - happenedAt
+        - order
+      description: Somebody has decided about an order.
     library.books.v1.OrderState:
       type: string
       title: OrderState
@@ -545,6 +613,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/library.books.v1.GetOrderResponse'
+      security:
+        - bearer: []
+  /library.books.v1.OrdersService/ListOrderDecisions:
+    post:
+      tags:
+        - OrdersService
+      summary: ListOrderDecisions
+      description: |-
+        Tells which orders of whoever calls have been approved or refused since the last question. An agent
+        hears of them by itself, also when the order was made on a page.
+      operationId: OrdersService_ListOrderDecisions
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.ListOrderDecisionsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.ListOrderDecisionsResponse'
       security:
         - bearer: []
   /library.books.v1.OrdersService/OrderBook:

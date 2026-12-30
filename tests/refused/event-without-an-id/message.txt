@@ -1,0 +1,1 @@
+library.orders.v1.OrdersService.ListDecisions tells the event order.decided, so library.orders.v1.Decision has string event_id and google.protobuf.Timestamp happened_at, both with (buf.validate.field).required = true

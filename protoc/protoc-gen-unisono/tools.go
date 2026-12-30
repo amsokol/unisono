@@ -27,7 +27,17 @@ type tool struct {
 	Meta         meta        `json:"_meta"`
 }
 
-// What an agent is told of a service that has tools, before it looks at any of them.
+// An event as `events/list` of MCP gives it.
+type event struct {
+	Name          string    `json:"name"`
+	Description   string    `json:"description"`
+	Delivery      []string  `json:"delivery"`
+	InputSchema   *schema   `json:"inputSchema"`
+	PayloadSchema *schema   `json:"payloadSchema"`
+	Meta          eventMeta `json:"_meta"`
+}
+
+// What an agent is told of a service that has tools or events, before it looks at any of them.
 type service struct {
 	Name         string `json:"name"`
 	Instructions string `json:"instructions"`
@@ -40,6 +50,12 @@ type meta struct {
 	GoesOn *goesOn `json:"io.github.amsokol.unisono/goes_on,omitempty"`
 }
 
+// The method that tells the event, and how many it gives at most, for the server.
+type eventMeta struct {
+	Method string `json:"io.github.amsokol.unisono/method"`
+	Limit  int32  `json:"io.github.amsokol.unisono/limit"`
+}
+
 type annotations struct {
 	ReadOnly   bool `json:"readOnlyHint"`
 	Idempotent bool `json:"idempotentHint"`
@@ -48,7 +64,9 @@ type annotations struct {
 // A schema keeps the order of its fields, which is the order of the contract.
 type schema = orderedmap.OrderedMap[string, json.RawMessage]
 
-// tools describes those methods as tools of MCP of which the contract says that they are.
+func newSchema() *schema { return orderedmap.New[string, json.RawMessage]() }
+
+// tools describes those methods as tools and as events of MCP of which the contract says that they are.
 func tools(c *contract.Contract) ([]byte, error) {
 	methods, err := c.Methods()
 	if err != nil {
@@ -70,12 +88,29 @@ func tools(c *contract.Contract) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	told, err := events(methods)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]protoreflect.FullName{}
 	list := struct {
 		Services []service `json:"services"`
 		Tools    []tool    `json:"tools"`
+		Events   []event   `json:"events,omitempty"`
 	}{Services: []service{}, Tools: []tool{}}
 	for _, method := range methods {
+		of := string(method.Parent().FullName())
+		is := options.Number(method, options.Tool) != 0 || told[method.FullName()] != nil
+		if about := comment(method.Parent()); is && about != "" && !slices.Contains(list.Services, service{of, about}) {
+			list.Services = append(list.Services, service{of, about})
+		}
+		if tells := told[method.FullName()]; tells != nil {
+			described, err := tells.described(questions, answers)
+			if err != nil {
+				return nil, err
+			}
+			list.Events = append(list.Events, *described)
+		}
 		if options.Number(method, options.Tool) == 0 {
 			continue
 		}
@@ -84,10 +119,6 @@ func tools(c *contract.Contract) ([]byte, error) {
 			return nil, fmt.Errorf("%s and %s would be one tool of MCP: %s", other, method.FullName(), name)
 		}
 		seen[name] = method.FullName()
-		of := string(method.Parent().FullName())
-		if told := comment(method.Parent()); told != "" && !slices.Contains(list.Services, service{of, told}) {
-			list.Services = append(list.Services, service{of, told})
-		}
 		input, err := questions.of(method.Input())
 		if err != nil {
 			return nil, err
@@ -167,7 +198,7 @@ func schemasOf(contract []*descriptorpb.FileDescriptorProto) (schemas, error) {
 // goes into it.
 func (s schemas) of(message protoreflect.MessageDescriptor) (*schema, error) {
 	name := string(message.FullName())
-	top := orderedmap.New[string, json.RawMessage]()
+	top := newSchema()
 	if err := json.Unmarshal(s[name], top); err != nil {
 		return nil, fmt.Errorf("the schema of %s: %w", name, err)
 	}

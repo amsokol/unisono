@@ -9,6 +9,7 @@ package booksv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	unsafe "unsafe"
 )
@@ -512,6 +513,378 @@ func (b0 GetOrderResponse_builder) Build() *GetOrderResponse {
 	return m0
 }
 
+type ListOrderDecisionsRequest struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_After       *string                `protobuf:"bytes,1,opt,name=after"`
+	xxx_hidden_Limit       int32                  `protobuf:"varint,2,opt,name=limit"`
+	xxx_hidden_OrderId     *string                `protobuf:"bytes,3,opt,name=order_id,json=orderId"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *ListOrderDecisionsRequest) Reset() {
+	*x = ListOrderDecisionsRequest{}
+	mi := &file_library_books_v1_orders_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOrderDecisionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOrderDecisionsRequest) ProtoMessage() {}
+
+func (x *ListOrderDecisionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_library_books_v1_orders_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ListOrderDecisionsRequest) GetAfter() string {
+	if x != nil {
+		if x.xxx_hidden_After != nil {
+			return *x.xxx_hidden_After
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *ListOrderDecisionsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.xxx_hidden_Limit
+	}
+	return 0
+}
+
+func (x *ListOrderDecisionsRequest) GetOrderId() string {
+	if x != nil {
+		if x.xxx_hidden_OrderId != nil {
+			return *x.xxx_hidden_OrderId
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *ListOrderDecisionsRequest) SetAfter(v string) {
+	x.xxx_hidden_After = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 3)
+}
+
+func (x *ListOrderDecisionsRequest) SetLimit(v int32) {
+	x.xxx_hidden_Limit = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 3)
+}
+
+func (x *ListOrderDecisionsRequest) SetOrderId(v string) {
+	x.xxx_hidden_OrderId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 3)
+}
+
+func (x *ListOrderDecisionsRequest) HasAfter() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *ListOrderDecisionsRequest) HasLimit() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *ListOrderDecisionsRequest) HasOrderId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
+}
+
+func (x *ListOrderDecisionsRequest) ClearAfter() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_After = nil
+}
+
+func (x *ListOrderDecisionsRequest) ClearLimit() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_Limit = 0
+}
+
+func (x *ListOrderDecisionsRequest) ClearOrderId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 2)
+	x.xxx_hidden_OrderId = nil
+}
+
+type ListOrderDecisionsRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The mark of the last answer. Without it there are no decisions, only the mark of now.
+	After *string
+	// How many decisions at most: 100, when it is not said.
+	Limit *int32
+	// Only the decision about this order.
+	OrderId *string
+}
+
+func (b0 ListOrderDecisionsRequest_builder) Build() *ListOrderDecisionsRequest {
+	m0 := &ListOrderDecisionsRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.After != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 3)
+		x.xxx_hidden_After = b.After
+	}
+	if b.Limit != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 3)
+		x.xxx_hidden_Limit = *b.Limit
+	}
+	if b.OrderId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 3)
+		x.xxx_hidden_OrderId = b.OrderId
+	}
+	return m0
+}
+
+type ListOrderDecisionsResponse struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Events      *[]*OrderDecision      `protobuf:"bytes,1,rep,name=events"`
+	xxx_hidden_Mark        *string                `protobuf:"bytes,2,opt,name=mark"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *ListOrderDecisionsResponse) Reset() {
+	*x = ListOrderDecisionsResponse{}
+	mi := &file_library_books_v1_orders_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOrderDecisionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOrderDecisionsResponse) ProtoMessage() {}
+
+func (x *ListOrderDecisionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_library_books_v1_orders_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ListOrderDecisionsResponse) GetEvents() []*OrderDecision {
+	if x != nil {
+		if x.xxx_hidden_Events != nil {
+			return *x.xxx_hidden_Events
+		}
+	}
+	return nil
+}
+
+func (x *ListOrderDecisionsResponse) GetMark() string {
+	if x != nil {
+		if x.xxx_hidden_Mark != nil {
+			return *x.xxx_hidden_Mark
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *ListOrderDecisionsResponse) SetEvents(v []*OrderDecision) {
+	x.xxx_hidden_Events = &v
+}
+
+func (x *ListOrderDecisionsResponse) SetMark(v string) {
+	x.xxx_hidden_Mark = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 2)
+}
+
+func (x *ListOrderDecisionsResponse) HasMark() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *ListOrderDecisionsResponse) ClearMark() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_Mark = nil
+}
+
+type ListOrderDecisionsResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The decisions, the oldest first.
+	Events []*OrderDecision
+	// Where the next question goes on.
+	Mark *string
+}
+
+func (b0 ListOrderDecisionsResponse_builder) Build() *ListOrderDecisionsResponse {
+	m0 := &ListOrderDecisionsResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Events = &b.Events
+	if b.Mark != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 2)
+		x.xxx_hidden_Mark = b.Mark
+	}
+	return m0
+}
+
+// Somebody has decided about an order.
+type OrderDecision struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_EventId     *string                `protobuf:"bytes,1,opt,name=event_id,json=eventId"`
+	xxx_hidden_HappenedAt  *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=happened_at,json=happenedAt"`
+	xxx_hidden_Order       *Order                 `protobuf:"bytes,3,opt,name=order"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *OrderDecision) Reset() {
+	*x = OrderDecision{}
+	mi := &file_library_books_v1_orders_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OrderDecision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OrderDecision) ProtoMessage() {}
+
+func (x *OrderDecision) ProtoReflect() protoreflect.Message {
+	mi := &file_library_books_v1_orders_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *OrderDecision) GetEventId() string {
+	if x != nil {
+		if x.xxx_hidden_EventId != nil {
+			return *x.xxx_hidden_EventId
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *OrderDecision) GetHappenedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_HappenedAt
+	}
+	return nil
+}
+
+func (x *OrderDecision) GetOrder() *Order {
+	if x != nil {
+		return x.xxx_hidden_Order
+	}
+	return nil
+}
+
+func (x *OrderDecision) SetEventId(v string) {
+	x.xxx_hidden_EventId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 3)
+}
+
+func (x *OrderDecision) SetHappenedAt(v *timestamppb.Timestamp) {
+	x.xxx_hidden_HappenedAt = v
+}
+
+func (x *OrderDecision) SetOrder(v *Order) {
+	x.xxx_hidden_Order = v
+}
+
+func (x *OrderDecision) HasEventId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *OrderDecision) HasHappenedAt() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_HappenedAt != nil
+}
+
+func (x *OrderDecision) HasOrder() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Order != nil
+}
+
+func (x *OrderDecision) ClearEventId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_EventId = nil
+}
+
+func (x *OrderDecision) ClearHappenedAt() {
+	x.xxx_hidden_HappenedAt = nil
+}
+
+func (x *OrderDecision) ClearOrder() {
+	x.xxx_hidden_Order = nil
+}
+
+type OrderDecision_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The number of the decision.
+	EventId *string
+	// When it was.
+	HappenedAt *timestamppb.Timestamp
+	// The order as it stands since then.
+	Order *Order
+}
+
+func (b0 OrderDecision_builder) Build() *OrderDecision {
+	m0 := &OrderDecision{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.EventId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 3)
+		x.xxx_hidden_EventId = b.EventId
+	}
+	x.xxx_hidden_HappenedAt = b.HappenedAt
+	x.xxx_hidden_Order = b.Order
+	return m0
+}
+
 type DecideOrderRequest struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_OrderId     *string                `protobuf:"bytes,1,opt,name=order_id,json=orderId"`
@@ -524,7 +897,7 @@ type DecideOrderRequest struct {
 
 func (x *DecideOrderRequest) Reset() {
 	*x = DecideOrderRequest{}
-	mi := &file_library_books_v1_orders_proto_msgTypes[5]
+	mi := &file_library_books_v1_orders_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -536,7 +909,7 @@ func (x *DecideOrderRequest) String() string {
 func (*DecideOrderRequest) ProtoMessage() {}
 
 func (x *DecideOrderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_orders_proto_msgTypes[5]
+	mi := &file_library_books_v1_orders_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -631,7 +1004,7 @@ type DecideOrderResponse struct {
 
 func (x *DecideOrderResponse) Reset() {
 	*x = DecideOrderResponse{}
-	mi := &file_library_books_v1_orders_proto_msgTypes[6]
+	mi := &file_library_books_v1_orders_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +1016,7 @@ func (x *DecideOrderResponse) String() string {
 func (*DecideOrderResponse) ProtoMessage() {}
 
 func (x *DecideOrderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_orders_proto_msgTypes[6]
+	mi := &file_library_books_v1_orders_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -694,7 +1067,7 @@ var File_library_books_v1_orders_proto protoreflect.FileDescriptor
 
 const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\n" +
-	"\x1dlibrary/books/v1/orders.proto\x12\x10library.books.v1\"\x8b\x01\n" +
+	"\x1dlibrary/books/v1/orders.proto\x12\x10library.books.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8b\x01\n" +
 	"\x05Order\x12!\n" +
 	"\border_id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\aorderId\x12\x1c\n" +
 	"\x05title\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x05title\x12A\n" +
@@ -707,7 +1080,19 @@ const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\x0fGetOrderRequest\x125\n" +
 	"\border_id\x18\x01 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\aorderId\"I\n" +
 	"\x10GetOrderResponse\x125\n" +
-	"\x05order\x18\x01 \x01(\v2\x17.library.books.v1.OrderB\x06\xbaH\x03\xc8\x01\x01R\x05order\"o\n" +
+	"\x05order\x18\x01 \x01(\v2\x17.library.books.v1.OrderB\x06\xbaH\x03\xc8\x01\x01R\x05order\"\x8f\x01\n" +
+	"\x19ListOrderDecisionsRequest\x12\x1d\n" +
+	"\x05after\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18(R\x05after\x12\x1f\n" +
+	"\x05limit\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\x05limit\x122\n" +
+	"\border_id\x18\x03 \x01(\tB\x17\xbaH\x14r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\aorderId\"q\n" +
+	"\x1aListOrderDecisionsResponse\x127\n" +
+	"\x06events\x18\x01 \x03(\v2\x1f.library.books.v1.OrderDecisionR\x06events\x12\x1a\n" +
+	"\x04mark\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04mark\"\xae\x01\n" +
+	"\rOrderDecision\x12!\n" +
+	"\bevent_id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\aeventId\x12C\n" +
+	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\n" +
+	"happenedAt\x125\n" +
+	"\x05order\x18\x03 \x01(\v2\x17.library.books.v1.OrderB\x06\xbaH\x03\xc8\x01\x01R\x05order\"o\n" +
 	"\x12DecideOrderRequest\x125\n" +
 	"\border_id\x18\x01 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\aorderId\x12\"\n" +
 	"\bapproved\x18\x02 \x01(\bB\x06\xbaH\x03\xc8\x01\x01R\bapproved\"L\n" +
@@ -718,41 +1103,52 @@ const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\x17ORDER_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x13ORDER_STATE_WAITING\x10\x01\x1a\x04\xa0\xbd\x18\x01\x12\x18\n" +
 	"\x14ORDER_STATE_APPROVED\x10\x02\x12\x17\n" +
-	"\x13ORDER_STATE_REFUSED\x10\x032\xa5\x03\n" +
+	"\x13ORDER_STATE_REFUSED\x10\x032\xb6\x04\n" +
 	"\rOrdersService\x12z\n" +
 	"\tOrderBook\x12\".library.books.v1.OrderBookRequest\x1a#.library.books.v1.OrderBookResponse\"$\xf0\xbb\x18\x02\x90\xbd\x18\x01\x9a\xbd\x18\bGetOrder\xc2\xc1\x18\fBOOK_ORDERED\x12q\n" +
-	"\bGetOrder\x12!.library.books.v1.GetOrderRequest\x1a\".library.books.v1.GetOrderResponse\"\x1e\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\x90\xbd\x18\x01\x12\xa4\x01\n" +
+	"\bGetOrder\x12!.library.books.v1.GetOrderRequest\x1a\".library.books.v1.GetOrderResponse\"\x1e\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\x90\xbd\x18\x01\x12\x8e\x01\n" +
+	"\x12ListOrderDecisions\x12+.library.books.v1.ListOrderDecisionsRequest\x1a,.library.books.v1.ListOrderDecisionsResponse\"\x1d\x90\x02\x01\xf0\xbb\x18\x02\xaa\xbd\x18\x12\n" +
+	"\rorder.decided\x12\x01\x01\x12\xa4\x01\n" +
 	"\vDecideOrder\x12$.library.books.v1.DecideOrderRequest\x1a%.library.books.v1.DecideOrderResponse\"H\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND¼\x18\tOWN_ORDER¼\x18\x0fALREADY_DECIDED\xc2\xc1\x18\rORDER_DECIDEDB\xd7\x01\n" +
 	"\x14com.library.books.v1B\vOrdersProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.protoz\x1funisono/signin/v1/sign_in.proto"
 
 var file_library_books_v1_orders_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_library_books_v1_orders_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_library_books_v1_orders_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_library_books_v1_orders_proto_goTypes = []any{
-	(OrderState)(0),             // 0: library.books.v1.OrderState
-	(*Order)(nil),               // 1: library.books.v1.Order
-	(*OrderBookRequest)(nil),    // 2: library.books.v1.OrderBookRequest
-	(*OrderBookResponse)(nil),   // 3: library.books.v1.OrderBookResponse
-	(*GetOrderRequest)(nil),     // 4: library.books.v1.GetOrderRequest
-	(*GetOrderResponse)(nil),    // 5: library.books.v1.GetOrderResponse
-	(*DecideOrderRequest)(nil),  // 6: library.books.v1.DecideOrderRequest
-	(*DecideOrderResponse)(nil), // 7: library.books.v1.DecideOrderResponse
+	(OrderState)(0),                    // 0: library.books.v1.OrderState
+	(*Order)(nil),                      // 1: library.books.v1.Order
+	(*OrderBookRequest)(nil),           // 2: library.books.v1.OrderBookRequest
+	(*OrderBookResponse)(nil),          // 3: library.books.v1.OrderBookResponse
+	(*GetOrderRequest)(nil),            // 4: library.books.v1.GetOrderRequest
+	(*GetOrderResponse)(nil),           // 5: library.books.v1.GetOrderResponse
+	(*ListOrderDecisionsRequest)(nil),  // 6: library.books.v1.ListOrderDecisionsRequest
+	(*ListOrderDecisionsResponse)(nil), // 7: library.books.v1.ListOrderDecisionsResponse
+	(*OrderDecision)(nil),              // 8: library.books.v1.OrderDecision
+	(*DecideOrderRequest)(nil),         // 9: library.books.v1.DecideOrderRequest
+	(*DecideOrderResponse)(nil),        // 10: library.books.v1.DecideOrderResponse
+	(*timestamppb.Timestamp)(nil),      // 11: google.protobuf.Timestamp
 }
 var file_library_books_v1_orders_proto_depIdxs = []int32{
-	0, // 0: library.books.v1.Order.state:type_name -> library.books.v1.OrderState
-	1, // 1: library.books.v1.OrderBookResponse.order:type_name -> library.books.v1.Order
-	1, // 2: library.books.v1.GetOrderResponse.order:type_name -> library.books.v1.Order
-	1, // 3: library.books.v1.DecideOrderResponse.order:type_name -> library.books.v1.Order
-	2, // 4: library.books.v1.OrdersService.OrderBook:input_type -> library.books.v1.OrderBookRequest
-	4, // 5: library.books.v1.OrdersService.GetOrder:input_type -> library.books.v1.GetOrderRequest
-	6, // 6: library.books.v1.OrdersService.DecideOrder:input_type -> library.books.v1.DecideOrderRequest
-	3, // 7: library.books.v1.OrdersService.OrderBook:output_type -> library.books.v1.OrderBookResponse
-	5, // 8: library.books.v1.OrdersService.GetOrder:output_type -> library.books.v1.GetOrderResponse
-	7, // 9: library.books.v1.OrdersService.DecideOrder:output_type -> library.books.v1.DecideOrderResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	0,  // 0: library.books.v1.Order.state:type_name -> library.books.v1.OrderState
+	1,  // 1: library.books.v1.OrderBookResponse.order:type_name -> library.books.v1.Order
+	1,  // 2: library.books.v1.GetOrderResponse.order:type_name -> library.books.v1.Order
+	8,  // 3: library.books.v1.ListOrderDecisionsResponse.events:type_name -> library.books.v1.OrderDecision
+	11, // 4: library.books.v1.OrderDecision.happened_at:type_name -> google.protobuf.Timestamp
+	1,  // 5: library.books.v1.OrderDecision.order:type_name -> library.books.v1.Order
+	1,  // 6: library.books.v1.DecideOrderResponse.order:type_name -> library.books.v1.Order
+	2,  // 7: library.books.v1.OrdersService.OrderBook:input_type -> library.books.v1.OrderBookRequest
+	4,  // 8: library.books.v1.OrdersService.GetOrder:input_type -> library.books.v1.GetOrderRequest
+	6,  // 9: library.books.v1.OrdersService.ListOrderDecisions:input_type -> library.books.v1.ListOrderDecisionsRequest
+	9,  // 10: library.books.v1.OrdersService.DecideOrder:input_type -> library.books.v1.DecideOrderRequest
+	3,  // 11: library.books.v1.OrdersService.OrderBook:output_type -> library.books.v1.OrderBookResponse
+	5,  // 12: library.books.v1.OrdersService.GetOrder:output_type -> library.books.v1.GetOrderResponse
+	7,  // 13: library.books.v1.OrdersService.ListOrderDecisions:output_type -> library.books.v1.ListOrderDecisionsResponse
+	10, // 14: library.books.v1.OrdersService.DecideOrder:output_type -> library.books.v1.DecideOrderResponse
+	11, // [11:15] is the sub-list for method output_type
+	7,  // [7:11] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_library_books_v1_orders_proto_init() }
@@ -766,7 +1162,7 @@ func file_library_books_v1_orders_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_library_books_v1_orders_proto_rawDesc), len(file_library_books_v1_orders_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

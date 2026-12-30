@@ -1,0 +1,1 @@
+library.orders.v1.OrdersService.ListDecisions is asked again and again for the event order.decided, so it only reads: idempotency_level = NO_SIDE_EFFECTS

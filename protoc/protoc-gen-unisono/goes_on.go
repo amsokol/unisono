@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"buf.build/go/protovalidate"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -159,11 +158,11 @@ func places(in protoreflect.MessageDescriptor, is func(protoreflect.FieldDescrip
 // the state or the number nobody could tell whether the work has ended.
 func alwaysThere(answer protoreflect.MessageDescriptor, place []protoreflect.FieldDescriptor) error {
 	for i, field := range place {
-		rules, err := protovalidate.ResolveFieldRules(field)
+		rules, err := rulesOf(field)
 		if err != nil {
-			return fmt.Errorf("%s: %w", field.FullName(), err)
+			return err
 		}
-		if !heeded(rules).GetRequired() {
+		if !rules.GetRequired() {
 			return fmt.Errorf("%s may come without %s, and then nobody could follow the work: "+
 				"(buf.validate.field).required = true belongs at %s", answer.FullName(), inWords(place[:i+1]), field.FullName())
 		}

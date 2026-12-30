@@ -1,0 +1,1 @@
+library.orders.v1.ListDecisionsResponse.events is empty when nothing has happened, so neither (buf.validate.field).required nor repeated.min_items fits it

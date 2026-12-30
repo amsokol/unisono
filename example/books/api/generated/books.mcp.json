@@ -373,5 +373,103 @@
         "io.github.amsokol.unisono/method": "/library.books.v1.OrdersService/GetOrder"
       }
     }
+  ],
+  "events": [
+    {
+      "name": "order.decided",
+      "description": "Tells which orders of whoever calls have been approved or refused since the last question. An agent\nhears of them by itself, also when the order was made on a page.",
+      "delivery": [
+        "poll"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "title": "order_id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "Only the decision about this order."
+          }
+        },
+        "title": "ListOrderDecisionsRequest",
+        "additionalProperties": false
+      },
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "title": "event_id",
+            "description": "The number of the decision."
+          },
+          "happenedAt": {
+            "title": "happened_at",
+            "description": "When it was.",
+            "$ref": "#/$defs/google.protobuf.Timestamp"
+          },
+          "order": {
+            "title": "order",
+            "description": "The order as it stands since then.",
+            "$ref": "#/$defs/library.books.v1.Order"
+          }
+        },
+        "title": "OrderDecision",
+        "required": [
+          "eventId",
+          "happenedAt",
+          "order"
+        ],
+        "description": "Somebody has decided about an order.",
+        "$defs": {
+          "google.protobuf.Timestamp": {
+            "type": "string",
+            "examples": [
+              "2023-01-15T01:30:15.01Z",
+              "2024-12-25T12:00:00Z"
+            ],
+            "format": "date-time",
+            "description": "A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC."
+          },
+          "library.books.v1.Order": {
+            "type": "object",
+            "properties": {
+              "orderId": {
+                "type": "string",
+                "title": "order_id",
+                "description": "The number of the order."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "The title of the book."
+              },
+              "state": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "ORDER_STATE_UNSPECIFIED"
+                  ]
+                },
+                "title": "state",
+                "description": "How it stands.\n\nKnown values: ORDER_STATE_WAITING, ORDER_STATE_APPROVED, ORDER_STATE_REFUSED. A newer service may give others."
+              }
+            },
+            "title": "Order",
+            "required": [
+              "orderId",
+              "title",
+              "state"
+            ],
+            "description": "A wish for a book."
+          }
+        }
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.books.v1.OrdersService/ListOrderDecisions",
+        "io.github.amsokol.unisono/limit": 100
+      }
+    }
   ]
 }

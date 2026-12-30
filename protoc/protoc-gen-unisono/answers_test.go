@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/pluginpb"
@@ -236,22 +237,13 @@ func (n node) to(path ...string) node {
 	return n
 }
 
-// described gives how each description writes the question and the answer of the only method.
-func described(t *testing.T) (asked, given map[string]node) {
+// generated gives both descriptions of a contract, which imports one file of others: `openapi` and `mcp`.
+func generated(t *testing.T, own *descriptorpb.FileDescriptorProto, other protoreflect.FileDescriptor) map[string]string {
 	t.Helper()
-	shelf := &descriptorpb.FileDescriptorProto{}
-	if err := prototext.Unmarshal([]byte(shelves), shelf); err != nil {
-		t.Fatal(err)
-	}
-	// There is no code in Go for our options.
-	tool := protowire.AppendVarint(protowire.AppendTag(nil, options.Tool, protowire.VarintType), 1)
-	shelf.GetService()[0].GetMethod()[0].GetOptions().ProtoReflect().SetUnknown(tool)
 	question, err := proto.Marshal(&pluginpb.CodeGeneratorRequest{
 		Parameter:      proto.String("openapi=openapi,mcp=mcp"),
-		FileToGenerate: []string{shelf.GetName()},
-		ProtoFile: []*descriptorpb.FileDescriptorProto{
-			protodesc.ToFileDescriptorProto(structpb.File_google_protobuf_struct_proto), shelf,
-		},
+		FileToGenerate: []string{own.GetName()},
+		ProtoFile:      []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(other), own},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -264,13 +256,30 @@ func described(t *testing.T) (asked, given map[string]node) {
 	if err := proto.Unmarshal(out.Bytes(), answer); err != nil || answer.Error != nil {
 		t.Fatal(err, answer.GetError())
 	}
-	documents := map[string]node{}
+	written := map[string]string{}
 	for _, file := range answer.GetFile() {
+		written[file.GetName()] = file.GetContent()
+	}
+	return written
+}
+
+// described gives how each description writes the question and the answer of the only method.
+func described(t *testing.T) (asked, given map[string]node) {
+	t.Helper()
+	shelf := &descriptorpb.FileDescriptorProto{}
+	if err := prototext.Unmarshal([]byte(shelves), shelf); err != nil {
+		t.Fatal(err)
+	}
+	// There is no code in Go for our options.
+	tool := protowire.AppendVarint(protowire.AppendTag(nil, options.Tool, protowire.VarintType), 1)
+	shelf.GetService()[0].GetMethod()[0].GetOptions().ProtoReflect().SetUnknown(tool)
+	documents := map[string]node{}
+	for name, content := range generated(t, shelf, structpb.File_google_protobuf_struct_proto) {
 		var document object
-		if err := yaml.Unmarshal([]byte(file.GetContent()), &document); err != nil {
+		if err := yaml.Unmarshal([]byte(content), &document); err != nil {
 			t.Fatal(err)
 		}
-		documents[file.GetName()] = node{t, document, document}
+		documents[name] = node{t, document, document}
 	}
 	put := documents["mcp"].says["tools"].([]any)[0].(object)
 	input, output := put["inputSchema"].(object), put["outputSchema"].(object)

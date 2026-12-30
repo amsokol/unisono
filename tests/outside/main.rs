@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod agent;
 #[cfg(test)]
+mod events;
+#[cfg(test)]
 mod orders;
 #[cfg(test)]
 mod programs;
@@ -34,6 +36,7 @@ const LEND_BOOK: &str = "library.loans.v1.LoansService/LendBook";
 const LIST_LOANS: &str = "library.loans.v1.LoansService/ListLoans";
 const ORDER_BOOK: &str = "library.books.v1.OrdersService/OrderBook";
 const GET_ORDER: &str = "library.books.v1.OrdersService/GetOrder";
+const LIST_ORDER_DECISIONS: &str = "library.books.v1.OrdersService/ListOrderDecisions";
 const DECIDE_ORDER: &str = "library.books.v1.OrdersService/DecideOrder";
 
 const NOVEL: &str = "pride-and-prejudice";

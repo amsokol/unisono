@@ -80,6 +80,15 @@ func (n answerNotes) open(message protoreflect.MessageDescriptor) error {
 	return nil
 }
 
+// rulesOf gives the rules of a field that are heeded.
+func rulesOf(field protoreflect.FieldDescriptor) (*validate.FieldRules, error) {
+	rules, err := protovalidate.ResolveFieldRules(field)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", field.FullName(), err)
+	}
+	return heeded(rules), nil
+}
+
 // heeded gives the rules, or none when they are switched off.
 func heeded(rules *validate.FieldRules) *validate.FieldRules {
 	if rules.GetIgnore() == validate.Ignore_IGNORE_ALWAYS {

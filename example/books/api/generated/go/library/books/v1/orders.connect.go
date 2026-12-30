@@ -27,6 +27,9 @@ const (
 	OrdersServiceOrderBookProcedure = "/library.books.v1.OrdersService/OrderBook"
 	// OrdersServiceGetOrderProcedure is the procedure name of the OrdersService's GetOrder RPC.
 	OrdersServiceGetOrderProcedure = "/library.books.v1.OrdersService/GetOrder"
+	// OrdersServiceListOrderDecisionsProcedure is the procedure name of the OrdersService's
+	// ListOrderDecisions RPC.
+	OrdersServiceListOrderDecisionsProcedure = "/library.books.v1.OrdersService/ListOrderDecisions"
 	// OrdersServiceDecideOrderProcedure is the procedure name of the OrdersService's DecideOrder RPC.
 	OrdersServiceDecideOrderProcedure = "/library.books.v1.OrdersService/DecideOrder"
 )
@@ -47,6 +50,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	ordersServiceListOrderDecisionsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           File_library_books_v1_orders_proto.Services().ByName("OrdersService").Methods().ByName("ListOrderDecisions"),
+			Procedure:        OrdersServiceListOrderDecisionsProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 	ordersServiceDecideOrderSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -62,6 +73,9 @@ type OrdersServiceClient interface {
 	OrderBook(context.Context, *OrderBookRequest) (*OrderBookResponse, error)
 	// Tells how an order of whoever calls stands.
 	GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error)
+	// Tells which orders of whoever calls have been approved or refused since the last question. An agent
+	// hears of them by itself, also when the order was made on a page.
+	ListOrderDecisions(context.Context, *ListOrderDecisionsRequest) (*ListOrderDecisionsResponse, error)
 	// Approves an order or refuses it. A person does it on a page, so it is no tool: an agent would
 	// approve what it has ordered itself.
 	DecideOrder(context.Context, *DecideOrderRequest) (*DecideOrderResponse, error)
@@ -79,6 +93,9 @@ type OrdersServiceHandler interface {
 	OrderBook(context.Context, *OrderBookRequest) (*OrderBookResponse, error)
 	// Tells how an order of whoever calls stands.
 	GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error)
+	// Tells which orders of whoever calls have been approved or refused since the last question. An agent
+	// hears of them by itself, also when the order was made on a page.
+	ListOrderDecisions(context.Context, *ListOrderDecisionsRequest) (*ListOrderDecisionsResponse, error)
 	// Approves an order or refuses it. A person does it on a page, so it is no tool: an agent would
 	// approve what it has ordered itself.
 	DecideOrder(context.Context, *DecideOrderRequest) (*DecideOrderResponse, error)
@@ -91,6 +108,7 @@ func RegisterOrdersServiceHandler(server *connect.Server, svc OrdersServiceHandl
 	server.Register(
 		connect.Method{Spec: ordersServiceOrderBookSpec(), Handler: adapter.orderBook},
 		connect.Method{Spec: ordersServiceGetOrderSpec(), Handler: adapter.getOrder},
+		connect.Method{Spec: ordersServiceListOrderDecisionsSpec(), Handler: adapter.listOrderDecisions},
 		connect.Method{Spec: ordersServiceDecideOrderSpec(), Handler: adapter.decideOrder},
 	)
 }
@@ -104,6 +122,10 @@ func (UnimplementedOrdersServiceHandler) OrderBook(context.Context, *OrderBookRe
 
 func (UnimplementedOrdersServiceHandler) GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.OrdersService.GetOrder is not implemented")
+}
+
+func (UnimplementedOrdersServiceHandler) ListOrderDecisions(context.Context, *ListOrderDecisionsRequest) (*ListOrderDecisionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.OrdersService.ListOrderDecisions is not implemented")
 }
 
 func (UnimplementedOrdersServiceHandler) DecideOrder(context.Context, *DecideOrderRequest) (*DecideOrderResponse, error) {
@@ -125,6 +147,14 @@ func (c *ordersServiceClient) OrderBook(ctx context.Context, req *OrderBookReque
 func (c *ordersServiceClient) GetOrder(ctx context.Context, req *GetOrderRequest) (*GetOrderResponse, error) {
 	var res GetOrderResponse
 	if err := c.client.CallUnary(ctx, ordersServiceGetOrderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ordersServiceClient) ListOrderDecisions(ctx context.Context, req *ListOrderDecisionsRequest) (*ListOrderDecisionsResponse, error) {
+	var res ListOrderDecisionsResponse
+	if err := c.client.CallUnary(ctx, ordersServiceListOrderDecisionsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -158,6 +188,18 @@ func (h ordersServiceHandler) getOrder(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.GetOrder(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ordersServiceHandler) listOrderDecisions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ListOrderDecisionsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListOrderDecisions(ctx, &req)
 	if err != nil {
 		return err
 	}

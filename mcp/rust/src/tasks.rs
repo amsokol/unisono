@@ -127,20 +127,15 @@ const fn ask_again(age: i64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        convert::Infallible,
-        sync::{Arc, Mutex},
-    };
-
-    use axum::{Router, body::Body};
-    use http::{HeaderMap, Request, Response};
-    use http_body_util::BodyExt as _;
+    use axum::Router;
     use jiff::Timestamp;
     use serde_json::{Value, json};
-    use tower::{ServiceExt as _, service_fn};
 
     use super::{Id, ask_again};
-    use crate::{Server, ToolError};
+    use crate::{
+        Server, ToolError,
+        agent::{self, Calls, is_of_the_agent},
+    };
 
     const BEGIN: &str = "/library.v1.Books/Bind";
     const LOOK: &str = "/library.v1.Books/GetBinding";
@@ -174,71 +169,26 @@ mod tests {
         json!({ "binding": { "id": "7/b", "state": state } })
     }
 
-    /// The calls that came, each with the path, the input and the headers.
-    type Calls = Arc<Mutex<Vec<(String, Value, HeaderMap)>>>;
-
     /// A server whose method begins with one answer and tells how the work stands with another.
     fn server(begins: &Value, looks: (u16, Value)) -> (Router, Calls) {
-        let calls = Calls::default();
-        let (seen, begins) = (Arc::clone(&calls), begins.clone());
-        let service = service_fn(move |call: Request<Body>| {
-            let (seen, begins, looks) = (Arc::clone(&seen), begins.clone(), looks.clone());
-            async move {
-                let (parts, body) = call.into_parts();
-                let body = body.collect().await.unwrap().to_bytes();
-                let input = serde_json::from_slice(&body).unwrap();
-                let path = parts.uri.path().to_owned();
-                let (status, answer) = if path == BEGIN { (200, begins) } else { looks };
-                seen.lock().unwrap().push((path, input, parts.headers));
-                let answer = Response::builder()
-                    .status(status)
-                    .body(Body::from(answer.to_string()));
-                Ok::<_, Infallible>(answer.unwrap())
+        let begins = begins.clone();
+        let answers = move |path: &str, _: &Value| {
+            if path == BEGIN {
+                (200, begins.clone())
+            } else {
+                looks.clone()
             }
-        });
-        let methods = [&BEGIN[1..], &LOOK[1..]];
-        let server = Server::new("test", "0.0.0");
-        let server = server.with_service(&tools().to_string(), methods, service);
-        (server.unwrap().into_router(), calls)
+        };
+        agent::server(&tools(), &[BEGIN, LOOK], answers).unwrap()
     }
 
     /// Sends a message of an agent that knows tasks, or of one that does not.
-    async fn send(
-        routes: &Router,
-        method: &str,
-        name: &str,
-        mut params: Value,
-        knows: bool,
-    ) -> Value {
-        let can = if knows {
-            json!({ "extensions": { "io.modelcontextprotocol/tasks": {} } })
-        } else {
-            json!({})
-        };
-        let meta = params["_meta"].as_object().cloned().unwrap_or_default();
-        params["_meta"] = json!({
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": can,
-            "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
-        });
-        params["_meta"].as_object_mut().unwrap().extend(meta);
-        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        let call = Request::post("/")
-            .header("host", "library.test")
-            .header("content-type", "application/json")
-            .header("accept", "application/json, text/event-stream")
-            .header("mcp-protocol-version", "2026-07-28")
-            .header("mcp-method", method)
-            .header("authorization", "Bearer of-anna");
-        let call = if name.is_empty() {
-            call
-        } else {
-            call.header("mcp-name", name)
-        };
-        let call = call.body(Body::from(message.to_string())).unwrap();
-        let answer = routes.clone().oneshot(call).await.unwrap();
-        let answer = answer.into_body().collect().await.unwrap().to_bytes();
-        serde_json::from_slice(&answer).unwrap()
+    async fn send(routes: &Router, method: &str, name: &str, params: Value, knows: bool) -> Value {
+        const TASKS: &[&str] = &["io.modelcontextprotocol/tasks"];
+        let extensions = if knows { TASKS } else { &[] };
+        agent::send(routes, method, name, params, extensions)
+            .await
+            .1
     }
 
     async fn begin(routes: &Router, knows: bool) -> Value {
@@ -274,10 +224,7 @@ mod tests {
         };
         assert_eq!(path, LOOK);
         assert_eq!(*input, json!({ "bindingId": "7/b" }));
-        assert_eq!(headers["authorization"], "Bearer of-anna");
-        let chain = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-        assert_eq!(headers["traceparent"], chain);
-        assert_eq!(headers["connect-protocol-version"], "1");
+        is_of_the_agent(headers);
     }
 
     #[tokio::test]
@@ -398,15 +345,8 @@ mod tests {
 
     #[test]
     fn a_description_that_cannot_be_carried_out_is_refused() {
-        let none =
-            service_fn(async |_: Request<Body>| Ok::<_, Infallible>(Response::new(Body::empty())));
         let server = |tools: &Value, methods: &[&str]| {
-            let server = Server::new("test", "0.0.0");
-            server.with_service(
-                &tools.to_string(),
-                methods.iter().map(|path| &path[1..]),
-                none,
-            )
+            agent::server(tools, methods, |_, _| (200, json!({})))
         };
         let goes_on = "io.github.amsokol.unisono/goes_on";
         let mut broken = tools();
@@ -424,7 +364,7 @@ mod tests {
             };
             assert!(said.starts_with(why), "{said}");
         }
-        server(&tools(), &[BEGIN, LOOK]).unwrap();
+        assert!(server(&tools(), &[BEGIN, LOOK]).is_ok());
     }
 
     #[test]

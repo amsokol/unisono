@@ -21,6 +21,7 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **What it is for:** the comment says what it does, when to use it, and which method gives what it asks for. An agent chooses by it.
 - **The errors that a caller acts on,** and no others: `(unisono.problem.v1.problems)`. A name says what is wrong, `NO_COPY_LEFT`, and not what to do.
 - **That its work goes on after the answer,** such as an order that a person has to approve. Two methods, as in [orders.proto](../../example/books/api/proto/library/books/v1/orders.proto): `(unisono.mcp.v1.goes_on_in)` at the one that begins names the one that tells how the work stands, and `(unisono.mcp.v1.goes_on)` marks each state in which it goes on. An agent then hears of the end by itself. The second method still answers when the work has ended, at least for an hour.
+- **That it tells what has happened,** so that an agent hears of it by itself, also of what it has not begun. `(unisono.mcp.v1.event)` with a name and `delivery: [DELIVERY_POLL]`, as at `ListOrderDecisions` in the same file. The method is asked every few seconds for each agent that has subscribed, so it is quick, and tells everybody only what is theirs. What each event says is enough to know what it is about, and no more: the rest a tool gives.
 
 ## What is easily done wrong
 
@@ -32,6 +33,8 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **Everything as a tool.** An agent gets whole tasks, not the steps of one.
 - **A method that waits for a person, or for minutes.** The call ends before. It begins the work and says so.
 - **An error for work that has ended badly.** The end is a state, also a bad one. An error of the method that tells how the work stands only means that it could not tell.
+- **A mark of events that is a time.** Two things happen in one moment, and one of them is never told. The mark is a place in the order in which it was written down, and it moves on also past what whoever asks may not hear of.
+- **A pattern at the mark that a question takes.** An agent may bring one from an older version. A longest length is enough, and the method answers `out_of_range` for what it does not know.
 - **A method for neighbours in the service that is open.** It belongs into a service of its own.
 - **One question for each item.** The neighbour may be in another program, so a method takes the whole list.
 - **An option whose extension the program does not have.** It does not start, and says which.
