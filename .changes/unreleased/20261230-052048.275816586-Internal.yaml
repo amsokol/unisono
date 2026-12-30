@@ -1,0 +1,3 @@
+kind: Internal
+body: The example tells which orders have been decided, and an agent can subscribe to it.
+time: 2026-12-30T05:20:48.275816586+01:00

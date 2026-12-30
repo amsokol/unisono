@@ -1,0 +1,3 @@
+kind: Fixed
+body: An answer over MCP that is larger than the client takes is `resource_exhausted`, as over Connect. Before it was `unavailable`, which asks whoever calls to try again, and that would never have helped.
+time: 2026-12-30T03:25:40.092488267+01:00

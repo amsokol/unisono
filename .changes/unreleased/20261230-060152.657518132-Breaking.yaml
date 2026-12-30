@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'An extension may fetch what it adds to a call to a neighbour: `Extension::send` is async, and gives a `Result`. When it fails, the call does not go out. With `unisono::knowing` an extension lets a piece of work know something more, which `send` reads. What to do: an extension of your own that has `send` gets `#[async_trait]` above its `impl Extension`, `async` before `fn send`, `-> Result<(), ConnectError>` behind it and `Ok(())` at its end.'
+time: 2026-12-30T06:01:52.657518132+01:00

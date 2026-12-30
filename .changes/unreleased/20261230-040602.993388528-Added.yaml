@@ -1,0 +1,3 @@
+kind: Added
+body: An agent hears by itself how work ends that goes on after the answer, such as an order that a person has to approve. In the contract `(unisono.mcp.v1.goes_on_in)` at the method that begins the work names the one that tells how it stands, and `(unisono.mcp.v1.goes_on)` marks the states in which it goes on. An agent that knows the tasks of MCP gets one then. For everybody else these stay two methods, and in Go they do so for every agent so far.
+time: 2026-12-30T04:06:02.993388528+01:00

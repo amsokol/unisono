@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The log says that calls did not finish in time only when there were some, and not when somebody had only stayed connected. Over gRPC a call may now have as many bytes as over Connect: before it was five fewer.'
+time: 2026-12-30T03:50:53.939365205+01:00
