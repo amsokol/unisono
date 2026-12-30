@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`unisono` and `unisono-otel` ask for `tracing-subscriber` 0.3.24. With an older one in `Cargo.lock` the steps of a call were sent, but no longer stood in one chain, and nothing said so.'
-time: 2026-12-30T09:52:45.526109839+01:00
