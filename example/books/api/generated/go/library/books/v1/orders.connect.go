@@ -79,7 +79,7 @@ type OrdersServiceClient interface {
 	// Before you subscribe, ask your person whether they want to hear of all their orders or only of some,
 	// and say in plain words what you will tell them of. For all of them one subscription without any
 	// field is enough: begin no other. For one order give its number, and end the subscription when you
-	// have heard of it, for an order is decided once.
+	// have heard of it, or when GetOrder says that it is decided already: an order is decided once.
 	//
 	// What was decided before is not told. So subscribe first, and then look once with GetOrder at the
 	// order that you wait for.
@@ -107,7 +107,7 @@ type OrdersServiceHandler interface {
 	// Before you subscribe, ask your person whether they want to hear of all their orders or only of some,
 	// and say in plain words what you will tell them of. For all of them one subscription without any
 	// field is enough: begin no other. For one order give its number, and end the subscription when you
-	// have heard of it, for an order is decided once.
+	// have heard of it, or when GetOrder says that it is decided already: an order is decided once.
 	//
 	// What was decided before is not told. So subscribe first, and then look once with GetOrder at the
 	// order that you wait for.

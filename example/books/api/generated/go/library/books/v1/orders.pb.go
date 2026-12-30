@@ -665,7 +665,7 @@ type ListOrderDecisionsRequest_builder struct {
 	// those about all orders of whoever calls.
 	OrderId *string
 	// Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not
-	// said, both.
+	// said, both. Leave it out when you give a number, or you never hear of the other outcome.
 	State *OrderState
 }
 

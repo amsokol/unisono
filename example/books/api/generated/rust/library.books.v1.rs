@@ -3391,7 +3391,7 @@ pub struct ListOrderDecisionsRequest {
     )]
     pub order_id: ::core::option::Option<::buffa::alloc::string::String>,
     /// Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not
-    /// said, both.
+    /// said, both. Leave it out when you give a number, or you never hear of the other outcome.
     ///
     /// Field 4: `state`
     #[serde(
@@ -9826,7 +9826,7 @@ pub mod __buffa {
             /// Field 3: `order_id`
             pub order_id: ::core::option::Option<&'a str>,
             /// Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not
-            /// said, both.
+            /// said, both. Leave it out when you give a number, or you never hear of the other outcome.
             ///
             /// Field 4: `state`
             pub state: ::core::option::Option<
@@ -10143,7 +10143,7 @@ pub mod __buffa {
                 self.0.reborrow().order_id
             }
             /// Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not
-            /// said, both.
+            /// said, both. Leave it out when you give a number, or you never hear of the other outcome.
             ///
             /// Field 4: `state`
             #[must_use]

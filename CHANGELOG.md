@@ -36,6 +36,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The roadmap says that the authors of connect-rust are asked about a stop that loses the end of an answer, and where the change lies.
 - The plugin of connect-rust comes from the new address of its project, connectrpc/connect-rust; the files are the same.
 - The event of the example has a second choice, the outcome of a decision, beside the number of the order, and answers `ORDER_NOT_FOUND` for an order that whoever asks does not have. Tests from outside hold what comes with each choice and with both, and that the mark goes on past the rest. The roadmap has the title of an event as a task.
+- The comments of the event in the example keep an agent from a subscription that never ends: it also ends when GetOrder says that the order is decided already, and whoever gives a number leaves out the outcome.
 
 ## 0.7.1 - 2026-12-30
 
