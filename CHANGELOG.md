@@ -48,6 +48,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The event of the example has a second choice, the outcome of a decision, beside the number of the order, and answers `ORDER_NOT_FOUND` for an order that whoever asks does not have. Tests from outside hold what comes with each choice and with both, and that the mark goes on past the rest. The roadmap has the title of an event as a task.
 - The comments of the event in the example keep an agent from a subscription that never ends: it also ends when GetOrder says that the order is decided already, and whoever gives a number leaves out the outcome.
 - The roadmap says what waits for its case: how long a program waits for the issuer of the tokens, what a component says of its long work in its own words, and where to look first for a question to a person in the middle of it.
+- The roadmap says when the issuer of the tokens hears of the chain of a call, and what that needs.
 
 ## 0.7.1 - 2026-12-30
 
