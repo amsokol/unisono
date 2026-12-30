@@ -30,6 +30,11 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Changed
 
 - The skill for contracts says how an event lets an agent choose what it hears of: by the number of one thing, a state, a time, a price, or by nothing, and then all of it comes. It says too what the comment of such a method asks of an agent, and that the number of what is not there is an error and not a silence. The comment of the option `(unisono.mcp.v1.event)` says the same of the fields. Nothing in the code changes.
+- The skill for components says that the rules of an application hold where they put its program together in another way, or stand in for a neighbour in another way.
+
+### Fixed
+
+- A skill in an application is whole: the example comes with every file that it names, such as a module or a contract that it imports, and the options, the library and the sections of ARCHITECTURE.md that a skill sends an agent to come along instead of an address on GitHub. They are taken anew for each release, and `mise run docs:check` fails when something is missing. Before, the component skill showed code that leads to `orders.rs`, which was not there, and an agent without network could not read what an option means.
 
 ### Internal
 

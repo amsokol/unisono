@@ -157,7 +157,8 @@ description = "Check the workflows of GitHub Actions"
 run = "arbitre --strict-exit"
 
 [tasks."docs:check"]
-description = "Fail when the documents do not say how the repository is laid out"
+description = "Fail when the documents do not say how the repository is laid out, or a skill does not come whole"
+depends = ["protos"]
 run = "python scripts/mise/docs_check.py"
 
 [tasks.secrets]

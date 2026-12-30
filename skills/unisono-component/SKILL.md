@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # A component
 
-[This one](../../example/loans/rust/src/lib.rs) answers a contract, calls a neighbour and tells its errors apart, and [its tests](../../example/loans/rust/tests/loans.rs) need no neighbour. What they depend on is in their [Cargo.toml](../../example/loans/rust/Cargo.toml). Copy their form.
+[This one](../../example/loans/rust/src/lib.rs) answers a contract, calls a neighbour and tells its errors apart, and [its tests](../../example/loans/rust/tests/loans.rs) need no neighbour. What they depend on is in their [Cargo.toml](../../example/loans/rust/Cargo.toml). Copy their form. Where the rules of the application say otherwise, such as how its program is put together or how its tests stand in for a neighbour, they hold.
 
 1. Read the contract of the component and those of its neighbours. They say all that is needed. The code in `generated` is many times as long and says nothing more; its names are in the table below.
 2. Write a test for each rule of the contract and see it fail. In place of a neighbour stands a stand-in, also when the neighbour is there.

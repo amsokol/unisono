@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # An extension
 
-[The journal](../../example/journal/rust/src/lib.rs) and [its option](../../example/journal/proto/library/journal/v1/journal.proto) are a whole one. What each function is for, and in which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
+[The journal](../../example/journal/rust/src/lib.rs) and [its option](../../example/journal/proto/library/journal/v1/journal.proto) are a whole one, with the [buf.gen.yaml](../../example/journal/rust/buf.gen.yaml) that has the code of the option written and the [Cargo.toml](../../example/journal/rust/Cargo.toml). What each function is for: [the trait](../../library/rust/src/extension.rs). In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
 
 1. Ask whether it is one: a contract can say it in a word, and it is done in the same way for every method. What one component needs is its logic.
 2. Write the option: a field of `google.protobuf.MethodOptions` or `FieldOptions` with a number from 50000 to 99999 that no other option has, those of [unisono](../../proto/unisono) among them.

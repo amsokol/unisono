@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'A skill in an application is whole: the example comes with every file that it names, such as a module or a contract that it imports, and the options, the library and the sections of ARCHITECTURE.md that a skill sends an agent to come along instead of an address on GitHub. They are taken anew for each release, and `mise run docs:check` fails when something is missing. Before, the component skill showed code that leads to `orders.rs`, which was not there, and an agent without network could not read what an option means.'
+time: 2026-12-30T14:12:24.860093998+01:00
