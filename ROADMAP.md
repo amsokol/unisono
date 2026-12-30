@@ -39,13 +39,28 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 - [x] **It ends after the longest time that a call may take,** the second number of `with_time_for_a_call`, 60 seconds when nobody says another: [a component](ARCHITECTURE.md#a-component). Before, it had no time unless its client was given one, and a neighbour in another program that fell silent held the task for ever.
 
+### 5. An agent sees only what is for whoever asks
+
+- [ ] _Show first:_ **an extension says which tools and events whoever asks gets to see.** A reader finds "lend a book" and "my loans" in the list, and the head of the library "write off a book" too. Now both get the same list: the agent offers a reader what they may not do and is refused, and the model reads descriptions that are of no use to it.
+  - **It is asked once for the whole list,** with what the extensions know of whoever asks, who may be a stranger too, and it answers for each method. The answer may lie in another program. When several extensions answer, a method is shown that none of them hides. Where none answers, all stays as it is.
+  - **To see a method and to call it are two rights.** An account that collects the tools of all programs into a register sees every one and may call none. Whoever may call a method sees it too, but whoever sees it may not always call it. So the list asks for the first right, and the call for the second.
+  - **unisono knows no roles and no rights.** It asks, and leaves out what is hidden. That whoever may call also sees, is known to whoever decides, and not to unisono. One extension can ask for both: [rights as an extension](#what-waits-for-its-case).
+  - **What is hidden is missing from `tools/list`, `events/list` and the instructions.** The instructions are the comments of the services, so the comment of a service goes when nothing of it is left to see. No sentence is cut out of one: what only some may read does not belong into the comment of a service that others see.
+  - **To hide is not to protect,** and ARCHITECTURE.md has to say so. A hidden tool can be called by its name. The call passes the extensions as before, and they refuse it.
+  - **When whoever decides does not answer, that is an error,** also for the instructions, and never the whole list.
+  - **The list says that it is for one person and may change at any time:** `cacheScope` is `private` and [`ttlMs`](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching) is 0. rmcp 3.17.0 says both by itself, go-sdk 1.9.1 says `public`. So an agent hears of a new right when it asks again, and a call without the right is refused until then. Look first when Claude Code asks again. Word of the change, `list_changed`, needs a stream that stays open and somebody who tells the program: that waits for its case.
+  - **Rust and Go get it together, after [Go 5](#go-5-sign-in),** because it needs the extensions and the sign-in. The events in Go come with Go 8 and are hidden from then on. The two packages for MCP can do it without the framework too.
+  - **Two lines below change with it:** that on several addresses of MCP, and the last one of [the table](#what-an-agent-can-use), for the list then changes without a new version.
+
+  **Done when** in both languages two people sign in to one program and see different lists and instructions; a hidden tool that is called by its name is refused by the extension; a third account sees all of them, and each call of it is refused; an error comes, and not the whole list, when whoever decides is silent; and a program that hides nothing answers as it did.
+
 ## Go: all that Rust has
 
 A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
-- **It goes by the rules above,** from Go 1 to Go 11. Go 8 needs none of the others, so it can be done at any time, also by a second agent.
+- **It goes by the rules above,** from Go 1 to Go 11. Go 8 needs none of the others, so it can be done at any time, also by a second agent. After Go 5 comes [what an agent sees](#5-an-agent-sees-only-what-is-for-whoever-asks), for both languages.
 - **[ARCHITECTURE.md](ARCHITECTURE.md) is the measure.** What it says of a program holds for Go too. Where Go cannot do it, the owner hears of it before the code, and it is said there.
 - **Each test in [example/library/rust/tests](example/library/rust/tests) and in the crates gets its like in Go,** in the stage that brings what it looks at, or a word on why Go needs none.
 - **Nothing is shown first here.** An application takes each stage as soon as it is committed, from the folder or by the commit, and what it finds out there changes the interface. So each commit leaves something that an application can build with, and its message says what is new and what has changed for it.
@@ -154,7 +169,7 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 
 - [ ] **An agent that names a field which is not there** hears which fields there are.
 - [ ] **Tasks:** an agent hears by itself how long work ends, from `goes_on_in` in the contract.
-- [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking.
+- [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking. An event that is [hidden from whoever asks](#5-an-agent-sees-only-what-is-for-whoever-asks) is not in the list.
 - [ ] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4.
 - [ ] **The place in a chain of calls stands in `_meta` too,** written and read.
 
@@ -211,7 +226,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | Methods that stream | an application that needs one |
 | The two other ways in which MCP delivers [events](https://modelcontextprotocol.io/extensions/events/overview): a stream, and a call to an address of the agent. In a contract each is one more value of `unisono.mcp.v1.Delivery`, and the method that tells what is new stays as it is. The rule for changes that break has to learn then that a way is gone | an agent that does not ask, or for which every 5 seconds is too late |
 | Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address | tools for different people that have to stand apart, such as those of an administrator |
-| _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
+| _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. It says too [what an agent gets to see](#5-an-agent-sees-only-what-is-for-whoever-asks). Decided: a method names the permission to call it, and may name another one to see it, in an option of its own. Without that one it is the same name, and the question says whether it is to see or to call, the `action` of AuthZEN, which also answers many questions at once. So most methods name one, and nothing breaks where the second is forgotten. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
 | A program says how long it waits for an answer of the issuer. Now it is 3 seconds for each, a number in the code of the sign-in | an issuer that needs longer, or calls that cannot wait so long |
 | _Show first:_ the issuer gets `traceparent` with each question, so that its own steps stand in the chain of the call. Now it hears of no chain. This needs a new function of the library: the sign-in does not know the number of its own step, only `unisono-otel` does | an application whose issuer itself sends its steps to the same collector |

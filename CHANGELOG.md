@@ -44,6 +44,7 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 
 - ROADMAP.md says stage by stage how Go gets all that Rust has: the library, the extensions, MCP and what an application needs.
 - The gate checks the modules of Go for vulnerabilities and licences, and on Linux the tests in Go look for data races. ROADMAP.md says how the library for Go will look.
+- ROADMAP.md has a task for both languages: an agent sees only the tools and events that are for whoever asks. To see a method and to call it are two rights.
 
 ## 0.7.3 - 2026-12-30
 
