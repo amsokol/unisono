@@ -518,6 +518,7 @@ type ListOrderDecisionsRequest struct {
 	xxx_hidden_After       *string                `protobuf:"bytes,1,opt,name=after"`
 	xxx_hidden_Limit       int32                  `protobuf:"varint,2,opt,name=limit"`
 	xxx_hidden_OrderId     *string                `protobuf:"bytes,3,opt,name=order_id,json=orderId"`
+	xxx_hidden_State       OrderState             `protobuf:"varint,4,opt,name=state,enum=library.books.v1.OrderState"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -576,19 +577,33 @@ func (x *ListOrderDecisionsRequest) GetOrderId() string {
 	return ""
 }
 
+func (x *ListOrderDecisionsRequest) GetState() OrderState {
+	if x != nil {
+		if protoimpl.X.Present(&(x.XXX_presence[0]), 3) {
+			return x.xxx_hidden_State
+		}
+	}
+	return OrderState_ORDER_STATE_UNSPECIFIED
+}
+
 func (x *ListOrderDecisionsRequest) SetAfter(v string) {
 	x.xxx_hidden_After = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
 }
 
 func (x *ListOrderDecisionsRequest) SetLimit(v int32) {
 	x.xxx_hidden_Limit = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
 }
 
 func (x *ListOrderDecisionsRequest) SetOrderId(v string) {
 	x.xxx_hidden_OrderId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 4)
+}
+
+func (x *ListOrderDecisionsRequest) SetState(v OrderState) {
+	x.xxx_hidden_State = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
 }
 
 func (x *ListOrderDecisionsRequest) HasAfter() bool {
@@ -612,6 +627,13 @@ func (x *ListOrderDecisionsRequest) HasOrderId() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
 }
 
+func (x *ListOrderDecisionsRequest) HasState() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
 func (x *ListOrderDecisionsRequest) ClearAfter() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_After = nil
@@ -627,6 +649,11 @@ func (x *ListOrderDecisionsRequest) ClearOrderId() {
 	x.xxx_hidden_OrderId = nil
 }
 
+func (x *ListOrderDecisionsRequest) ClearState() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_State = OrderState_ORDER_STATE_UNSPECIFIED
+}
+
 type ListOrderDecisionsRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -634,8 +661,12 @@ type ListOrderDecisionsRequest_builder struct {
 	After *string
 	// How many decisions at most: 100, when it is not said.
 	Limit *int32
-	// Only the decision about this order.
+	// Only the decision about the order with this number, as OrderBook gives it. When it is not said,
+	// those about all orders of whoever calls.
 	OrderId *string
+	// Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not
+	// said, both.
+	State *OrderState
 }
 
 func (b0 ListOrderDecisionsRequest_builder) Build() *ListOrderDecisionsRequest {
@@ -643,16 +674,20 @@ func (b0 ListOrderDecisionsRequest_builder) Build() *ListOrderDecisionsRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.After != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
 		x.xxx_hidden_After = b.After
 	}
 	if b.Limit != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
 		x.xxx_hidden_Limit = *b.Limit
 	}
 	if b.OrderId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 4)
 		x.xxx_hidden_OrderId = b.OrderId
+	}
+	if b.State != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		x.xxx_hidden_State = *b.State
 	}
 	return m0
 }
@@ -1080,11 +1115,12 @@ const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\x0fGetOrderRequest\x125\n" +
 	"\border_id\x18\x01 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\aorderId\"I\n" +
 	"\x10GetOrderResponse\x125\n" +
-	"\x05order\x18\x01 \x01(\v2\x17.library.books.v1.OrderB\x06\xbaH\x03\xc8\x01\x01R\x05order\"\x8f\x01\n" +
+	"\x05order\x18\x01 \x01(\v2\x17.library.books.v1.OrderB\x06\xbaH\x03\xc8\x01\x01R\x05order\"\xd1\x01\n" +
 	"\x19ListOrderDecisionsRequest\x12\x1d\n" +
 	"\x05after\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18(R\x05after\x12\x1f\n" +
 	"\x05limit\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x01R\x05limit\x122\n" +
-	"\border_id\x18\x03 \x01(\tB\x17\xbaH\x14r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\aorderId\"q\n" +
+	"\border_id\x18\x03 \x01(\tB\x17\xbaH\x14r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\aorderId\x12@\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x1c.library.books.v1.OrderStateB\f\xbaH\t\x82\x01\x06\x10\x01 \x00 \x01R\x05state\"q\n" +
 	"\x1aListOrderDecisionsResponse\x127\n" +
 	"\x06events\x18\x01 \x03(\v2\x1f.library.books.v1.OrderDecisionR\x06events\x12\x1a\n" +
 	"\x04mark\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04mark\"\xae\x01\n" +
@@ -1103,11 +1139,11 @@ const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\x17ORDER_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x13ORDER_STATE_WAITING\x10\x01\x1a\x04\xa0\xbd\x18\x01\x12\x18\n" +
 	"\x14ORDER_STATE_APPROVED\x10\x02\x12\x17\n" +
-	"\x13ORDER_STATE_REFUSED\x10\x032\xb6\x04\n" +
+	"\x13ORDER_STATE_REFUSED\x10\x032\xc9\x04\n" +
 	"\rOrdersService\x12z\n" +
 	"\tOrderBook\x12\".library.books.v1.OrderBookRequest\x1a#.library.books.v1.OrderBookResponse\"$\xf0\xbb\x18\x02\x90\xbd\x18\x01\x9a\xbd\x18\bGetOrder\xc2\xc1\x18\fBOOK_ORDERED\x12q\n" +
-	"\bGetOrder\x12!.library.books.v1.GetOrderRequest\x1a\".library.books.v1.GetOrderResponse\"\x1e\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\x90\xbd\x18\x01\x12\x8e\x01\n" +
-	"\x12ListOrderDecisions\x12+.library.books.v1.ListOrderDecisionsRequest\x1a,.library.books.v1.ListOrderDecisionsResponse\"\x1d\x90\x02\x01\xf0\xbb\x18\x02\xaa\xbd\x18\x12\n" +
+	"\bGetOrder\x12!.library.books.v1.GetOrderRequest\x1a\".library.books.v1.GetOrderResponse\"\x1e\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\x90\xbd\x18\x01\x12\xa1\x01\n" +
+	"\x12ListOrderDecisions\x12+.library.books.v1.ListOrderDecisionsRequest\x1a,.library.books.v1.ListOrderDecisionsResponse\"0\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\xaa\xbd\x18\x12\n" +
 	"\rorder.decided\x12\x01\x01\x12\xa4\x01\n" +
 	"\vDecideOrder\x12$.library.books.v1.DecideOrderRequest\x1a%.library.books.v1.DecideOrderResponse\"H\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND¼\x18\tOWN_ORDER¼\x18\x0fALREADY_DECIDED\xc2\xc1\x18\rORDER_DECIDEDB\xd7\x01\n" +
 	"\x14com.library.books.v1B\vOrdersProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.protoz\x1funisono/signin/v1/sign_in.proto"
@@ -1132,23 +1168,24 @@ var file_library_books_v1_orders_proto_depIdxs = []int32{
 	0,  // 0: library.books.v1.Order.state:type_name -> library.books.v1.OrderState
 	1,  // 1: library.books.v1.OrderBookResponse.order:type_name -> library.books.v1.Order
 	1,  // 2: library.books.v1.GetOrderResponse.order:type_name -> library.books.v1.Order
-	8,  // 3: library.books.v1.ListOrderDecisionsResponse.events:type_name -> library.books.v1.OrderDecision
-	11, // 4: library.books.v1.OrderDecision.happened_at:type_name -> google.protobuf.Timestamp
-	1,  // 5: library.books.v1.OrderDecision.order:type_name -> library.books.v1.Order
-	1,  // 6: library.books.v1.DecideOrderResponse.order:type_name -> library.books.v1.Order
-	2,  // 7: library.books.v1.OrdersService.OrderBook:input_type -> library.books.v1.OrderBookRequest
-	4,  // 8: library.books.v1.OrdersService.GetOrder:input_type -> library.books.v1.GetOrderRequest
-	6,  // 9: library.books.v1.OrdersService.ListOrderDecisions:input_type -> library.books.v1.ListOrderDecisionsRequest
-	9,  // 10: library.books.v1.OrdersService.DecideOrder:input_type -> library.books.v1.DecideOrderRequest
-	3,  // 11: library.books.v1.OrdersService.OrderBook:output_type -> library.books.v1.OrderBookResponse
-	5,  // 12: library.books.v1.OrdersService.GetOrder:output_type -> library.books.v1.GetOrderResponse
-	7,  // 13: library.books.v1.OrdersService.ListOrderDecisions:output_type -> library.books.v1.ListOrderDecisionsResponse
-	10, // 14: library.books.v1.OrdersService.DecideOrder:output_type -> library.books.v1.DecideOrderResponse
-	11, // [11:15] is the sub-list for method output_type
-	7,  // [7:11] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	0,  // 3: library.books.v1.ListOrderDecisionsRequest.state:type_name -> library.books.v1.OrderState
+	8,  // 4: library.books.v1.ListOrderDecisionsResponse.events:type_name -> library.books.v1.OrderDecision
+	11, // 5: library.books.v1.OrderDecision.happened_at:type_name -> google.protobuf.Timestamp
+	1,  // 6: library.books.v1.OrderDecision.order:type_name -> library.books.v1.Order
+	1,  // 7: library.books.v1.DecideOrderResponse.order:type_name -> library.books.v1.Order
+	2,  // 8: library.books.v1.OrdersService.OrderBook:input_type -> library.books.v1.OrderBookRequest
+	4,  // 9: library.books.v1.OrdersService.GetOrder:input_type -> library.books.v1.GetOrderRequest
+	6,  // 10: library.books.v1.OrdersService.ListOrderDecisions:input_type -> library.books.v1.ListOrderDecisionsRequest
+	9,  // 11: library.books.v1.OrdersService.DecideOrder:input_type -> library.books.v1.DecideOrderRequest
+	3,  // 12: library.books.v1.OrdersService.OrderBook:output_type -> library.books.v1.OrderBookResponse
+	5,  // 13: library.books.v1.OrdersService.GetOrder:output_type -> library.books.v1.GetOrderResponse
+	7,  // 14: library.books.v1.OrdersService.ListOrderDecisions:output_type -> library.books.v1.ListOrderDecisionsResponse
+	10, // 15: library.books.v1.OrdersService.DecideOrder:output_type -> library.books.v1.DecideOrderResponse
+	12, // [12:16] is the sub-list for method output_type
+	8,  // [8:12] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_library_books_v1_orders_proto_init() }

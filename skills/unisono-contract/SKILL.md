@@ -21,7 +21,25 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **What it is for:** the comment says what it does, when to use it, and which method gives what it asks for. An agent chooses by it.
 - **The errors that a caller acts on,** and no others: `(unisono.problem.v1.problems)`. A name says what is wrong, `NO_COPY_LEFT`, and not what to do.
 - **That its work goes on after the answer,** such as an order that a person has to approve. Two methods, as in [orders.proto](../../example/books/api/proto/library/books/v1/orders.proto): `(unisono.mcp.v1.goes_on_in)` at the one that begins names the one that tells how the work stands, and `(unisono.mcp.v1.goes_on)` marks each state in which it goes on. An agent then hears of the end by itself. The second method still answers when the work has ended, at least for an hour.
-- **That it tells what has happened,** so that an agent hears of it by itself, also of what it has not begun. `(unisono.mcp.v1.event)` with a name and `delivery: [DELIVERY_POLL]`, as at `ListOrderDecisions` in the same file. The method is asked every few seconds for each agent that has subscribed, so it is quick, and tells everybody only what is theirs. What each event says is enough to know what it is about, and no more: the rest a tool gives.
+- **That it tells what has happened,** so that an agent hears of it by itself, also of what it has not begun: [an event](#an-event).
+
+## An event
+
+A person does not watch the screens any more: they tell their agent what they care about, and it subscribes. So ask of every component what it has to tell, and by what somebody would choose among it.
+
+`ListOrderDecisions` in [orders.proto](../../example/books/api/proto/library/books/v1/orders.proto) is one: `(unisono.mcp.v1.event)` with a name and `delivery: [DELIVERY_POLL]`. [The option](../../proto/unisono/mcp/v1/tool.proto) says which fields the method has. It is asked every few seconds for each agent that has subscribed, so it is quick. What each event says is enough to know what it is about, and no more: the rest a tool gives.
+
+- **Every field of the question but `after` and `limit` is a choice:** the number of one thing, a state, a price of at least so much, a time from and to, such as when a loan is due and not when the event was, for an agent hears only of what comes. Take as many as somebody would ask for, of any type, also a list where they may want one or the other; MCP hands them on by itself. People want both, to hear of everything and of only some of it, so none of these fields is `required`. Without any of them everything comes, and with several what fits them all.
+- **The component chooses,** and what does not fit never reaches the model. A choice only narrows: everybody hears only of what is theirs, whatever they choose.
+- **A choice of one thing that is not there** is an error with a name, already at the first question, which has no `after`. When the thing is somebody else's, it is the same error, or its number would tell that it exists. In silence an agent with a wrong number would wait for ever. What has gone still counts as there while there is something to tell of it.
+- **A value that nothing fits yet,** such as a state or a price, is no error: nothing comes. One that nothing can ever fit is kept out by a limit, as the example does with the state of an order that waits.
+- **The comment of such a field** says what to fill in, and what comes without it.
+- **The comment of the method** tells the agent how to go about it:
+  - Before it subscribes, it asks its person whether they want everything or only some of it, and says in plain words what it will tell them of.
+  - For everything one subscription is enough, and it begins no other. For one thing it ends the subscription when nothing more will come of it, also when it sees that by looking.
+  - What was before is not told. So it subscribes first, and then looks once how things stand, with the method that you name. The other way round it misses what happens in between.
+- **A person reads the names** of the event and of these fields, when their agent asks for leave to subscribe.
+- **An event is news, and no order.** Whatever an agent does because of it needs the same leave as ever, and what is dangerous a person approves.
 
 ## What is easily done wrong
 
@@ -33,7 +51,7 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **Everything as a tool.** An agent gets whole tasks, not the steps of one.
 - **A method that waits for a person, or for minutes.** The call ends before. It begins the work and says so.
 - **An error for work that has ended badly.** The end is a state, also a bad one. An error of the method that tells how the work stands only means that it could not tell.
-- **A mark of events that is a time.** Two things happen in one moment, and one of them is never told. The mark is a place in the order in which it was written down, and it moves on also past what whoever asks may not hear of.
+- **A mark of events that is a time.** Two things happen in one moment, and one of them is never told. The mark is a place in the order in which it was written down, and it moves on also past what whoever asks may not hear of or has not chosen.
 - **A pattern at the mark that a question takes.** An agent may bring one from an older version. A longest length is enough, and the method answers `out_of_range` for what it does not know.
 - **A method for neighbours in the service that is open.** It belongs into a service of its own.
 - **One question for each item.** The neighbour may be in another program, so a method takes the whole list.

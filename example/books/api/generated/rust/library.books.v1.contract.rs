@@ -157,14 +157,18 @@ pub mod orders_service {
 
     /// `/library.books.v1.OrdersService/ListOrderDecisions` and the errors that it declares.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    pub enum ListOrderDecisions {}
+    pub enum ListOrderDecisions {
+        ORDER_NOT_FOUND,
+    }
 
     impl ::unisono::problem::Problem for ListOrderDecisions {
-        const ALL: &'static [Self] = &[];
+        const ALL: &'static [Self] = &[Self::ORDER_NOT_FOUND];
         const SERVICE: &'static str = "library.books.v1.OrdersService";
 
         fn name(self) -> &'static str {
-            match self {}
+            match self {
+                Self::ORDER_NOT_FOUND => "ORDER_NOT_FOUND",
+            }
         }
     }
 

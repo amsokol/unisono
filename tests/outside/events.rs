@@ -50,13 +50,27 @@ async fn poll(library: &Library, token: &str, mut params: Value) -> Value {
     answer["result"].take()
 }
 
-/// An order of a person, about which another one decides at once. Gives its number.
+/// The error with which a question is refused.
+async fn refused(library: &Library, token: &str, mut params: Value) -> Value {
+    params["name"] = DECIDED.into();
+    let mut answer = ask(library, Some(token), "events/poll", DECIDED, params).await;
+    let error = answer.body["error"].take();
+    assert!(error.is_object(), "{answer:?}");
+    error
+}
+
+/// An order of a person that another one approves at once. Gives its number.
 async fn decided(library: &Library, person: &str, title: &str) -> String {
+    ended(library, person, title, true).await
+}
+
+/// The same, and the other one approves it or refuses it.
+async fn ended(library: &Library, person: &str, title: &str, approved: bool) -> String {
     let wish = json!({ "title": title });
     let token = library.token(person);
     let order = library.call(ORDER_BOOK, Some(&token), &wish).await.good();
     let number = order["order"]["orderId"].as_str().unwrap().to_owned();
-    let decision = json!({ "orderId": number, "approved": true });
+    let decision = json!({ "orderId": number, "approved": approved });
     let ben = library.token("ben");
     library
         .call(DECIDE_ORDER, Some(&ben), &decision)
@@ -91,7 +105,11 @@ async fn an_agent_hears_what_it_has_not_begun() {
         assert_eq!(event["delivery"], json!(["poll"]), "{form:?}");
         let chosen = event["inputSchema"]["properties"].as_object().unwrap();
         // How the server goes on is not for the agent.
-        assert_eq!(chosen.keys().collect::<Vec<_>>(), ["orderId"], "{form:?}");
+        assert_eq!(
+            chosen.keys().collect::<Vec<_>>(),
+            ["orderId", "state"],
+            "{form:?}"
+        );
 
         decided(&library, "anna", "What was before").await;
         let begun = poll(&library, &anna, json!({ "cursor": null })).await;
@@ -130,7 +148,7 @@ async fn an_agent_hears_what_it_has_not_begun() {
 }
 
 #[tokio::test]
-async fn an_agent_chooses_what_it_hears_and_how_much_at_once() {
+async fn an_agent_says_how_much_it_hears_at_once() {
     let library = Library::open(Form::Together).await;
     let anna = library.token("anna");
     let mut cursor = poll(&library, &anna, json!({})).await["cursor"].take();
@@ -157,17 +175,124 @@ async fn an_agent_chooses_what_it_hears_and_how_much_at_once() {
     .await;
     assert_eq!(orders(&all), numbers);
     assert_eq!(all["hasMore"], false);
+}
 
-    let second = json!({ "cursor": start, "arguments": { "orderId": numbers[1] } });
-    let heard = poll(&library, &anna, second).await;
-    assert_eq!(orders(&heard), [&*numbers[1]]);
-    // What an agent has misspelled would otherwise be a subscription to everything.
-    let wrong = json!({ "name": DECIDED, "cursor": start, "arguments": { "order": numbers[1] } });
-    let wrong = ask(&library, Some(&anna), "events/poll", DECIDED, wrong).await;
-    let error = &wrong.body["error"];
-    assert_eq!(error["code"], -32602, "{error}");
-    let text = error["message"].as_str().unwrap();
-    assert!(text.contains("There is no field \"order\""), "{text}");
+/// It hears of what fits all that it has chosen, and what does not fit is passed over once and for all:
+/// the mark stands after it, so nobody looks at it again.
+#[tokio::test]
+async fn an_agent_chooses_what_it_hears() {
+    const APPROVED: &str = "ORDER_STATE_APPROVED";
+    const REFUSED: &str = "ORDER_STATE_REFUSED";
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let anna = library.token("anna");
+        let start = poll(&library, &anna, json!({})).await["cursor"].take();
+        let emma = &*decided(&library, "anna", "Emma").await;
+        // Whatever she chooses, she does not hear of the orders of somebody else.
+        decided(&library, "cara", "Middlemarch").await;
+        ended(&library, "cara", "Romola", false).await;
+        let persuasion = &*ended(&library, "anna", "Persuasion", false).await;
+        let evelina = &*ended(&library, "anna", "Evelina", false).await;
+        let cecilia = &*decided(&library, "anna", "Cecilia").await;
+        for (chosen, fitting) in [
+            (json!({}), &[emma, persuasion, evelina, cecilia][..]),
+            (json!({ "orderId": persuasion }), &[persuasion]),
+            (json!({ "state": REFUSED }), &[persuasion, evelina]),
+            (json!({ "state": APPROVED }), &[emma, cecilia]),
+            (
+                json!({ "orderId": persuasion, "state": REFUSED }),
+                &[persuasion],
+            ),
+            (json!({ "orderId": persuasion, "state": APPROVED }), &[]),
+        ] {
+            let from_start = json!({ "cursor": start, "arguments": chosen });
+            let heard = poll(&library, &anna, from_start).await;
+            assert_eq!(orders(&heard), fitting, "{form:?}: {chosen}");
+            // Whoever goes on from there without a choice hears of none of them.
+            let then = poll(&library, &anna, json!({ "cursor": heard["cursor"] })).await;
+            assert_eq!(orders(&then), [""; 0], "{form:?}: {chosen}");
+
+            let mut input = chosen.clone();
+            input["after"] = start.clone();
+            let over_connect = library
+                .call(LIST_ORDER_DECISIONS, Some(&anna), &input)
+                .await;
+            let over_connect = over_connect.good();
+            assert_eq!(over_connect["mark"], heard["cursor"], "{form:?}: {chosen}");
+            let told = over_connect["events"].as_array();
+            assert_eq!(
+                told.map_or(0, Vec::len),
+                fitting.len(),
+                "{form:?}: {chosen}"
+            );
+        }
+
+        // One at a time, and those in between are none.
+        let mut cursor = start;
+        for expected in [&[persuasion][..], &[evelina], &[]] {
+            let one =
+                json!({ "cursor": cursor, "maxEvents": 1, "arguments": { "state": REFUSED } });
+            let mut one = poll(&library, &anna, one).await;
+            assert_eq!(orders(&one), expected, "{form:?}");
+            assert_eq!(one["hasMore"], !expected.is_empty(), "{form:?}");
+            cursor = one["cursor"].take();
+        }
+        let then = poll(&library, &anna, json!({ "cursor": cursor })).await;
+        assert_eq!(orders(&then), [""; 0], "{form:?}");
+    }
+}
+
+/// It would otherwise wait for what never comes. By the number of somebody else nobody learns that there
+/// is such an order.
+#[tokio::test]
+async fn an_agent_that_chooses_an_order_that_it_does_not_have_is_told_so() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let of_anna = decided(&library, "anna", "Emma").await;
+        let ben = library.token("ben");
+        let mark = poll(&library, &ben, json!({})).await["cursor"].take();
+        for cursor in [Value::Null, mark] {
+            for number in [&*of_anna, "order-99"] {
+                let chosen = json!({ "orderId": number });
+                let question = json!({ "cursor": cursor, "arguments": chosen });
+                let error = refused(&library, &ben, question).await;
+                assert_eq!(error["code"], -32602, "{form:?}: {error}");
+                let expected = "not_found (ORDER_NOT_FOUND): There is no order with this number.";
+                assert_eq!(error["message"], expected, "{form:?}: {number}");
+
+                let mut input = chosen;
+                if !cursor.is_null() {
+                    input["after"] = cursor.clone();
+                }
+                let over_connect = library.call(LIST_ORDER_DECISIONS, Some(&ben), &input).await;
+                assert_eq!(over_connect.refusal(), (404, "not_found"), "{form:?}");
+                let problem = over_connect.problem();
+                assert_eq!(problem.as_deref(), Some("ORDER_NOT_FOUND"), "{form:?}");
+                let text = &over_connect.body["message"];
+                assert_eq!(text, "There is no order with this number.", "{form:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_has_chosen_wrongly_is_told_so() {
+    let library = Library::open(Form::Together).await;
+    let anna = library.token("anna");
+    let start = poll(&library, &anna, json!({})).await["cursor"].take();
+    let number = decided(&library, "anna", "Emma").await;
+    for (chosen, why) in [
+        // What it has misspelled would otherwise be a subscription to everything.
+        (json!({ "order": number }), "There is no field \"order\""),
+        // An order that waits is not decided, so nothing would ever come.
+        (json!({ "state": "ORDER_STATE_WAITING" }), "state"),
+    ] {
+        let question = json!({ "cursor": start, "arguments": chosen });
+        let error = refused(&library, &anna, question).await;
+        assert_eq!(error["code"], -32602, "{error}");
+        let text = error["message"].as_str().unwrap();
+        assert!(text.contains(why), "{text}");
+    }
 }
 
 /// The example has its orders in memory, so after a restart an old mark is of what is no more, also when
@@ -194,6 +319,12 @@ async fn an_agent_hears_that_it_has_missed_something() {
         assert_eq!(heard["truncated"], false, "{lost}: {heard}");
         assert_eq!(orders(&heard), [&*number], "{lost}");
     }
+    // That comes before what it has chosen, which may be lost as well.
+    let input = json!({ "after": before["cursor"], "orderId": "order-99" });
+    let lost = library
+        .call(LIST_ORDER_DECISIONS, Some(&anna), &input)
+        .await;
+    assert_eq!(lost.refusal(), (400, "out_of_range"));
     let all = poll(&library, &anna, json!({ "cursor": begun["cursor"] })).await;
     let all = all["events"].as_array().unwrap();
     assert_eq!(all.len(), 5, "{all:?}");

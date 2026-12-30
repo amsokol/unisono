@@ -23,6 +23,21 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** these pass from outside, over HTTP/2: a call has begun, the program is told to stop, the caller gets the answer and GOAWAY, and the connection stays open until they close it. Then the program ends at once. Whoever never closes holds it up no longer than the time that is set, and a connection over HTTP/1.1 on which nobody says anything does not at all.
 
+### 2. An agent chooses which events it hears of
+
+- [x] **The skill says how a contract offers the choice.** The code needs no change: every field of the question but `after` and `limit` chooses among the events, and MCP hands it on. Half a sentence at [the option](proto/unisono/mcp/v1/tool.proto) says so, the skill `unisono-contract` does not, and nobody explains `order_id` of `ListOrderDecisions`. An agent that wrote an event for an application took such a field for a special case and left it out, so everybody could subscribe to all or to nothing.
+  - **What the skill has to say:** there may be several such fields, of any type: the number of one thing, a time from and to, a price of at least so much. Each may be left out, and whoever leaves out all of them hears of everything. Each has a comment, for by it the agent knows what to fill in. The component chooses, and its mark goes on past what does not fit. The comment of the method can ask the agent to let its person choose between all and one.
+  - **The example** gets a second field of another type beside `order_id`.
+
+  **Done when** a test from outside subscribes with nothing, with one field and with both, and hears of all, of those that fit the one, and of those that fit both; and an agent that has only the skill writes an event with such a choice.
+
+### 3. An event has a name for people
+
+- [ ] _Show first:_ **a contract gives an event a title.** MCP has [`title`](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx) for it, and a client that gets none shows the `name`, such as `order.decided`. We write none.
+  - **Look first whether Claude Code shows it at all,** where a person allows a subscription. Seen once, on 2026-12-30, that window had the name of the event, that of the server, a line by Claude itself and the fields with their values. If it does not show a title, this waits until it does.
+
+  **Done when** a person reads the title in that window, and an event without one is described as it is now.
+
 ## Agents side by side
 
 It is [what the framework is made for](README.md#why-it-is-made), and nobody knows yet whether it succeeds. What helps them is built: names of errors that the compiler knows, stand-ins for neighbours that are not written yet, a check for changes that break callers, skills. The rest can only be seen in an application, so it is not on the list.

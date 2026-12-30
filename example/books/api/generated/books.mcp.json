@@ -377,7 +377,7 @@
   "events": [
     {
       "name": "order.decided",
-      "description": "Tells which orders of whoever calls have been approved or refused since the last question. An agent\nhears of them by itself, also when the order was made on a page.",
+      "description": "Tells when an order of whoever calls has been approved or refused, also one that was made on a page.\nAn agent subscribes to it and then hears of each decision by itself.\n\nBefore you subscribe, ask your person whether they want to hear of all their orders or only of some,\nand say in plain words what you will tell them of. For all of them one subscription without any\nfield is enough: begin no other. For one order give its number, and end the subscription when you\nhave heard of it, for an order is decided once.\n\nWhat was decided before is not told. So subscribe first, and then look once with GetOrder at the\norder that you wait for.\n\nErrors: ORDER_NOT_FOUND",
       "delivery": [
         "poll"
       ],
@@ -390,11 +390,35 @@
             "maxLength": 40,
             "minLength": 1,
             "pattern": "^[a-z0-9-]+$",
-            "description": "Only the decision about this order."
+            "description": "Only the decision about the order with this number, as OrderBook gives it. When it is not said,\n those about all orders of whoever calls."
+          },
+          "state": {
+            "not": {
+              "enum": [
+                "ORDER_STATE_UNSPECIFIED",
+                "ORDER_STATE_WAITING"
+              ]
+            },
+            "title": "state",
+            "description": "Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not\n said, both.",
+            "$ref": "#/$defs/library.books.v1.OrderState"
           }
         },
         "title": "ListOrderDecisionsRequest",
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "library.books.v1.OrderState": {
+            "type": "string",
+            "title": "OrderState",
+            "enum": [
+              "ORDER_STATE_UNSPECIFIED",
+              "ORDER_STATE_WAITING",
+              "ORDER_STATE_APPROVED",
+              "ORDER_STATE_REFUSED"
+            ],
+            "description": "How an order stands."
+          }
+        }
       },
       "payloadSchema": {
         "type": "object",

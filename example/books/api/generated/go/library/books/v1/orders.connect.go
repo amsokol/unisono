@@ -73,8 +73,16 @@ type OrdersServiceClient interface {
 	OrderBook(context.Context, *OrderBookRequest) (*OrderBookResponse, error)
 	// Tells how an order of whoever calls stands.
 	GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error)
-	// Tells which orders of whoever calls have been approved or refused since the last question. An agent
-	// hears of them by itself, also when the order was made on a page.
+	// Tells when an order of whoever calls has been approved or refused, also one that was made on a page.
+	// An agent subscribes to it and then hears of each decision by itself.
+	//
+	// Before you subscribe, ask your person whether they want to hear of all their orders or only of some,
+	// and say in plain words what you will tell them of. For all of them one subscription without any
+	// field is enough: begin no other. For one order give its number, and end the subscription when you
+	// have heard of it, for an order is decided once.
+	//
+	// What was decided before is not told. So subscribe first, and then look once with GetOrder at the
+	// order that you wait for.
 	ListOrderDecisions(context.Context, *ListOrderDecisionsRequest) (*ListOrderDecisionsResponse, error)
 	// Approves an order or refuses it. A person does it on a page, so it is no tool: an agent would
 	// approve what it has ordered itself.
@@ -93,8 +101,16 @@ type OrdersServiceHandler interface {
 	OrderBook(context.Context, *OrderBookRequest) (*OrderBookResponse, error)
 	// Tells how an order of whoever calls stands.
 	GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error)
-	// Tells which orders of whoever calls have been approved or refused since the last question. An agent
-	// hears of them by itself, also when the order was made on a page.
+	// Tells when an order of whoever calls has been approved or refused, also one that was made on a page.
+	// An agent subscribes to it and then hears of each decision by itself.
+	//
+	// Before you subscribe, ask your person whether they want to hear of all their orders or only of some,
+	// and say in plain words what you will tell them of. For all of them one subscription without any
+	// field is enough: begin no other. For one order give its number, and end the subscription when you
+	// have heard of it, for an order is decided once.
+	//
+	// What was decided before is not told. So subscribe first, and then look once with GetOrder at the
+	// order that you wait for.
 	ListOrderDecisions(context.Context, *ListOrderDecisionsRequest) (*ListOrderDecisionsResponse, error)
 	// Approves an order or refuses it. A person does it on a page, so it is no tool: an agent would
 	// approve what it has ordered itself.

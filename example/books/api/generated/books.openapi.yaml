@@ -258,7 +258,19 @@ components:
           maxLength: 40
           minLength: 1
           pattern: ^[a-z0-9-]+$
-          description: Only the decision about this order.
+          description: |-
+            Only the decision about the order with this number, as OrderBook gives it. When it is not said,
+             those about all orders of whoever calls.
+        state:
+          not:
+            enum:
+              - ORDER_STATE_UNSPECIFIED
+              - ORDER_STATE_WAITING
+          title: state
+          description: |-
+            Only decisions with this outcome, ORDER_STATE_APPROVED or ORDER_STATE_REFUSED. When it is not
+             said, both.
+          $ref: '#/components/schemas/library.books.v1.OrderState'
       title: ListOrderDecisionsRequest
       additionalProperties: false
     library.books.v1.ListOrderDecisionsResponse:
@@ -368,6 +380,11 @@ components:
       enum:
         - "ORDER_NOT_FOUND"
       description: "The errors that GetOrder names. A newer service may know more of them."
+    "library.books.v1.OrdersService.ListOrderDecisionsError":
+      type: "string"
+      enum:
+        - "ORDER_NOT_FOUND"
+      description: "The errors that ListOrderDecisions names. A newer service may know more of them."
     library.books.v1.TakeCopyRequest:
       type: object
       properties:
@@ -619,10 +636,22 @@ paths:
     post:
       tags:
         - OrdersService
-      summary: ListOrderDecisions
+      summary: |-
+        Tells when an order of whoever calls has been approved or refused, also one that was made on a page.
+         An agent subscribes to it and then hears of each decision by itself.
       description: |-
-        Tells which orders of whoever calls have been approved or refused since the last question. An agent
-        hears of them by itself, also when the order was made on a page.
+        Tells when an order of whoever calls has been approved or refused, also one that was made on a page.
+        An agent subscribes to it and then hears of each decision by itself.
+
+        Before you subscribe, ask your person whether they want to hear of all their orders or only of some,
+        and say in plain words what you will tell them of. For all of them one subscription without any
+        field is enough: begin no other. For one order give its number, and end the subscription when you
+        have heard of it, for an order is decided once.
+
+        What was decided before is not told. So subscribe first, and then look once with GetOrder at the
+        order that you wait for.
+
+        Errors: ORDER_NOT_FOUND
       operationId: OrdersService_ListOrderDecisions
       parameters:
         - name: Connect-Protocol-Version

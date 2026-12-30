@@ -27,10 +27,15 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Changed
+
+- The skill for contracts says how an event lets an agent choose what it hears of: by the number of one thing, a state, a time, a price, or by nothing, and then all of it comes. It says too what the comment of such a method asks of an agent, and that the number of what is not there is an error and not a silence. The comment of the option `(unisono.mcp.v1.event)` says the same of the fields. Nothing in the code changes.
+
 ### Internal
 
 - The roadmap says that the authors of connect-rust are asked about a stop that loses the end of an answer, and where the change lies.
 - The plugin of connect-rust comes from the new address of its project, connectrpc/connect-rust; the files are the same.
+- The event of the example has a second choice, the outcome of a decision, beside the number of the order, and answers `ORDER_NOT_FOUND` for an order that whoever asks does not have. Tests from outside hold what comes with each choice and with both, and that the mark goes on past the rest. The roadmap has the title of an event as a task.
 
 ## 0.7.1 - 2026-12-30
 

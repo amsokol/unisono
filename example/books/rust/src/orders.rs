@@ -6,7 +6,7 @@ use books_api::{
     DecideOrderRequest, DecideOrderResponse, GetOrderRequest, GetOrderResponse,
     ListOrderDecisionsRequest, ListOrderDecisionsResponse, Order, OrderBookRequest,
     OrderBookResponse, OrderDecision, OrderState, OrdersService, OrdersServiceExt,
-    orders_service::{DecideOrder, GetOrder},
+    orders_service::{DecideOrder, GetOrder, ListOrderDecisions},
 };
 use buffa_types::google::protobuf;
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
@@ -31,6 +31,16 @@ struct Book {
     orders: Vec<(String, Order)>,
     /// In the order in which it was decided. The mark after one is its place here.
     decisions: Vec<(String, OrderDecision)>,
+}
+
+impl Book {
+    /// The order with this number, when this reader has made it. That somebody else has one with this
+    /// number is nobody's business.
+    fn order_of(&self, reader: &str, number: Option<&str>) -> Option<&Order> {
+        let own =
+            |(by, order): &&(String, Order)| by == reader && order.order_id.as_deref() == number;
+        self.orders.iter().find(own).map(|(_, order)| order)
+    }
 }
 
 impl Orders {
@@ -88,12 +98,8 @@ impl OrdersService for Orders {
     ) -> ServiceResult<GetOrderResponse> {
         let reader = Caller::of(&call)?;
         let book = self.all();
-        // That somebody else has one with this number is nobody's business.
-        let own = |(by, order): &&(String, Order)| {
-            *by == reader.id && order.order_id.as_deref() == request.order_id
-        };
-        let found = book.orders.iter().find(own);
-        let (_, order) = found.ok_or_else(|| not_found(GetOrder::ORDER_NOT_FOUND))?;
+        let found = book.order_of(&reader.id, request.order_id);
+        let order = found.ok_or_else(|| not_found(GetOrder::ORDER_NOT_FOUND))?;
         Response::ok(GetOrderResponse {
             order: order.clone().into(),
             ..GetOrderResponse::default()
@@ -106,24 +112,32 @@ impl OrdersService for Orders {
         request: ServiceRequest<'_, ListOrderDecisionsRequest>,
     ) -> ServiceResult<ListOrderDecisionsResponse> {
         let reader = Caller::of(&call)?;
-        let decisions = &self.all().decisions;
+        let book = self.all();
+        let decisions = &book.decisions;
         let mut mark = decisions.len();
-        let mut events = Vec::new();
-        if let Some(after) = request.after {
+        let after = request.after.map(|after| {
             let known = self.place(after).filter(|after| *after <= mark);
-            let after = known.ok_or_else(|| {
+            known.ok_or_else(|| {
                 ConnectError::out_of_range("Nobody knows any more what came after this mark.")
-            })?;
+            })
+        });
+        let after = after.transpose()?;
+        // Whoever waits for an order that is not there would wait for ever.
+        if request.order_id.is_some() {
+            let found = book.order_of(&reader.id, request.order_id);
+            found.ok_or_else(|| not_found(ListOrderDecisions::ORDER_NOT_FOUND))?;
+        }
+        let mut events = Vec::new();
+        if let Some(after) = after {
             let limit = usize::try_from(request.limit.unwrap_or(USUALLY)).unwrap_or_default();
-            let mine = decisions
-                .iter()
-                .zip(1..)
-                .skip(after)
-                .filter(|((by, one), _)| {
-                    let order = one.order.order_id.as_deref();
-                    *by == reader.id && (request.order_id.is_none() || order == request.order_id)
-                });
-            for ((_, decision), place) in mine.take(limit) {
+            let fits = |((by, decision), _): &(&(String, OrderDecision), usize)| {
+                let order = &decision.order;
+                *by == reader.id
+                    && (request.order_id.is_none() || order.order_id.as_deref() == request.order_id)
+                    && (request.state.is_none() || order.state == request.state)
+            };
+            let chosen = decisions.iter().zip(1..).skip(after).filter(fits);
+            for ((_, decision), place) in chosen.take(limit) {
                 events.push(decision.clone());
                 if events.len() == limit {
                     mark = place;
