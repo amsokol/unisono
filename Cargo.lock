@@ -230,6 +230,7 @@ dependencies = [
  "books-api",
  "connectrpc",
  "unisono",
+ "unisono-sign-in",
 ]
 
 [[package]]

@@ -120,6 +120,34 @@ components:
         - "BOOK_NOT_FOUND"
         - "NO_COPY_LEFT"
       description: "The errors that TakeCopy names. A newer service may know more of them."
+    library.books.v1.DecideOrderRequest:
+      type: object
+      properties:
+        orderId:
+          type: string
+          title: order_id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the order.
+        approved:
+          type: boolean
+          title: approved
+          description: Whether the library gets the book.
+      title: DecideOrderRequest
+      required:
+        - orderId
+        - approved
+      additionalProperties: false
+    library.books.v1.DecideOrderResponse:
+      type: object
+      properties:
+        order:
+          title: order
+          $ref: '#/components/schemas/library.books.v1.Order'
+      title: DecideOrderResponse
+      required:
+        - order
     library.books.v1.FindBooksRequest:
       type: object
       properties:
@@ -179,6 +207,99 @@ components:
       title: GetBookResponse
       required:
         - book
+    library.books.v1.GetOrderRequest:
+      type: object
+      properties:
+        orderId:
+          type: string
+          title: order_id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the order, as OrderBook gives it.
+      title: GetOrderRequest
+      required:
+        - orderId
+      additionalProperties: false
+    library.books.v1.GetOrderResponse:
+      type: object
+      properties:
+        order:
+          title: order
+          $ref: '#/components/schemas/library.books.v1.Order'
+      title: GetOrderResponse
+      required:
+        - order
+    library.books.v1.Order:
+      type: object
+      properties:
+        orderId:
+          type: string
+          title: order_id
+          description: The number of the order.
+        title:
+          type: string
+          title: title
+          description: The title of the book.
+        state:
+          type: string
+          not:
+            enum:
+              - ORDER_STATE_UNSPECIFIED
+          title: state
+          description: |-
+            How it stands.
+
+            Known values: ORDER_STATE_WAITING, ORDER_STATE_APPROVED, ORDER_STATE_REFUSED. A newer service may give others.
+      title: Order
+      required:
+        - orderId
+        - title
+        - state
+      description: A wish for a book.
+    library.books.v1.OrderBookRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          title: title
+          maxLength: 100
+          minLength: 1
+          description: The title of the book.
+      title: OrderBookRequest
+      required:
+        - title
+      additionalProperties: false
+    library.books.v1.OrderBookResponse:
+      type: object
+      properties:
+        order:
+          title: order
+          $ref: '#/components/schemas/library.books.v1.Order'
+      title: OrderBookResponse
+      required:
+        - order
+    library.books.v1.OrderState:
+      type: string
+      title: OrderState
+      enum:
+        - ORDER_STATE_UNSPECIFIED
+        - ORDER_STATE_WAITING
+        - ORDER_STATE_APPROVED
+        - ORDER_STATE_REFUSED
+      description: How an order stands.
+    "library.books.v1.OrdersService.DecideOrderError":
+      type: "string"
+      enum:
+        - "ORDER_NOT_FOUND"
+        - "OWN_ORDER"
+        - "ALREADY_DECIDED"
+      description: "The errors that DecideOrder names. A newer service may know more of them."
+    "library.books.v1.OrdersService.GetOrderError":
+      type: "string"
+      enum:
+        - "ORDER_NOT_FOUND"
+      description: "The errors that GetOrder names. A newer service may know more of them."
     library.books.v1.TakeCopyRequest:
       type: object
       properties:
@@ -337,6 +458,139 @@ paths:
                 $ref: '#/components/schemas/library.books.v1.TakeCopyResponse'
       security:
         - bearer: []
+  /library.books.v1.OrdersService/DecideOrder:
+    post:
+      tags:
+        - OrdersService
+      summary: DecideOrder
+      description: |-
+        Approves an order or refuses it. A person does it on a page, so it is no tool: an agent would
+        approve what it has ordered itself.
+
+        Errors: ORDER_NOT_FOUND, OWN_ORDER, ALREADY_DECIDED
+      operationId: OrdersService_DecideOrder
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.DecideOrderRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.DecideOrderResponse'
+      security:
+        - bearer: []
+  /library.books.v1.OrdersService/GetOrder:
+    post:
+      tags:
+        - OrdersService
+      summary: GetOrder
+      description: |-
+        Tells how an order of whoever calls stands.
+
+        Errors: ORDER_NOT_FOUND
+      operationId: OrdersService_GetOrder
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.GetOrderRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.GetOrderResponse'
+      security:
+        - bearer: []
+  /library.books.v1.OrdersService/OrderBook:
+    post:
+      tags:
+        - OrdersService
+      summary: OrderBook
+      description: |-
+        Orders a book for the library. Somebody else has to approve it, which may take a while.
+
+        The work may go on after the answer. Then GetOrder tells how it stands.
+      operationId: OrdersService_OrderBook
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.OrderBookRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.OrderBookResponse'
+      security:
+        - bearer: []
 security: []
 tags:
   - name: BooksService
@@ -346,3 +600,5 @@ tags:
       The copies on the shelf, for those who lend them. It is a service of its own, so that a program
        can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,
        so it is no tool.
+  - name: OrdersService
+    description: The wishes for books that the library does not have yet.

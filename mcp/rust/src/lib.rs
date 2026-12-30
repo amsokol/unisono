@@ -9,6 +9,7 @@
 mod client;
 mod input;
 mod server;
+mod tasks;
 
 pub use client::McpTransport;
 pub use server::{LARGEST_MESSAGE, Server, ToolError};
@@ -17,6 +18,9 @@ pub use server::{LARGEST_MESSAGE, Server, ToolError};
 /// a program: `/library.books.v1.BooksService/GetBook`. By it a method is known also when it is no
 /// tool, or another one has the same name.
 pub const METHOD: &str = "io.github.amsokol.unisono/method";
+
+/// The key in `_meta` under which the description of a tool says how its work goes on after the answer.
+const GOES_ON: &str = "io.github.amsokol.unisono/goes_on";
 
 /// The key in `_meta` of an answer under which the whole error of Connect stands, for clients that
 /// are programs. An agent reads the text.

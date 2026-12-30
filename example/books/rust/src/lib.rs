@@ -1,5 +1,5 @@
-//! The logic of the books. They stand in memory: how a component keeps its data is its own
-//! affair.
+//! The logic of the books and of the wishes for more of them. They stand in memory: how a component
+//! keeps its data is its own affair.
 
 #![expect(
     refining_impl_trait,
@@ -10,6 +10,8 @@
     reason = "the interface lets the logic wait, and here is nothing to wait for"
 )]
 
+mod orders;
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use books_api::{
@@ -19,6 +21,8 @@ use books_api::{
 };
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
 use unisono::problem::Problem;
+
+pub use crate::orders::Orders;
 
 /// The shelf with the books.
 pub struct Shelf(Mutex<Vec<Book>>);

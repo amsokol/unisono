@@ -11,4 +11,25 @@ extend google.protobuf.MethodOptions {
   // the worse an agent chooses. It protects nothing, for a program calls every method that is open,
   // over MCP too.
   bool tool = 50130;
+
+  // The method only begins the work, such as an order that a person has to approve, and the method of
+  // this name, in the same service, tells how it stands. An agent that knows the tasks of MCP gets one,
+  // and hears by itself when the work has ended. For everybody else these are two methods like all
+  // others.
+  //
+  // Both are tools and have the same fields in their answers. One field there is an enum that says with
+  // `goes_on` whether the work goes on. The second method only reads, and takes nothing but the number
+  // of the work, a string that has the same name in the answer. The number and the state are `required`,
+  // for without them nobody could tell whether the work has ended.
+  //
+  // The second method answers for work that has ended too, at least an hour longer: an agent may come
+  // late for the outcome. Who may see the work it decides itself: whoever knows the number of a task can
+  // ask for it.
+  string goes_on_in = 50131;
+}
+
+extend google.protobuf.EnumValueOptions {
+  // While the work stands so, it goes on, and an agent asks again later. The comment of the value is
+  // told to those who wait. At every other value the work has ended, well or not.
+  bool goes_on = 50132;
 }

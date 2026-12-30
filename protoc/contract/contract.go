@@ -86,16 +86,12 @@ func (c *Contract) Package() (protoreflect.FullName, error) {
 // a message of the contract itself and says what is in it, or the code and the descriptions would
 // not hold all of it.
 func (c *Contract) Methods() ([]protoreflect.MethodDescriptor, error) {
-	files, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: c.Files})
+	files, err := c.ownFiles()
 	if err != nil {
 		return nil, err
 	}
 	var methods []protoreflect.MethodDescriptor
-	for _, path := range slices.Sorted(slices.Values(c.own)) {
-		file, err := files.FindFileByPath(path)
-		if err != nil {
-			return nil, err
-		}
+	for _, file := range files {
 		if err := refuseAny(file.Messages()); err != nil {
 			return nil, err
 		}
@@ -113,6 +109,45 @@ func (c *Contract) Methods() ([]protoreflect.MethodDescriptor, error) {
 		}
 	}
 	return methods, nil
+}
+
+// Enums gives the enums of the contract, also those that stand in a message.
+func (c *Contract) Enums() ([]protoreflect.EnumDescriptor, error) {
+	files, err := c.ownFiles()
+	if err != nil {
+		return nil, err
+	}
+	var enums []protoreflect.EnumDescriptor
+	var in func(protoreflect.EnumDescriptors, protoreflect.MessageDescriptors)
+	in = func(here protoreflect.EnumDescriptors, messages protoreflect.MessageDescriptors) {
+		for i := range here.Len() {
+			enums = append(enums, here.Get(i))
+		}
+		for i := range messages.Len() {
+			in(messages.Get(i).Enums(), messages.Get(i).Messages())
+		}
+	}
+	for _, file := range files {
+		in(file.Enums(), file.Messages())
+	}
+	return enums, nil
+}
+
+// ownFiles gives the files of the contract itself, in the order of their names.
+func (c *Contract) ownFiles() ([]protoreflect.FileDescriptor, error) {
+	all, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: c.Files})
+	if err != nil {
+		return nil, err
+	}
+	var own []protoreflect.FileDescriptor
+	for _, path := range slices.Sorted(slices.Values(c.own)) {
+		file, err := all.FindFileByPath(path)
+		if err != nil {
+			return nil, err
+		}
+		own = append(own, file)
+	}
+	return own, nil
 }
 
 // stands refuses a message that is not at the top of a file of the package of the method.

@@ -1,4 +1,4 @@
-// Package options reads what the options of the framework say of a method.
+// Package options reads what the options of the framework say.
 package options
 
 import (
@@ -15,6 +15,10 @@ const (
 	Problems protowire.Number = 50120
 	// Tool is the number of (unisono.mcp.v1.tool).
 	Tool protowire.Number = 50130
+	// GoesOnIn is the number of (unisono.mcp.v1.goes_on_in).
+	GoesOnIn protowire.Number = 50131
+	// GoesOn is the number of (unisono.mcp.v1.goes_on), which stands at a value of an enum.
+	GoesOn protowire.Number = 50132
 )
 
 // The values of Callers.
@@ -25,40 +29,47 @@ const (
 	SignedIn = 2
 )
 
-// Number gives the value of an option that is a bool or an enum, and 0 when the method does not say
-// it.
-func Number(method protoreflect.MethodDescriptor, option protowire.Number) uint64 {
+// Number gives the value of an option that is a bool or an enum, and 0 when it is not said.
+func Number(of protoreflect.Descriptor, option protowire.Number) uint64 {
 	var last uint64
-	for value := range said(method, option, protowire.VarintType) {
+	for value := range said(of, option, protowire.VarintType) {
 		last, _ = protowire.ConsumeVarint(value)
 	}
 	return last
 }
 
+// Text gives the value of an option that is a string, and an empty one when it is not said.
+func Text(of protoreflect.Descriptor, option protowire.Number) string {
+	all := Texts(of, option)
+	if len(all) == 0 {
+		return ""
+	}
+	return all[len(all)-1]
+}
+
 // Texts gives the values of an option that is a list of strings.
-func Texts(method protoreflect.MethodDescriptor, option protowire.Number) []string {
+func Texts(of protoreflect.Descriptor, option protowire.Number) []string {
 	var all []string
-	for value := range said(method, option, protowire.BytesType) {
+	for value := range said(of, option, protowire.BytesType) {
 		text, _ := protowire.ConsumeString(value)
 		all = append(all, text)
 	}
 	return all
 }
 
-// said gives each value that a method has for an option.
+// said gives each value that a method, or whatever else has options, says for one of them.
 //
-// There is no code in Go for the options, so what a method says stands among the fields that are
-// not known.
-func said(method protoreflect.MethodDescriptor, option protowire.Number, kind protowire.Type) iter.Seq[[]byte] {
+// There is no code in Go for the options, so what is said stands among the fields that are not known.
+func said(of protoreflect.Descriptor, option protowire.Number, kind protowire.Type) iter.Seq[[]byte] {
 	return func(yield func([]byte) bool) {
-		unknown := method.Options().ProtoReflect().GetUnknown()
+		unknown := of.Options().ProtoReflect().GetUnknown()
 		for len(unknown) > 0 {
-			number, of, length := protowire.ConsumeField(unknown)
+			number, is, length := protowire.ConsumeField(unknown)
 			if length < 0 {
 				return
 			}
 			_, _, tag := protowire.ConsumeTag(unknown)
-			if number == option && of == kind && !yield(unknown[tag:length]) {
+			if number == option && is == kind && !yield(unknown[tag:length]) {
 				return
 			}
 			unknown = unknown[length:]

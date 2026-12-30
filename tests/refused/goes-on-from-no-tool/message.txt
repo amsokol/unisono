@@ -1,0 +1,1 @@
+library.orders.v1.OrdersService.OrderBook goes on in GetOrder, so both have to be tools: an agent that knows no tasks asks by itself how the work stands

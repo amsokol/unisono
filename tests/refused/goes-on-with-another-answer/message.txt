@@ -1,0 +1,1 @@
+library.orders.v1.OrdersService.GetOrder gives an agent the answer of OrderBook, so library.orders.v1.GetOrderResponse has the same fields as library.orders.v1.OrderBookResponse

@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use books::Shelf;
+use books::{Orders, Shelf};
 use clap::Parser as _;
 use library::{Arguments, Failed, program, run, serve};
 use loans::Desk;
@@ -25,7 +25,8 @@ async fn start(arguments: &Arguments, telemetry: Option<Telemetry>) -> Result<()
     let shelf = Shelf::new();
     let books = program.component(shelf.books())?;
     let copies = program.component(shelf.copies())?;
+    let orders = program.component(Orders::service())?;
     let loans = program.component(Desk::new(&program.nearby(&copies)).loans())?;
-    let open = program.open(&[books, loans])?;
+    let open = program.open(&[books, orders, loans])?;
     serve(&program, arguments, open.merge(where_to_sign_in), stop).await
 }

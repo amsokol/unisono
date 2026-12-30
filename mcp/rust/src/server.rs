@@ -26,9 +26,10 @@ use http_body_util::BodyExt as _;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        JsonObject, ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion,
-        ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
+        CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, JsonObject,
+        ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+        ServerConfig, Tool, UpdateTaskParams,
     },
     service::RequestContext,
     transport::streamable_http_server::{
@@ -39,7 +40,11 @@ use serde::Deserialize;
 use serde_json::Value;
 use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
-use crate::{ERROR, METHOD, TRACE, input::unknown_field};
+use crate::{
+    ERROR, GOES_ON, METHOD, TRACE,
+    input::unknown_field,
+    tasks::{GoesOn, Id},
+};
 
 /// The most bytes that a message may bring, when the server does not say it. It is read into JSON
 /// values, and those take about a hundred times the memory of a text such as `[0,0,…]`. What is larger
@@ -68,6 +73,8 @@ pub struct Server {
     tools: Vec<Tool>,
     /// The path of the method that each tool is.
     paths: HashMap<String, String>,
+    /// How the work of a tool goes on after its answer, by the name of the tool.
+    goes_on: HashMap<String, GoesOn>,
     /// Every method by its path, also one that is no tool.
     methods: HashMap<String, Methods>,
     largest_message: usize,
@@ -85,6 +92,7 @@ impl Server {
             about: Vec::new(),
             tools: Vec::new(),
             paths: HashMap::new(),
+            goes_on: HashMap::new(),
             methods: HashMap::new(),
             largest_message: LARGEST_MESSAGE,
         }
@@ -104,13 +112,18 @@ impl Server {
     /// program with the transport of this crate calls them too. What the contract says of a service
     /// that has tools is a part of the instructions of the server.
     ///
+    /// The description may say that the work of a tool goes on after the answer, and which other method
+    /// tells how it stands. A client that knows the tasks of MCP gets one then, and each time that it
+    /// asks for it, that method is called in the name of whoever asks. Nothing of it is kept here.
+    ///
     /// When whoever calls hangs up, the call to the service is dropped, as it is over Connect. That is
     /// what MCP wants since its version 2026-07-28. In those before it a broken connection says
     /// nothing, and the call goes on.
     ///
     /// # Errors
     ///
-    /// When the description cannot be read, or a tool of this name is there already.
+    /// When the description cannot be read, when it names a method that tells how a work stands and is
+    /// not among those that were given, or when a tool of this name is there already.
     pub fn with_service<Name, Answers>(
         mut self,
         description: &str,
@@ -151,6 +164,15 @@ impl Server {
                 continue;
             }
             let path = path.to_owned();
+            if let Some(goes_on) = goes_on(&tool)? {
+                if !added.contains_key(&goes_on.method) {
+                    return Err(ToolError::Description(format!(
+                        "{} goes on in {}, and there is no such method",
+                        tool.name, goes_on.method
+                    )));
+                }
+                self.goes_on.insert(tool.name.to_string(), goes_on);
+            }
             if self.paths.insert(tool.name.to_string(), path).is_some() {
                 return Err(ToolError::SameName(tool.name.into_owned()));
             }
@@ -191,6 +213,16 @@ impl Server {
     }
 }
 
+/// What the description says of the work of a tool that goes on after the answer.
+fn goes_on(tool: &Tool) -> Result<Option<GoesOn>, ToolError> {
+    let said = tool.meta.as_ref().and_then(|meta| meta.get(GOES_ON));
+    let read = said.cloned().map(serde_json::from_value).transpose();
+    read.map_err(|error| {
+        let what = "what it says of its work cannot be read";
+        ToolError::Description(format!("{}: {what}: {error}", tool.name))
+    })
+}
+
 /// That whoever calls has to sign in. MCP wants it as an answer of HTTP and not of the tool, or an
 /// agent does not begin to sign in.
 #[derive(Clone, Default)]
@@ -216,8 +248,11 @@ struct Handler(Arc<Server>);
 
 impl ServerHandler for Handler {
     fn get_info(&self) -> ServerConfig {
-        let config = ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(self.0.itself.clone());
+        let mut can = ServerCapabilities::builder().enable_tools();
+        if !self.0.goes_on.is_empty() {
+            can = can.enable_tasks();
+        }
+        let config = ServerConfig::new(can.build()).with_server_info(self.0.itself.clone());
         if self.0.about.is_empty() {
             return config;
         }
@@ -252,37 +287,106 @@ impl ServerHandler for Handler {
             Some(_) => UNREADABLE.to_owned(),
             None => Value::Object(input).to_string(),
         };
-        let asked = context.extensions.get::<Parts>();
-        let mut headers = headers(asked.map(|asked| &asked.headers));
-        belongs(&mut headers, &context.meta);
-        let answer = answer(service, path, input, headers, extensions(asked));
-        let hung_up = async {
-            let version = context.protocol_version();
-            if version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28) {
-                pending::<()>().await;
+        match (ask(service, path, input, &context).await, wrong) {
+            (Ok(answer), _) => {
+                let can = context.client_capabilities();
+                let follows = can.is_some_and(|can| can.supports_tasks());
+                let goes_on = tool.filter(|_| follows);
+                let goes_on = goes_on.and_then(|tool| self.0.goes_on.get(&*tool.name));
+                let task = goes_on.and_then(|goes_on| goes_on.begun(&call.name, &answer));
+                Ok(match task {
+                    Some(task) => CallToolResponse::Task(CreateTaskResult::new(task)),
+                    None => CallToolResult::structured(answer).into(),
+                })
             }
-            context.ct.cancelled().await;
-        };
-        let answer = tokio::select! {
-            answer = answer => answer,
-            // Nobody reads what is said now.
-            () = hung_up => Err(ConnectError::canceled("The caller has hung up.")),
-        };
-        match (answer, wrong) {
-            (Ok(answer), _) => Ok(CallToolResult::structured(answer).into()),
             (Err(error), Some(wrong)) if error.code == ErrorCode::InvalidArgument => {
                 Ok(told(&ConnectError::invalid_argument(wrong)).into())
             }
-            (Err(error), _) => {
-                if error.code == ErrorCode::Unauthenticated
-                    && let Some(refused) = asked.and_then(|asked| asked.extensions.get::<Refused>())
-                {
-                    *refused.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(error.clone());
-                }
-                Ok(told(&error).into())
-            }
+            (Err(error), _) => Ok(told(&error).into()),
         }
     }
+
+    async fn get_task(
+        &self,
+        asked: GetTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetTaskResult, ErrorData> {
+        let unknown = |why: String| ErrorData::invalid_params(why, None);
+        let id = Id::read(&asked.task_id);
+        let found = id.and_then(|id| {
+            let goes_on = self.0.goes_on.get(&id.tool)?;
+            let method = self.0.methods.get_key_value(&goes_on.method)?;
+            Some((id, goes_on, method))
+        });
+        let (id, goes_on, (path, service)) =
+            found.ok_or_else(|| unknown("There is no such task.".to_owned()))?;
+        let input = Value::Object(goes_on.question(&id)).to_string();
+        // How the work ends, a state says. An error means that the method could not tell.
+        let answer = ask(service, path, input, &context).await;
+        let answer = answer.map_err(|error| match error.code {
+            // For whoever asks there is no such work.
+            ErrorCode::NotFound | ErrorCode::PermissionDenied | ErrorCode::InvalidArgument => {
+                unknown(text(&error))
+            }
+            // The client asks again, and perhaps it is told then.
+            _ => ErrorData::internal_error(text(&error), None),
+        })?;
+        let stands = goes_on.stands(&id, answer);
+        stands.map_err(|why| ErrorData::internal_error(why, None))
+    }
+
+    /// Nothing asks whoever waits for anything, so there is nothing that an answer could change.
+    async fn update_task(
+        &self,
+        asked: UpdateTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        let asked = GetTaskParams::new(asked.task_id);
+        self.get_task(asked, context).await.map(drop)
+    }
+
+    /// MCP leaves it to the server whether the work ends then. No contract says how it could, so it
+    /// goes on, and whoever asks on hears so.
+    async fn cancel_task(
+        &self,
+        asked: CancelTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        let asked = GetTaskParams::new(asked.task_id);
+        self.get_task(asked, context).await.map(drop)
+    }
+}
+
+/// Asks the method in the name of whoever has sent the message, until they hang up.
+async fn ask(
+    service: &Methods,
+    path: &str,
+    input: String,
+    context: &RequestContext<RoleServer>,
+) -> Result<Value, ConnectError> {
+    let asked = context.extensions.get::<Parts>();
+    let mut headers = headers(asked.map(|asked| &asked.headers));
+    belongs(&mut headers, &context.meta);
+    let answer = answer(service, path, input, headers, extensions(asked));
+    let hung_up = async {
+        let version = context.protocol_version();
+        if version.is_none_or(|version| version < ProtocolVersion::V_2026_07_28) {
+            pending::<()>().await;
+        }
+        context.ct.cancelled().await;
+    };
+    let answer = tokio::select! {
+        answer = answer => answer,
+        // Nobody reads what is said now.
+        () = hung_up => Err(ConnectError::canceled("The caller has hung up.")),
+    };
+    if let Err(error) = &answer
+        && error.code == ErrorCode::Unauthenticated
+        && let Some(refused) = asked.and_then(|asked| asked.extensions.get::<Refused>())
+    {
+        *refused.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(error.clone());
+    }
+    answer
 }
 
 /// Goes to the method in place of an input with a field that is not there. No method runs with it, but
@@ -360,6 +464,17 @@ fn belongs(headers: &mut HeaderMap, said: &JsonObject) {
 
 /// An error in the way of MCP: a text for an agent, and all of it for a program.
 fn told(error: &ConnectError) -> CallToolResult {
+    let mut result = CallToolResult::error(vec![ContentBlock::text(text(error))]);
+    if let Ok(whole) = serde_json::to_value(error) {
+        let mut meta = MetaObject::default();
+        meta.insert(ERROR.to_owned(), whole);
+        result = result.with_meta(Some(meta));
+    }
+    result
+}
+
+/// `not_found (ORDER_NOT_FOUND): There is no order with this number.`
+fn text(error: &ConnectError) -> String {
     let mut text = error.code.as_str().to_owned();
     if let Some(reason) = reason(error) {
         text = format!("{text} ({reason})");
@@ -367,13 +482,7 @@ fn told(error: &ConnectError) -> CallToolResult {
     if let Some(message) = &error.message {
         text = format!("{text}: {message}");
     }
-    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
-    if let Ok(whole) = serde_json::to_value(error) {
-        let mut meta = MetaObject::default();
-        meta.insert(ERROR.to_owned(), whole);
-        result = result.with_meta(Some(meta));
-    }
-    result
+    text
 }
 
 /// The name of the error, when it has the standard detail for one.

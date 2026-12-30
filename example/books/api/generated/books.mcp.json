@@ -3,6 +3,10 @@
     {
       "name": "library.books.v1.BooksService",
       "instructions": "The books of the library, and how many copies of each stand on the shelf."
+    },
+    {
+      "name": "library.books.v1.OrdersService",
+      "instructions": "The wishes for books that the library does not have yet."
     }
   ],
   "tools": [
@@ -201,6 +205,172 @@
       },
       "_meta": {
         "io.github.amsokol.unisono/method": "/library.books.v1.BooksService/GetBook"
+      }
+    },
+    {
+      "name": "OrderBook",
+      "description": "Orders a book for the library. Somebody else has to approve it, which may take a while.\n\nThe work may go on after the answer. Then GetOrder tells how it stands.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "title",
+            "maxLength": 100,
+            "minLength": 1,
+            "description": "The title of the book."
+          }
+        },
+        "title": "OrderBookRequest",
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "title": "order",
+            "$ref": "#/$defs/library.books.v1.Order"
+          }
+        },
+        "title": "OrderBookResponse",
+        "required": [
+          "order"
+        ],
+        "$defs": {
+          "library.books.v1.Order": {
+            "type": "object",
+            "properties": {
+              "orderId": {
+                "type": "string",
+                "title": "order_id",
+                "description": "The number of the order."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "The title of the book."
+              },
+              "state": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "ORDER_STATE_UNSPECIFIED"
+                  ]
+                },
+                "title": "state",
+                "description": "How it stands.\n\nKnown values: ORDER_STATE_WAITING, ORDER_STATE_APPROVED, ORDER_STATE_REFUSED. A newer service may give others."
+              }
+            },
+            "title": "Order",
+            "required": [
+              "orderId",
+              "title",
+              "state"
+            ],
+            "description": "A wish for a book."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.books.v1.OrdersService/OrderBook",
+        "io.github.amsokol.unisono/goes_on": {
+          "in": "/library.books.v1.OrdersService/GetOrder",
+          "asks": "orderId",
+          "number": [
+            "order",
+            "orderId"
+          ],
+          "state": [
+            "order",
+            "state"
+          ],
+          "while": {
+            "ORDER_STATE_WAITING": "Nobody has decided about the order yet."
+          }
+        }
+      }
+    },
+    {
+      "name": "GetOrder",
+      "description": "Tells how an order of whoever calls stands.\n\nErrors: ORDER_NOT_FOUND",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "title": "order_id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The number of the order, as OrderBook gives it."
+          }
+        },
+        "title": "GetOrderRequest",
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "title": "order",
+            "$ref": "#/$defs/library.books.v1.Order"
+          }
+        },
+        "title": "GetOrderResponse",
+        "required": [
+          "order"
+        ],
+        "$defs": {
+          "library.books.v1.Order": {
+            "type": "object",
+            "properties": {
+              "orderId": {
+                "type": "string",
+                "title": "order_id",
+                "description": "The number of the order."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "The title of the book."
+              },
+              "state": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "ORDER_STATE_UNSPECIFIED"
+                  ]
+                },
+                "title": "state",
+                "description": "How it stands.\n\nKnown values: ORDER_STATE_WAITING, ORDER_STATE_APPROVED, ORDER_STATE_REFUSED. A newer service may give others."
+              }
+            },
+            "title": "Order",
+            "required": [
+              "orderId",
+              "title",
+              "state"
+            ],
+            "description": "A wish for a book."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.books.v1.OrdersService/GetOrder"
       }
     }
   ]

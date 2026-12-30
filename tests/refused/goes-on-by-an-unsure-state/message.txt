@@ -1,0 +1,1 @@
+library.orders.v1.OrderBookResponse may come without order.progress, and then nobody could follow the work: (buf.validate.field).required = true belongs at library.orders.v1.Order.progress

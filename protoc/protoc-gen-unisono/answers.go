@@ -93,12 +93,16 @@ func knownValues(of protoreflect.EnumDescriptor, never []int32) string {
 	var names []string
 	for i := range of.Values().Len() {
 		value := of.Values().Get(i)
-		saysNothing := value.Number() == 0 && strings.HasSuffix(string(value.Name()), "_UNSPECIFIED")
-		if !saysNothing && !slices.Contains(never, int32(value.Number())) {
+		if !saysNothing(value) && !slices.Contains(never, int32(value.Number())) {
 			names = append(names, string(value.Name()))
 		}
 	}
 	return "Known values: " + strings.Join(names, ", ") + ". A newer service may give others."
+}
+
+// saysNothing tells the value that stands for none.
+func saysNothing(value protoreflect.EnumValueDescriptor) bool {
+	return value.Number() == 0 && strings.HasSuffix(string(value.Name()), "_UNSPECIFIED")
 }
 
 // on puts the notes where the converter reads them: into the options of OpenAPI at a message and all

@@ -1,0 +1,1 @@
+library.orders.v1.OrdersService.OrderBook goes on in GetOrder, so library.orders.v1.OrderBookResponse says once whether the work goes on, by a field with an enum that has (unisono.mcp.v1.goes_on) at some values: here it is order.state and order.before

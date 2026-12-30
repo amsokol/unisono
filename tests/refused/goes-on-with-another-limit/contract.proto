@@ -1,0 +1,52 @@
+edition = "2024";
+
+package library.orders.v1;
+
+import option "buf/validate/validate.proto";
+import option "unisono/mcp/v1/tool.proto";
+import option "unisono/signin/v1/sign_in.proto";
+
+service OrdersService {
+  // Orders a book.
+  rpc OrderBook(OrderBookRequest) returns (OrderBookResponse) {
+    option (unisono.mcp.v1.goes_on_in) = "GetOrder";
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+
+  // Tells how an order stands.
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  }
+}
+
+enum OrderState {
+  ORDER_STATE_UNSPECIFIED = 0;
+  // Nobody has decided yet.
+  ORDER_STATE_WAITING = 1 [(unisono.mcp.v1.goes_on) = true];
+  // It is ordered.
+  ORDER_STATE_APPROVED = 2;
+}
+
+message Order {
+  string id = 1 [(buf.validate.field).required = true];
+  OrderState state = 2 [(buf.validate.field).required = true];
+}
+
+message OrderBookRequest {}
+
+message OrderBookResponse {
+  Order order = 1 [(buf.validate.field).required = true];
+  string note = 2 [(buf.validate.field).string.max_len = 100];
+}
+
+message GetOrderRequest {
+  string id = 1 [(buf.validate.field).string.max_len = 40];
+}
+
+message GetOrderResponse {
+  Order order = 1 [(buf.validate.field).required = true];
+  string note = 2 [(buf.validate.field).string.max_len = 200];
+}

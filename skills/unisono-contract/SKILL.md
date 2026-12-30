@@ -20,6 +20,7 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **That it only reads:** `idempotency_level = NO_SIDE_EFFECTS`, and only when it changes nothing at all. Such a method is dropped in the middle when its caller hangs up.
 - **What it is for:** the comment says what it does, when to use it, and which method gives what it asks for. An agent chooses by it.
 - **The errors that a caller acts on,** and no others: `(unisono.problem.v1.problems)`. A name says what is wrong, `NO_COPY_LEFT`, and not what to do.
+- **That its work goes on after the answer,** such as an order that a person has to approve. Two methods, as in [orders.proto](../../example/books/api/proto/library/books/v1/orders.proto): `(unisono.mcp.v1.goes_on_in)` at the one that begins names the one that tells how the work stands, and `(unisono.mcp.v1.goes_on)` marks each state in which it goes on. An agent then hears of the end by itself. The second method still answers when the work has ended, at least for an hour.
 
 ## What is easily done wrong
 
@@ -29,6 +30,8 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **An enum for a list that grows all the time.** One more value breaks nobody, but every caller has to learn it. Such a list is data: a string, and a method that gives the list.
 - **`in` or `const` at an enum of an answer.** It promises that no other value ever comes. To keep out the zero, write `not_in: [0]`.
 - **Everything as a tool.** An agent gets whole tasks, not the steps of one.
+- **A method that waits for a person, or for minutes.** The call ends before. It begins the work and says so.
+- **An error for work that has ended badly.** The end is a state, also a bad one. An error of the method that tells how the work stands only means that it could not tell.
 - **A method for neighbours in the service that is open.** It belongs into a service of its own.
 - **One question for each item.** The neighbour may be in another program, so a method takes the whole list.
 - **An option whose extension the program does not have.** It does not start, and says which.

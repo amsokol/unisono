@@ -31,6 +31,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - A program says how many connections it takes at once, `Program::with_connections_at_once`, and takes 500 when it does not say it. Before there was no such limit, so anybody could use up the open files of a program without signing in. When one more comes, or the system has no file left, the one that was answered the longest time ago is closed, and never one with a call at work. A program that needs more than 500 at once says so, and its system has to give it as many files.
 - A program sets its times and sizes: `Program::with_time_for_a_call`, how long a call may take when its caller names no time and how long at most, `with_time_to_wait` for a place, `with_time_to_finish` when the program stops, `with_time_to_rest` for a connection on which nothing moves, `with_largest_message`, and `with_largest_message_over_mcp`. Whoever sets none keeps those of before. The answer of a neighbour may be as large as a call that the program takes, wherever the neighbour is. A message of many small parts may take eight times as much memory as the largest message has bytes, and at least 32 MiB as before. `connectrpc-mcp` has two of its own: `Server::with_largest_message` and `McpTransport::with_largest_answer`.
+- An agent hears by itself how work ends that goes on after the answer, such as an order that a person has to approve. In the contract `(unisono.mcp.v1.goes_on_in)` at the method that begins the work names the one that tells how it stands, and `(unisono.mcp.v1.goes_on)` marks the states in which it goes on. An agent that knows the tasks of MCP gets one then. For everybody else these stay two methods, and in Go they do so for every agent so far.
 
 ### Fixed
 
@@ -45,6 +46,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - The roadmap is a list that goes from top to bottom: first that nobody holds a program up from outside, then one time for a chain of calls, long work and approvals, a token for the program itself. What waits for its case stands apart, with the case.
 - The roadmap has a new order: first long work as tasks of MCP, then the rest. What the owner has decided stands in the tasks.
+- The example has orders: one person wishes for a book, and another one decides about it.
 
 ## 0.6.0 - 2026-12-29
 

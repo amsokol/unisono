@@ -4,9 +4,12 @@ use std::collections::BTreeMap;
 
 use reqwest::header::ACCEPT;
 use rmcp::{
-    RoleClient, ServiceExt as _,
-    model::{CallToolRequestParams, ContentBlock, Tool},
-    service::RunningService,
+    RoleClient,
+    model::{
+        CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ContentBlock,
+        Implementation, Tool,
+    },
+    service::{ClientLifecycleMode, ClientServiceExt as _, RunningService},
     transport::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
     },
@@ -18,30 +21,44 @@ use crate::{
     programs::{FORMS, Form, Library, Reply},
 };
 
-struct Agent {
-    session: RunningService<RoleClient, ()>,
+pub struct Agent {
+    pub session: RunningService<RoleClient, ClientConfig>,
     tools: BTreeMap<String, Tool>,
 }
 
 impl Agent {
     async fn connect(program: &str, token: Option<&str>) -> Self {
+        let can = ClientCapabilities::default();
+        Self::connect_as(program, token, can, ClientLifecycleMode::Initialize).await
+    }
+
+    /// One that says what else it can do, and by which way of MCP it comes.
+    pub async fn connect_as(
+        program: &str,
+        token: Option<&str>,
+        can: ClientCapabilities,
+        way: ClientLifecycleMode,
+    ) -> Self {
         let mut config = StreamableHttpClientTransportConfig::with_uri(format!("{program}/mcp"));
         if let Some(token) = token {
             config = config.auth_header(token);
         }
         let transport = StreamableHttpClientTransport::from_config(config);
-        let session = ().serve(transport).await.unwrap();
+        let agent = ClientConfig::new(can, Implementation::new("agent", "0.0.0"));
+        let session = agent.serve_with_lifecycle(transport, way).await.unwrap();
         let tools = session.list_all_tools().await.unwrap().into_iter();
         let tools = tools.map(|tool| (tool.name.to_string(), tool)).collect();
         Self { session, tools }
     }
 
-    /// The output of the tool, which has to be what its schema says, or the text of its error.
-    async fn call(&self, tool: &'static str, input: &Value) -> Result<Value, String> {
-        let input = input.as_object().unwrap().clone();
-        let call = CallToolRequestParams::new(tool).with_arguments(input);
-        let result = self.session.call_tool(call).await;
-        let result = result.map_err(|error| error.to_string())?;
+    /// The output of the tool, or the text of its error.
+    pub async fn call(&self, tool: &'static str, input: &Value) -> Result<Value, String> {
+        let result = self.session.call_tool(ask(tool, input)).await;
+        self.read(tool, result.map_err(|error| error.to_string())?)
+    }
+
+    /// The output has to be what the schema of the tool says.
+    pub fn read(&self, tool: &str, result: CallToolResult) -> Result<Value, String> {
         let texts = result.content.iter().filter_map(ContentBlock::as_text);
         let text: String = texts.map(|text| text.text.as_str()).collect();
         if result.is_error == Some(true) {
@@ -55,6 +72,10 @@ impl Agent {
     }
 }
 
+pub fn ask(tool: &'static str, input: &Value) -> CallToolRequestParams {
+    CallToolRequestParams::new(tool).with_arguments(input.as_object().unwrap().clone())
+}
+
 #[tokio::test]
 async fn an_agent_finds_the_methods_that_are_open() {
     for form in FORMS {
@@ -64,16 +85,25 @@ async fn an_agent_finds_the_methods_that_are_open() {
         let loans = Agent::connect(&library.loans, Some(&anna)).await;
         let names = |agent: &Agent| agent.tools.keys().cloned().collect::<Vec<_>>();
         if form == Form::Together {
-            let all = ["FindBooks", "GetBook", "LendBook", "ListLoans"];
+            let all = [
+                "FindBooks",
+                "GetBook",
+                "GetOrder",
+                "LendBook",
+                "ListLoans",
+                "OrderBook",
+            ];
             assert_eq!(names(&books), all);
         } else {
             // The loans call it here over MCP too, but it is no task of an agent.
-            assert_eq!(names(&books), ["FindBooks", "GetBook"]);
+            let of_books = ["FindBooks", "GetBook", "GetOrder", "OrderBook"];
+            assert_eq!(names(&books), of_books);
             assert_eq!(names(&loans), ["LendBook", "ListLoans"]);
         }
         // What each program is about, by the services that it has for an agent. The copies are none.
         let (of_books, of_loans) = (
-            "The books of the library, and how many copies of each stand on the shelf.",
+            "The books of the library, and how many copies of each stand on the shelf.\n\n\
+             The wishes for books that the library does not have yet.",
             "Who has which book of the library, and until when.",
         );
         let about = |agent: &Agent| agent.session.peer_info().unwrap().instructions.clone();

@@ -130,8 +130,13 @@ fn described(tools: &str) -> Result<BTreeSet<String>, StartError> {
         .collect())
 }
 
-/// The option that the framework carries out itself: which methods are tools of MCP.
-const OWN: &str = "unisono.mcp.v1.tool";
+/// The options that the framework carries out itself: which methods are tools of MCP, and which of
+/// them only begin a work that goes on.
+const OWN: [&str; 3] = [
+    "unisono.mcp.v1.tool",
+    "unisono.mcp.v1.goes_on_in",
+    "unisono.mcp.v1.goes_on",
+];
 
 /// Looks for options that nobody carries out, everywhere where a call of a method leads.
 struct Options<'a> {
@@ -151,7 +156,7 @@ impl Options<'_> {
                 || field.number.to_string(),
                 |option| option.full_name().to_owned(),
             );
-            if option != OWN && !self.carried_out.contains(&&*option) {
+            if !OWN.contains(&&*option) && !self.carried_out.contains(&&*option) {
                 return Err(StartError::NobodyCarriesOut {
                     option,
                     place: place.to_owned(),

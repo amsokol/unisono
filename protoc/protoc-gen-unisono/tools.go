@@ -33,9 +33,11 @@ type service struct {
 	Instructions string `json:"instructions"`
 }
 
-// The method that the tool is, for the server.
+// The method that the tool is, and its work, for the server.
 type meta struct {
 	Method string `json:"io.github.amsokol.unisono/method"`
+	// What it does not finish by itself.
+	GoesOn *goesOn `json:"io.github.amsokol.unisono/goes_on,omitempty"`
 }
 
 type annotations struct {
@@ -61,6 +63,10 @@ func tools(c *contract.Contract) ([]byte, error) {
 		return nil, err
 	}
 	answers, err := schemasOf(withNotes(c.Files, nil, open))
+	if err != nil {
+		return nil, err
+	}
+	work, err := works(c, methods)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +96,7 @@ func tools(c *contract.Contract) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		level := method.Options().(*descriptorpb.MethodOptions).GetIdempotencyLevel()
+		level := levelOf(method)
 		list.Tools = append(list.Tools, tool{
 			Name:         name,
 			Description:  describe(method),
@@ -100,7 +106,7 @@ func tools(c *contract.Contract) ([]byte, error) {
 				ReadOnly:   level == descriptorpb.MethodOptions_NO_SIDE_EFFECTS,
 				Idempotent: level != descriptorpb.MethodOptions_IDEMPOTENCY_UNKNOWN,
 			},
-			Meta: meta{Method: contract.Path(method)},
+			Meta: meta{Method: contract.Path(method), GoesOn: work[method.FullName()]},
 		})
 	}
 	var out bytes.Buffer
@@ -111,17 +117,20 @@ func tools(c *contract.Contract) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// describe gives what the contract tells of a method: its comment, and the names of its errors.
+// describe gives what the contract tells of a method: its comment, that its work goes on, and the names
+// of its errors.
 func describe(method protoreflect.MethodDescriptor) string {
-	names := contract.Problems(method)
-	if len(names) == 0 {
-		return comment(method)
+	told := comment(method)
+	if tells := options.Text(method, options.GoesOnIn); tells != "" {
+		told += "\n\nThe work may go on after the answer. Then " + tells + " tells how it stands."
 	}
-	return comment(method) + "\n\nErrors: " + strings.Join(names, ", ")
+	if names := contract.Problems(method); len(names) > 0 {
+		told += "\n\nErrors: " + strings.Join(names, ", ")
+	}
+	return told
 }
 
-// comment gives the comment above a method or a service as it was written, without the marks of a
-// comment.
+// comment gives the comment above something as it was written, without the marks of a comment.
 func comment(above protoreflect.Descriptor) string {
 	written := above.ParentFile().SourceLocations().ByDescriptor(above).LeadingComments
 	var lines []string

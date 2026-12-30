@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod agent;
 #[cfg(test)]
+mod orders;
+#[cfg(test)]
 mod programs;
 #[cfg(test)]
 mod protocols;
@@ -30,6 +32,9 @@ const GET_BOOK: &str = "library.books.v1.BooksService/GetBook";
 const TAKE_COPY: &str = "library.books.v1.CopiesService/TakeCopy";
 const LEND_BOOK: &str = "library.loans.v1.LoansService/LendBook";
 const LIST_LOANS: &str = "library.loans.v1.LoansService/ListLoans";
+const ORDER_BOOK: &str = "library.books.v1.OrdersService/OrderBook";
+const GET_ORDER: &str = "library.books.v1.OrdersService/GetOrder";
+const DECIDE_ORDER: &str = "library.books.v1.OrdersService/DecideOrder";
 
 const NOVEL: &str = "pride-and-prejudice";
 /// The library has one copy of it.

@@ -39,7 +39,7 @@ That agents do better work with it than without it is what it is made for, and i
 
 It is built on [Connect RPC](https://connectrpc.com/) and adds only what is missing there:
 
-- **MCP as one more protocol.** A service answers over Connect, gRPC, gRPC-Web and MCP, all at one address. An agent gets as tools those methods that the contract marks for it. It is a package that works with Connect alone, without the rest of the framework: [for connect-rust](mcp/rust) and [for connect-go](mcp/go/connectmcp).
+- **MCP as one more protocol.** A service answers over Connect, gRPC, gRPC-Web and MCP, all at one address. An agent gets as tools those methods that the contract marks for it, and one that knows the tasks of MCP hears by itself how work ends that takes longer than a call. It is a package that works with Connect alone, without the rest of the framework: [for connect-rust](mcp/rust) and [for connect-go](mcp/go/connectmcp).
 - **Options for contracts,** such as `(unisono.signin.v1.callers)`, and extensions that carry them out. [Sign-in](proto/unisono/signin/v1/sign_in.proto) by OAuth 2 and OpenID Connect comes with the framework. Your own ones are made the same way, and the framework need not know of them.
 - **Calls between components.** The generated client of Connect goes through memory in one program and over the network between two, in the name of the same caller.
 - **One chain.** With one more package every call can be seen on its way through all programs, with the lines of the log that belong to it, by [OpenTelemetry](ARCHITECTURE.md#the-chain-of-calls).

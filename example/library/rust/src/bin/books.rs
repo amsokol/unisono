@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use books::Shelf;
+use books::{Orders, Shelf};
 use clap::Parser as _;
 use library::{Arguments, Failed, program, run, serve};
 use unisono::told_to_stop;
@@ -23,6 +23,7 @@ async fn start(arguments: &Arguments, telemetry: Option<Telemetry>) -> Result<()
     let shelf = Shelf::new();
     let books = program.component(shelf.books())?;
     let copies = program.component(shelf.copies())?;
-    let open = program.open(&[books, copies])?;
+    let orders = program.component(Orders::service())?;
+    let open = program.open(&[books, copies, orders])?;
     serve(&program, arguments, open.merge(where_to_sign_in), stop).await
 }

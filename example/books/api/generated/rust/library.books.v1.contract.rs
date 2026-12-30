@@ -8,6 +8,9 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
         ::unisono::Limits::of::<books_service::FindBooks>(),
         ::unisono::Limits::of::<books_service::GetBook>(),
         ::unisono::Limits::of::<copies_service::TakeCopy>(),
+        ::unisono::Limits::of::<orders_service::OrderBook>(),
+        ::unisono::Limits::of::<orders_service::GetOrder>(),
+        ::unisono::Limits::of::<orders_service::DecideOrder>(),
     ],
 };
 
@@ -92,6 +95,91 @@ pub mod copies_service {
         type Answer = crate::proto::library::books::v1::TakeCopyResponse;
         const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
             "/library.books.v1.CopiesService/TakeCopy",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+    }
+}
+
+/// The methods of `library.books.v1.OrdersService`, a type for each.
+#[allow(missing_docs, non_camel_case_types)]
+pub mod orders_service {
+    /// `/library.books.v1.OrdersService/OrderBook` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum OrderBook {}
+
+    impl ::unisono::problem::Problem for OrderBook {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.books.v1.OrdersService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for OrderBook {
+        type Input = crate::proto::library::books::v1::OrderBookRequest;
+        type Answer = crate::proto::library::books::v1::OrderBookResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.OrdersService/OrderBook",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+    }
+
+    /// `/library.books.v1.OrdersService/GetOrder` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum GetOrder {
+        ORDER_NOT_FOUND,
+    }
+
+    impl ::unisono::problem::Problem for GetOrder {
+        const ALL: &'static [Self] = &[Self::ORDER_NOT_FOUND];
+        const SERVICE: &'static str = "library.books.v1.OrdersService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::ORDER_NOT_FOUND => "ORDER_NOT_FOUND",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for GetOrder {
+        type Input = crate::proto::library::books::v1::GetOrderRequest;
+        type Answer = crate::proto::library::books::v1::GetOrderResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.OrdersService/GetOrder",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    /// `/library.books.v1.OrdersService/DecideOrder` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum DecideOrder {
+        ORDER_NOT_FOUND,
+        OWN_ORDER,
+        ALREADY_DECIDED,
+    }
+
+    impl ::unisono::problem::Problem for DecideOrder {
+        const ALL: &'static [Self] = &[Self::ORDER_NOT_FOUND, Self::OWN_ORDER, Self::ALREADY_DECIDED];
+        const SERVICE: &'static str = "library.books.v1.OrdersService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::ORDER_NOT_FOUND => "ORDER_NOT_FOUND",
+                Self::OWN_ORDER => "OWN_ORDER",
+                Self::ALREADY_DECIDED => "ALREADY_DECIDED",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for DecideOrder {
+        type Input = crate::proto::library::books::v1::DecideOrderRequest;
+        type Answer = crate::proto::library::books::v1::DecideOrderResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.OrdersService/DecideOrder",
             ::connectrpc::StreamType::Unary,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
