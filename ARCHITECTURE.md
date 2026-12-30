@@ -92,7 +92,7 @@ Where the two descriptions go is said for each: `openapi=books.openapi.yaml` and
 
 It is the logic behind one or more services: a type with the interface that connect-rust has written from the contract, such as [the desk](example/loans/rust/src/lib.rs) where books are lent.
 
-- **It calls a neighbour** with the client that connect-rust has written, `books.client(CopiesServiceClient::new)`, and does not know where the neighbour is. The crate with the code of a neighbour is for the program alone, and Cargo would not say so: in the example [`deny.toml`](deny.toml) refuses it to everybody else, with `wrappers`.
+- **It calls a neighbour** with the client that connect-rust has written, `books.client(CopiesServiceClient::new)`, and does not know where the neighbour is. The crate with the logic of a neighbour is for the program alone, and Cargo would not say so: [`unisono borders`](README.md#how-to-take-it) finds each such crate by itself and refuses it to everybody else, also for tests.
 - **Its input has been checked** when it arrives, so a field with `required` is there. Rust does not know it: the field is an `Option` all the same.
 - **An error of its own** is a variant of the type that the contract has made for the method, `TakeCopy::NO_COPY_LEFT.with(error)`, so a wrong name does not compile. That of another method does, and goes out as "internal", unless it is one of the same service and this method declares the same name. The name comes as the reason in `google.rpc.ErrorInfo`, the standard detail for it, which programs in any language can read. Both descriptions name the errors of a method, the one for OpenAPI as an enumeration too, and an agent finds the name in the text of the error.
 - **An error of a neighbour** is told apart by the same type, `TakeCopy::of(&error)`, which also looks whose it is: a service in another contract may have an error of the same name. It is none of them when the neighbour is away or has broken. In a `match` without `_` the compiler tells the caller when the method has one more. The logic says what it means for its own caller, as `LendBook::BOOK_NOT_THERE.with(error)`. One that it only passes on goes out as "unavailable", as "took too long" or as "internal", in other words: what a neighbour says, its names, details and headers are not for a stranger. The log has its code and its name.
@@ -265,7 +265,7 @@ mcp/         MCP as one more protocol of Connect
 proto/       the options of the framework
 protoc/      our plugins of protoc, in Go: they write the descriptions, and the code by which Rust takes a contract
 scripts/     the tasks of mise that are longer than one command, in Python
-skills/      what the agents of an application read before they write a contract, a component or an extension, and `unisono`, our program in Go that puts it there
+skills/      what the agents of an application read before they write a contract, a component or an extension, and `unisono`, our program in Go that puts it there and holds the borders between components
 tests/       the example called from outside, the same for every language, contracts that are refused, and code laid out in another way
 ```
 

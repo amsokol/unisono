@@ -11,7 +11,7 @@ license: Apache-2.0
 1. Read the contract of the component and those of its neighbours. They say all that is needed. The code in `generated` is many times as long and says nothing more; its names are in the table below.
 2. Write a test for each rule of the contract and see it fail. In place of a neighbour stands a stand-in, also when the neighbour is there.
 3. Write the logic until the tests pass.
-4. Put the component into the program, `program.component(…)`, and into the list of `open` only when somebody outside may call it: [as here](../../example/library/rust/src/bin/library.rs). A new crate with logic goes into `deny.toml` with `wrappers`, so that nobody but a program takes it.
+4. Put the component into the program, `program.component(…)`, and into the list of `open` only when somebody outside may call it: [as here](../../example/library/rust/src/bin/library.rs).
 
 ## What a name in the contract is in Rust
 
@@ -40,4 +40,4 @@ license: Apache-2.0
 - **Checking first and changing later.** Calls come at the same moment, and two of them see the same last piece. Check and change in one step: under one lock, or in one statement or with the row locked in a database. When a neighbour has to be asked in between, take the place first and give it back when the neighbour refuses. The test makes many such calls at once, many times, because this mistake shows only now and then.
 - **Half of a change.** The program may be killed at any `await`: what has to happen as a whole is one transaction.
 - **Calling a neighbour while the program is put together.** It may not be there yet.
-- **The crate with the logic of a neighbour.** It is in the same workspace and still not for others. Its contract is.
+- **The crate with the logic of a neighbour.** Only a program takes it, and no component, also not for a test: `unisono borders` finds it by itself and refuses it. A test of several components lies in the crate of the program.

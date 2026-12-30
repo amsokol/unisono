@@ -197,7 +197,17 @@ func TestNothingOutsideOfTheApplicationIsChanged(t *testing.T) {
 func TestWhatItIsNotAskedForItDoesNotGuess(t *testing.T) {
 	t.Parallel()
 	program := archive(t, "unisono-component/SKILL.md")
-	for _, arguments := range [][]string{{}, {"skill"}, {"skills", "a", "b"}, {"skills", "--into"}, {"skills", ""}} {
+	for _, arguments := range [][]string{
+		{},
+		{"skill"},
+		{"skills", "a", "b"},
+		{"skills", "--into"},
+		{"skills", ""},
+		{"borders", "library"},
+		{"borders", "--program"},
+		{"borders", "--program", ""},
+		{"borders", "--programs", "library"},
+	} {
 		application := t.TempDir()
 		said, err := run(t, program, application, arguments...)
 		if err == nil || !strings.Contains(said, "unisono skills [<folder>]") {

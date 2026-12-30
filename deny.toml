@@ -50,9 +50,6 @@ deny = [
     # The system says which certificates are good, and no list that is built in.
     { crate = "webpki-root-certs" },
     { crate = "webpki-roots" },
-    # A component knows the contract of a neighbour and never its code: only a program takes both.
-    { crate = "books", wrappers = ["library"] },
-    { crate = "loans", wrappers = ["library"] },
     # Whoever does not take the package for OpenTelemetry gets nothing of it.
     { crate = "unisono-otel", wrappers = ["library"] },
     { crate = "opentelemetry", wrappers = [

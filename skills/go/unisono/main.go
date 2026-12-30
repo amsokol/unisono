@@ -1,5 +1,6 @@
-// unisono puts what comes with this version of the framework into an application. It runs from the
-// archive of a release, where the skills stand beside it.
+// unisono does two things for an application: it puts the skills of this version of the framework into
+// it, which stand beside the program in the archive of a release, and it looks whether its components
+// keep to their borders.
 package main
 
 import (
@@ -17,6 +18,11 @@ import (
 const usage = `unisono skills [<folder>]  puts the skills of this version into the folder, where agents find them,
                            and takes out those of another version. It lies below the one where
                            the command is run, and without it, it is .claude/skills.
+unisono borders [--program <crate>]…
+                           fails when a crate takes the logic of a component and is no program. A
+                           program is a crate with a binary, or one that is named here because it
+                           puts a program together, and it has no logic of its own then. It asks
+                           cargo which crates there are.
 unisono --version          says the version.`
 
 // The skills of the framework begin with it, and those of an application do not.
@@ -24,19 +30,35 @@ const ours = "unisono-"
 
 func main() {
 	version.Answer()
-	into := filepath.Join(".claude", "skills")
+	var err error
 	switch arguments := os.Args[1:]; {
 	case len(arguments) == 1 && arguments[0] == "skills":
-	case len(arguments) == 2 && arguments[0] == "skills" && arguments[1] != "" && arguments[1][0] != '-':
-		into = arguments[1]
+		err = putSkills(filepath.Join(".claude", "skills"))
+	case len(arguments) == 2 && arguments[0] == "skills" && isName(arguments[1]):
+		err = putSkills(arguments[1])
+	case len(arguments) > 0 && arguments[0] == "borders":
+		var programs []string
+		for named := range slices.Chunk(arguments[1:], 2) {
+			if len(named) != 2 || named[0] != "--program" || !isName(named[1]) {
+				stop()
+			}
+			programs = append(programs, named[1])
+		}
+		err = lookAtBorders(programs)
 	default:
-		fmt.Fprintln(os.Stderr, usage)
-		os.Exit(2)
+		stop()
 	}
-	if err := putSkills(into); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "unisono:", err)
 		os.Exit(1)
 	}
+}
+
+func isName(argument string) bool { return argument != "" && argument[0] != '-' }
+
+func stop() {
+	fmt.Fprintln(os.Stderr, usage)
+	os.Exit(2)
 }
 
 func putSkills(into string) error {

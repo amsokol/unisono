@@ -23,7 +23,7 @@ An agent begins each task knowing nothing of the program. It sees what it has re
 
 - **What to read is small and known.** To call a neighbour, an agent reads its contract and none of its code: what a method does, what it takes, how it fails. This does not grow with what lies behind it.
 - **Work goes on side by side.** Once a contract is agreed, one agent writes the logic behind it and another the logic that calls it, each in a folder of its own. Until the neighbour is there, a stand-in with the same interface answers in its place.
-- **A machine finds the mistake, and early.** `buf lint` refuses a contract that says too little. Code that does not fit the contract does not compile. A program in which nobody carries out an option does not start, and an answer that breaks the contract goes to nobody.
+- **A machine finds the mistake, and early.** `buf lint` refuses a contract that says too little, and `unisono borders` a component that takes the code of another one. Code that does not fit the contract does not compile. A program in which nobody carries out an option does not start, and an answer that breaks the contract goes to nobody.
 - **What everybody forgets is not in the logic.** Who calls, the limits of the input and the log are settled around every call, and in the same way for a component that was written in a hurry.
 - **An agent is also who calls.** The same contract gives it tools, with the descriptions and limits that the logic is held to.
 
@@ -139,6 +139,10 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
       sys.exit(subprocess.run(check).returncode)
   '''
 
+  [tasks."lint:borders"]
+  description = "Fail when anyone but a program takes the logic of a component"
+  run = "unisono borders"
+
   [tasks.skills]
   description = "Put the skills of unisono into .claude/skills, where agents find them"
   run = "unisono skills"
@@ -155,6 +159,11 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   plugins:
     - plugin: buf-plugin-unisono
   ```
+
+- **The border between components** is held by `unisono borders`, the task `lint:borders` above, for components in Rust. Cargo lets any crate take any other. This command refuses whoever takes one with the logic of a component and is no program, also when a crate in between hands it on, and also when it is only for tests. Nobody has to write down a new component: a crate has logic when its code says `impl LoansService for …` of a service in a contract, and a program is a crate with a binary, which has no logic of its own when it takes that of others. It sees no code that a macro or a build script writes, so it tells which logic and which programs it has found. What to know of it:
+  - A library that puts a program together, and has no binary, is refused until the task names it: `unisono borders --program <crate>`.
+  - Where no crate has logic, or no program takes it, there is nothing to hold, and it fails. An application that has only contracts so far takes the task with its first component and its program.
+  - A crate with stand-ins for the tests of several components is refused too when it says `impl CopiesService for …`: nobody can tell it from the neighbour. The function `stand_in` needs no such line, and a stand-in that does lies in the tests that need it.
 
 - **The crates** `unisono`, `unisono-otel`, `unisono-sign-in` and `connectrpc-mcp` come by the tag:
 

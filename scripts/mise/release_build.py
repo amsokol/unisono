@@ -1,6 +1,7 @@
 """Build what a release gives out, an archive for each system in target/release-files/.
 
 bin/       our plugins of protoc and buf, and `unisono`, which puts the skills into an application
+           and holds the borders between its components
 licenses/  those of Go and of the modules that are in the programs
 proto/     the options of the framework, which the contracts of an application import
 skills/    what the agents of an application read before they write with the framework

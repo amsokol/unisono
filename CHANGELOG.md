@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Added
+
+- The program `unisono`, which brings the skills, has a second command. `unisono borders` fails when a crate takes the logic of a component in Rust and is no program: directly, by a crate in between, or only for its tests. It finds the crates with logic by itself, so nobody has to write down a new component, and lines with `wrappers` for components in `deny.toml` are needed no more. A library that puts a program together and has no binary is named: `--program <crate>`. The README has the task for an application. The skill for components says that a test takes no neighbour either.
+
 ## 0.7.2 - 2026-12-30
 
 ### Added

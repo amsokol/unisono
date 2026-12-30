@@ -104,6 +104,10 @@ description = "Fail when a contract breaks whoever calls it as it was in the las
 depends = ["plugins"]
 run = "python scripts/mise/lint_breaking.py"
 
+[tasks."lint:borders"]
+description = "Fail when anyone but a program takes the logic of a component"
+run = "go run ./skills/go/unisono borders"
+
 [tasks."lint:go"]
 description = "Lint the Go code, and fail on what its formatter would change"
 run = ["golangci-lint run", "go mod tidy -diff", "go mod verify"]
@@ -201,6 +205,7 @@ depends = [
   "docs:check",
   "fmt:rust",
   "gen:check",
+  "lint:borders",
   "lint:breaking",
   "lint:ci",
   "lint:go",
