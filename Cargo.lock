@@ -225,7 +225,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "books"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "books-api",
  "buffa-types",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "books-api"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "connectrpc-mcp"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "journal"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "buffa",
  "connectrpc",
@@ -1410,7 +1410,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "library"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1447,7 +1447,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "loans"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "books-api",
  "buffa-types",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "loans-api"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -1680,7 +1680,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "packaging"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -2886,7 +2886,7 @@ dependencies = [
 
 [[package]]
 name = "unisono"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2913,7 +2913,7 @@ dependencies = [
 
 [[package]]
 name = "unisono-otel"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "axum",
  "connectrpc",
@@ -2936,7 +2936,7 @@ dependencies = [
 
 [[package]]
 name = "unisono-sign-in"
-version = "0.7.3"
+version = "0.7.2"
 dependencies = [
  "aws-lc-rs",
  "axum",
