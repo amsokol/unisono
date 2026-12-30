@@ -44,9 +44,10 @@ func putSkills(into string) error {
 	if err != nil {
 		return err
 	}
-	// It may be called by a link to it.
-	if program, err = filepath.EvalSymlinks(program); err != nil {
-		return err
+	// It may be called by a link to it. On Windows mise links a folder with a junction, and there Go
+	// gives up. The skills are found through that one too, so the program is taken as it was called.
+	if linked, err := filepath.EvalSymlinks(program); err == nil {
+		program = linked
 	}
 	beside := filepath.Join(filepath.Dir(filepath.Dir(program)), "skills")
 	from := os.DirFS(beside)

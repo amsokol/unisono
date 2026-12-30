@@ -13,7 +13,11 @@ import (
 // What an archive of a release looks like, with the program where it stands there.
 func archive(t *testing.T, files ...string) (program string) {
 	t.Helper()
-	folder := t.TempDir()
+	// The program says its folder without links and, on Windows, without short names.
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	program = filepath.Join(folder, "bin", "unisono")
 	if runtime.GOOS == "windows" {
 		program += ".exe"
@@ -103,6 +107,43 @@ func TestTheSkillsOfThisVersionTakeThePlaceOfTheOldOnes(t *testing.T) {
 			if !strings.Contains(said, line) {
 				t.Errorf("it does not say %q:\n%s", line, said)
 			}
+		}
+	}
+}
+
+// mise links the folder of a version, and somebody else perhaps the program.
+func TestItFindsItsSkillsThroughALink(t *testing.T) {
+	t.Parallel()
+	program := archive(t, "unisono-component/SKILL.md")
+	folder, name := filepath.Dir(filepath.Dir(program)), filepath.Base(program)
+	links := t.TempDir()
+	linked := filepath.Join(links, "linked")
+	if runtime.GOOS == "windows" {
+		junction := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", linked, folder)
+		if said, err := junction.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, said)
+		}
+	} else if err := os.Symlink(folder, linked); err != nil {
+		t.Fatal(err)
+	}
+	// The link goes first, and not what it leads to.
+	t.Cleanup(func() {
+		if err := os.Remove(linked); err != nil {
+			t.Error(err)
+		}
+	})
+	programs := []string{filepath.Join(linked, "bin", name)}
+	// Not everyone may make this one on Windows.
+	if err := os.Symlink(program, filepath.Join(links, name)); err == nil {
+		programs = append(programs, filepath.Join(links, name))
+	}
+	for _, program := range programs {
+		application := t.TempDir()
+		if said, err := run(t, program, application, "skills"); err != nil {
+			t.Errorf("%s: %v\n%s", program, err, said)
+		}
+		if found := files(t, filepath.Join(application, ".claude", "skills")); found != "unisono-component/SKILL.md" {
+			t.Errorf("%s: %s", program, found)
 		}
 	}
 }

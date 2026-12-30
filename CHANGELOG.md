@@ -61,6 +61,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The example tells which orders have been decided, and an agent can subscribe to it.
 - A program leaves its connections to connect-rust, as in 0.6.0. What was built to limit them has been in no release. How many there are is the work of a proxy, and ARCHITECTURE.md says what a program without one does not keep off.
 - A test of a neighbour that answers too late no longer depends on which of two clocks is first.
+- What the systems of GitHub found before 0.7.0 is mended: `unisono skills` finds its skills on Windows also when the folder of its version is linked, as `mise link` does it, the archives are built with the tools that set up an application, and two tests know that Windows takes an answer from the program whole.
 
 ## 0.6.0 - 2026-12-29
 

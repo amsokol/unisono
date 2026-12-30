@@ -52,6 +52,10 @@ mod program {
     /// More than the system takes at once from the one side for the other.
     const MUCH: usize = 24 << 20;
 
+    /// But Windows takes an answer whole, however large it is and however slowly the caller reads. The
+    /// program has nothing to wait for then, and nothing that it could break off.
+    const TAKES_ALL: bool = cfg!(windows);
+
     /// So many books are few bytes on their way, and take more in the memory than a message may usually.
     const MANY: usize = 600_000;
 
@@ -2118,7 +2122,7 @@ mod program {
             sleep(Duration::from_millis(200)).await;
             arrived += call.read_exact(&mut part).await.expect("the next part");
         }
-        assert!(!running.ends.is_finished(), "it waits");
+        assert!(TAKES_ALL || !running.ends.is_finished(), "it waits");
         arrived += call.read_to_end(&mut Vec::new()).await.expect("the rest");
         assert!(arrived > MUCH, "{arrived}");
         running.ends.await.unwrap().expect("a good end");
@@ -2127,7 +2131,7 @@ mod program {
     /// It has left the program, so nothing is at work on its connection any more.
     #[tokio::test]
     async fn an_answer_that_is_taken_slowly_has_the_time_for_a_call() {
-        for (seconds, arrives) in [(50, true), (70, false)] {
+        for (seconds, arrives) in [(50, true), (70, TAKES_ALL)] {
             let much = || async { "x".repeat(MUCH) };
             let much = axum::Router::new().route("/much", axum::routing::get(much));
             let short = |program: Program| program.with_time_to_rest(Duration::from_secs(1));

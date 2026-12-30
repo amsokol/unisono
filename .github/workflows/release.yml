@@ -113,7 +113,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      MISE_ENABLE_TOOLS: go,python
+      # Those that build an archive, and those with which an application is set up from it.
+      MISE_ENABLE_TOOLS: go,python,buf,http:protovalidate
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,7 +122,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install mise, Go and Python
+      - name: Install mise and these tools
         uses: ./.github/actions/mise
 
       - name: Build the archives
