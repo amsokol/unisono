@@ -25,6 +25,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- The roadmap says that the authors of connect-rust are asked about a stop that loses the end of an answer, and where the change lies.
+- The plugin of connect-rust comes from the new address of its project, connectrpc/connect-rust; the files are the same.
+
 ## 0.7.1 - 2026-12-30
 
 ### Changed

@@ -29,7 +29,7 @@ RUSTFLAGS = false
 [tool_alias]
 protoc-gen-buffa = "github:anthropics/buffa"
 protoc-gen-buffa-packaging = "github:anthropics/buffa"
-protoc-gen-connect-rust = "github:anthropics/connect-rust"
+protoc-gen-connect-rust = "github:connectrpc/connect-rust"
 protoc-gen-protovalidate-buffa = "github:mathematic-inc/protovalidate-buffa"
 
 [tools]

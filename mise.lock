@@ -323,31 +323,31 @@ provenance = "github-attestations"
 
 [[tools.protoc-gen-connect-rust]]
 version = "0.10.0"
-backend = "github:anthropics/connect-rust"
+backend = "github:connectrpc/connect-rust"
 specifiers = ["0.10.0"]
 
 [tools.protoc-gen-connect-rust."platforms.linux-arm64"]
 checksum = "sha256:ac2a4e58b98bfaaa273365ec8a901218a489a286b3a8c3296d237e6ce6e55342"
-url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-linux-aarch64"
-url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256492"
+url = "https://github.com/connectrpc/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-linux-aarch64"
+url_api = "https://api.github.com/repos/connectrpc/connect-rust/releases/assets/861256492"
 provenance = "github-attestations"
 
 [tools.protoc-gen-connect-rust."platforms.linux-x64"]
 checksum = "sha256:7172fa9b0056309a3b45f78bdae65be3285f168895c18cc7b1c29197acf0bed3"
-url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-linux-x86_64"
-url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256467"
+url = "https://github.com/connectrpc/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-linux-x86_64"
+url_api = "https://api.github.com/repos/connectrpc/connect-rust/releases/assets/861256467"
 provenance = "github-attestations"
 
 [tools.protoc-gen-connect-rust."platforms.macos-arm64"]
 checksum = "sha256:96df0318f8fe1fd45264968f1449ff847f404c8c65dfcc55964ad5418d6b7be7"
-url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-darwin-aarch64"
-url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256490"
+url = "https://github.com/connectrpc/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-darwin-aarch64"
+url_api = "https://api.github.com/repos/connectrpc/connect-rust/releases/assets/861256490"
 provenance = "github-attestations"
 
 [tools.protoc-gen-connect-rust."platforms.windows-x64"]
 checksum = "sha256:bcc194a0f0412f9866fd7026dd774a09b3ec0b6b3a621e8494cbaacc4ee1067a"
-url = "https://github.com/anthropics/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-windows-x86_64.exe"
-url_api = "https://api.github.com/repos/anthropics/connect-rust/releases/assets/861256486"
+url = "https://github.com/connectrpc/connect-rust/releases/download/v0.10.0/protoc-gen-connect-rust-v0.10.0-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/connectrpc/connect-rust/releases/assets/861256486"
 provenance = "github-attestations"
 
 [[tools.protoc-gen-protovalidate-buffa]]
