@@ -1,3 +1,0 @@
-kind: Internal
-body: 'The newest versions of what is built and tested with: `rmcp` 3.17.1, and in `go.mod` four modules that come through others. What a crate needs at least is the same as before.'
-time: 2026-12-31T11:03:52.260383803+01:00
