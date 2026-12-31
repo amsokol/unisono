@@ -62,7 +62,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - MCP for Go: whoever names a value that an enum does not have hears so. Before, a call of a program went on as if nobody had set the field, and the answer was one to another question, such as all books for a genre that is not there.
 - MCP for Go no longer promises to tell an agent when its list of tools changes, listChanged, nor to send it lines of a log, logging: it never did either. An agent that asks for the list again gets the new one, as before.
 - A traceparent with flags that this version of W3C Trace Context does not have goes on without them, as the standard wants. A program in Rust that makes no steps of its own sent them on as they came.
-- Go: a call whose time is over says deadline_exceeded on a busy machine too, and not now and then canceled.
+- Go: on a busy machine too a call whose time is over says deadline_exceeded, and not now and then canceled, and its work does not begin any more.
 
 ### Internal
 

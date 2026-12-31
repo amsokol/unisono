@@ -649,6 +649,34 @@ func TestATimeThatIsOverIsToldAsThatWhoeverHearsOfItFirst(t *testing.T) {
 	}
 }
 
+// The timer of a context comes late on a busy machine. By then work would have begun of which nobody hears any more.
+func TestNothingIsDoneWhenTheTimeIsOverAndTheContextDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	noted, logic := &seen{}, newSlow()
+	program := around(t, follows{seen: noted})
+	routes, err := program.Open(component(t, program, logic.component))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range map[string]string{
+		getBook: `{"id": "a-book"}`, takeCopy: `{"id": "a-book"}`,
+		"/mcp": `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "GetBook", "arguments": {"id": "a-book"}}}`,
+	} {
+		said, late := httptest.NewRecorder(), overtaken{Context: t.Context(), until: time.Now(), gone: make(chan struct{})}
+		request := httptest.NewRequestWithContext(late, http.MethodPost, path, strings.NewReader(text))
+		request.Header.Set("Content-Type", inJSON)
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		routes.ServeHTTP(said, request)
+		if said.Code != http.StatusGatewayTimeout || !strings.Contains(said.Body.String(), "Nothing was done.") {
+			t.Errorf("%s: %d %s", path, said.Code, said.Body)
+		}
+		noted.expect(t, path, path+" stopped deadline_exceeded")
+	}
+	if len(logic.begun) > 0 {
+		t.Error("something was done")
+	}
+}
+
 // hangsUp lets a call begin, leaves it, and tells how its work has ended.
 func hangsUp(t *testing.T, logic slow, client *connect.Client, path, id string) error {
 	t.Helper()

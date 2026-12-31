@@ -31,7 +31,7 @@ func (p *Program) problems(next connect.ServerFunc) connect.ServerFunc {
 		place, info := problem.Info(said)
 		line := slog.With("part", "unisono/problem", "method", method.Path)
 		switch {
-		case ctx.Err() != nil && isEnd(err, said):
+		case whyOver(ctx) != nil && isEnd(err, said):
 			return over(ctx)
 		case said == nil:
 			// Only the log can say where to look.
@@ -79,7 +79,7 @@ func goesOut(ctx context.Context, path string, err error) error {
 	}
 	said := problem.Find(err)
 	switch {
-	case ctx.Err() != nil && isEnd(err, said):
+	case whyOver(ctx) != nil && isEnd(err, said):
 		return over(ctx)
 	case said == nil:
 		logPlain(ctx, path, err)
@@ -129,8 +129,9 @@ func ended(why error) *connect.Error {
 // over is the error of a call whose context has ended.
 func over(ctx context.Context) *connect.Error { return ended(whyOver(ctx)) }
 
-// whyOver says that the time is over whenever it is. On a busy machine net/http takes the caller of a call that has not
-// arrived in its time for one who has gone, before the context has heard of the time, and then that says "canceled".
+// whyOver is why nobody waits for a call any more, and nil while somebody does. Whether its time is over it asks the
+// clock: on a busy machine the timer of a context comes late. By then work would begin of which nobody hears any more, and
+// net/http has taken a call that did not arrive in its time for one whose caller has gone.
 func whyOver(ctx context.Context) error {
 	if until, limited := ctx.Deadline(); limited && !time.Now().Before(until) {
 		return context.DeadlineExceeded

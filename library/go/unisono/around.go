@@ -145,7 +145,7 @@ func (p *passing) pass(ctx context.Context) error {
 	}
 	p.coming.headersBack()
 	err = p.coming.Send(answer)
-	if err != nil && (ctx.Err() != nil || isOver(named(err).Code())) {
+	if err != nil && (whyOver(ctx) != nil || isOver(named(err).Code())) {
 		// The work is done. That nobody waits for it any more is found out here on some of the ways, through memory a
 		// moment before the context says so, and on others never. Whoever writes down what has been done needs the same
 		// of all.
@@ -174,7 +174,7 @@ func (p *passing) receive(ctx context.Context, request proto.Message) error {
 // begin gives the call its place, unless it comes from inside of the program. Until then nothing has been done.
 func (p *passing) begin(ctx context.Context) (*place, error) {
 	held, err := p.arrival.place(ctx, p.places)
-	if err == nil && ctx.Err() != nil {
+	if err == nil && whyOver(ctx) != nil {
 		held.leave()
 		return nil, tooLate(ctx)
 	}

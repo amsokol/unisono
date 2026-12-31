@@ -54,7 +54,7 @@ func (p *Program) send(
 	}
 	for _, extension := range p.extensions {
 		if err := extension.Send(ctx, call.Header); err != nil {
-			if isOwn := ctx.Err() == nil || !isEnd(err, nil); isOwn && problem.Find(err) == nil {
+			if isOwn := whyOver(ctx) == nil || !isEnd(err, nil); isOwn && problem.Find(err) == nil {
 				logPlain(ctx, call.Path, err)
 			}
 			return nil, err

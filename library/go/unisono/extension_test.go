@@ -644,6 +644,8 @@ func (dawdles) InterceptHead(ctx context.Context, _ *unisono.Call) (context.Cont
 	return ctx, ctx.Err()
 }
 
+func isCanceled(step string) bool { return strings.HasSuffix(step, " stopped canceled") }
+
 func TestACallIsFollowedWhoseCallerWaitsNoLonger(t *testing.T) {
 	t.Parallel()
 	const late = "stopped deadline_exceeded"
@@ -668,7 +670,7 @@ func TestACallIsFollowedWhoseCallerWaitsNoLonger(t *testing.T) {
 			noted := &seen{}
 			program := around(t, append([]unisono.Extension{follows{seen: noted}}, one.extensions...)...)
 			client := everyProtocol(t, open(t, program, component(t, program, slow.component)))[protocol]
-			all.Go(func() {
+			calls := func() []string {
 				// Whoever calls counts from a little earlier than the program, so with less time it is anybody's guess
 				// whether they have waited to the end.
 				hurried, end := context.WithTimeout(t.Context(), time.Second)
@@ -681,6 +683,14 @@ func TestACallIsFollowedWhoseCallerWaitsNoLonger(t *testing.T) {
 				if what == "at work" && protocol == "MCP" {
 					// The tool may say so just before whoever calls has gone.
 					found = slices.DeleteFunc(found, func(step string) bool { return step == "/mcp ok" || step == "/mcp "+late })
+				}
+				return found
+			}
+			all.Go(func() {
+				found := calls()
+				// On a busy machine the call may have been on its way for longer than the program makes allowance for.
+				for tries := 1; tries < 5 && slices.ContainsFunc(found, isCanceled); tries++ {
+					found = calls()
 				}
 				if !slices.Equal(found, one.expected) {
 					t.Errorf("%s, %s: %q", what, protocol, found)

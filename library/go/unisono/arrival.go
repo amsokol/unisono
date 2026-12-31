@@ -232,7 +232,7 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 			if err != nil {
 				return goesOut(ctx, p.mcp, err)
 			}
-			if ctx.Err() != nil {
+			if whyOver(ctx) != nil {
 				err := tooLate(ctx)
 				p.refused(known, p.extensions, call, err)
 				return err

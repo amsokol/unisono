@@ -50,7 +50,7 @@ func (f *followers) how(said *connect.Error) End {
 	switch {
 	case said == nil:
 		return End{}
-	case f.ctx.Err() == nil || !isOver(said.Code()):
+	case whyOver(f.ctx) == nil || !isOver(said.Code()):
 		return End{Err: said}
 	case f.isLate():
 		return End{Err: ended(context.DeadlineExceeded), Stopped: true}
