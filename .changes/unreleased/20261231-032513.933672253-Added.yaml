@@ -1,3 +1,0 @@
-kind: Added
-body: 'MCP for Go: whoever stands before the server says how large a message may be, connectmcp.WithLargestMessage around the context of the request, and a client how large an answer may be, connectmcp.WithLargestAnswer for NewTransport. An answer stays as it was by itself.'
-time: 2026-12-31T03:25:13.933672253+01:00
