@@ -10,7 +10,8 @@ use unisono::{
     Extension, InputCheck, Program, StartError,
     log::{self, Log},
 };
-use unisono_auth::{Auth, Settings, SettingsError};
+use unisono_auth::{Auth, Settings};
+use unisono_authz::{Authz, Thing};
 use unisono_telemetry::Telemetry;
 
 /// What every program has to know.
@@ -28,6 +29,9 @@ pub struct Arguments {
     /// For whom a token has to be meant.
     #[arg(long)]
     pub audience: String,
+    /// Who decides who may do what, by `AuthZEN`, such as `https://rights.example`.
+    #[arg(long)]
+    pub authz: String,
     /// The file of the journal.
     #[arg(long)]
     pub journal: PathBuf,
@@ -48,7 +52,10 @@ pub enum Failed {
     Address(io::Error),
     /// The settings for the sign-in cannot be used.
     #[error(transparent)]
-    Auth(#[from] SettingsError),
+    Auth(#[from] unisono_auth::SettingsError),
+    /// The settings for the permissions cannot be used.
+    #[error(transparent)]
+    Authz(#[from] unisono_authz::SettingsError),
     /// The parts of the program do not fit.
     #[error(transparent)]
     Start(#[from] StartError),
@@ -106,6 +113,8 @@ pub async fn program(
         arguments.mcp_address.clone(),
     ))?;
     let where_to_sign_in = auth.metadata();
+    let everything = Thing::new("application", "library");
+    let authz = Authz::new(&unisono_authz::Settings::new(&arguments.authz, everything))?;
     let mut extensions: Vec<Arc<dyn Extension>> = Vec::new();
     // Before the lines of the calls, so that each belongs to its step.
     if let Some(telemetry) = telemetry {
@@ -115,6 +124,8 @@ pub async fn program(
     extensions.push(Arc::new(auth));
     extensions.push(Arc::new(journal.map_err(Failed::Journal)?));
     extensions.push(Arc::new(InputCheck));
+    // Behind the check, so that nobody is asked about a book whose number is none.
+    extensions.push(Arc::new(authz));
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
     let program = Program::new(name, env!("CARGO_PKG_VERSION"), &contracts, extensions)?;
     Ok((program, where_to_sign_in))

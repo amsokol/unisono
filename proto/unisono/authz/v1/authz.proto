@@ -1,0 +1,61 @@
+edition = "2024";
+
+// Authorization: which permission whoever calls needs. The extension `authz` carries it out: it asks
+// whoever decides, by AuthZEN or by a function of the application, and no answer is a refusal.
+//
+// To call a method and to know that it is there are two rights, and neither is a part of the other.
+// Over Connect a caller knows the methods from the contract. Over MCP they learn from the program which
+// there are, so there the second right counts.
+//
+// As soon as one method of a contract says something here, every other one says with `to_call` what
+// whoever calls needs, except those for everybody, CALLERS_ANYONE. Who holds a permission no contract
+// says.
+package unisono.authz.v1;
+
+import "google/protobuf/descriptor.proto";
+
+// What whoever calls a method needs for it.
+message ToCall {
+  oneof right {
+    // The name of the permission, such as `loans.lend`.
+    string needs = 1;
+    // Whoever the method lets in may call it, and nobody is asked. It is `true`, or not said.
+    bool needs_nothing = 2;
+  }
+  // The one thing that the permission is about, such as the book that is lent. Without it the
+  // permission is one for everything.
+  Thing on = 3;
+}
+
+// One thing, as whoever decides knows it.
+message Thing {
+  // Its kind, such as `book`.
+  string type = 1;
+  // The field of the input that has its number, such as `book_id`: a text or a whole number that is
+  // `required`.
+  string id = 2;
+}
+
+// What whoever asks for a list needs to find a method there.
+message ToSee {
+  oneof right {
+    // The name of the permission, such as `loans.see`.
+    string needs = 1;
+    // Everybody who can ask finds it, also who has not signed in when the program lets them ask. It is
+    // `true`, or not said.
+    bool needs_nothing = 2;
+  }
+}
+
+extend google.protobuf.MethodOptions {
+  // What whoever calls the method needs for it.
+  ToCall to_call = 50140;
+
+  // Who learns from MCP that the method is there: a tool or an event. Without it that is whoever may
+  // call the method, so most methods do not say it. Where the permission to call is one on a single
+  // thing it has to be said, because nobody has named a thing yet when a list is made.
+  //
+  // It hides, and does not protect: whoever knows the name of a method can call it, and then `to_call`
+  // counts.
+  ToSee to_see = 50141;
+}

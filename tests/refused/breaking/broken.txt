@@ -37,3 +37,9 @@ Method "Narrow" may break its callers: its answer always had never_empty_either,
 Method "Narrow" may break its callers: its answer always had one of title, given, which may be missing now.
 Method "Narrow" may break its callers: its answer always had title, which may be missing now.
 Method "Narrow" may break its callers: its answer always had way, which may be missing now.
+Method "Borrow" may break its callers: it needed the permission books.borrow, and now books.take.
+Method "Reserve" may break its callers: it needed no permission, and now books.reserve.
+Method "Renew" may break its callers: its permission was one for everything, and now one on a book by id.
+Method "Return" may break its callers: its permission was one on a book by id, and now one on a copy by id.
+Method "Look" may break its callers: an agent with the permission books.look found it in a list, and now needs books.see.
+Method "Watch" may break its callers: every agent found it in a list, and now needs books.watch.

@@ -17,6 +17,7 @@ import (
 	"github.com/amsokol/unisono/example/journal/go/journal"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	"github.com/amsokol/unisono/extensions/auth/go/auth"
+	"github.com/amsokol/unisono/extensions/authz/go/authz"
 	"github.com/amsokol/unisono/extensions/telemetry/go/telemetry"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
@@ -27,6 +28,8 @@ type Arguments struct {
 	Listen string
 	// Auth says which tokens are good.
 	Auth auth.Settings
+	// Authz says who decides who may do what.
+	Authz authz.Settings
 	// Journal is the file of the journal.
 	Journal string
 	// Telemetry is the collector of OpenTelemetry that gets the steps of the calls and the log. When it is empty they go
@@ -48,6 +51,9 @@ func Run(name string, work Work) int {
 		"the `address` under which agents reach MCP, such as https://library.example/mcp")
 	flag.StringVar(&arguments.Auth.Issuer, "issuer", "", "`who` issues the tokens, as the tokens name it")
 	flag.StringVar(&arguments.Auth.Audience, "audience", "", "for `whom` a token has to be meant")
+	flag.StringVar(&arguments.Authz.Address, "authz", "",
+		"the `address` of whoever decides who may do what, by AuthZEN, such as https://rights.example")
+	arguments.Authz.Everything = authz.Thing{Type: "application", ID: "library"}
 	flag.StringVar(&arguments.Journal, "journal", "", "the `file` of the journal")
 	flag.StringVar(&arguments.Telemetry, "telemetry", "",
 		"the `collector` of OpenTelemetry that gets the steps of the calls and the log, such as http://localhost:4318")
@@ -88,6 +94,10 @@ func run(ctx context.Context, name string, arguments *Arguments, extensions []un
 	if err != nil {
 		return err
 	}
+	rights, err := authz.New(arguments.Authz)
+	if err != nil {
+		return err
+	}
 	written, err := journal.Open(arguments.Journal)
 	if err != nil {
 		return fmt.Errorf("the journal: %w", err)
@@ -95,7 +105,8 @@ func run(ctx context.Context, name string, arguments *Arguments, extensions []un
 	defer func() { err = errors.Join(err, written.Close()) }()
 	program, err := unisono.NewProgram(name, version,
 		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()},
-		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck()))
+		// The rights behind the check, so that nobody is asked about a book whose number is none.
+		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck(), rights))
 	if err != nil {
 		return err
 	}

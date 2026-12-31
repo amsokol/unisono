@@ -59,3 +59,23 @@ func TestEventIsReadHoweverItIsWritten(t *testing.T) {
 		t.Errorf("another option is read as %+v", event)
 	}
 }
+
+func TestPermissionIsReadHoweverItIsWritten(t *testing.T) {
+	needs, kind, id := part(1, []byte("books.lend")), part(1, []byte("book")), part(2, []byte("book_id"))
+	for _, written := range [][]byte{
+		part(ToCall, slices.Concat(needs, part(3, slices.Concat(kind, id)))),
+		slices.Concat(part(ToCall, needs), part(ToSee, part(1, []byte("books.see"))), part(ToCall, part(3, id)), part(ToCall, part(3, kind))),
+	} {
+		said := PermissionOf(method(t, written), ToCall)
+		if said == nil || said.Needs != "books.lend" || said.NeedsNothing || said.On == nil || *said.On != (Thing{"book", "book_id"}) {
+			t.Errorf("%x is read as %+v", written, said)
+		}
+	}
+	nothing := PermissionOf(method(t, part(ToSee, []byte{2 << 3, 1})), ToSee)
+	if nothing == nil || nothing.Needs != "" || !nothing.NeedsNothing || nothing.On != nil {
+		t.Errorf("one that needs nothing is read as %+v", nothing)
+	}
+	if said := PermissionOf(method(t, part(ToSee, needs)), ToCall); said != nil {
+		t.Errorf("another option is read as %+v", said)
+	}
+}

@@ -6,7 +6,7 @@
 use std::{path::Path, sync::Arc};
 
 use books_api::{Book, Genre, TakeCopyResponse, copies_service::TakeCopy};
-use connectrpc::{ConnectError, Router, client::CallOptions};
+use connectrpc::{ConnectError, ErrorCode, Router, client::CallOptions};
 use http::Uri;
 use journal::Journal;
 use loans::Desk;
@@ -18,6 +18,7 @@ use unisono_auth::{
     Auth, Settings,
     test_support::{Issuer, Key},
 };
+use unisono_authz::Authz;
 
 /// The way to the loans in a program with these books, and what a call needs so that a reader makes it.
 async fn loans(
@@ -32,6 +33,10 @@ async fn loans(
         Arc::new(Auth::new(&Settings::new(&issuer.url, "test", mcp)).unwrap()),
         Arc::new(Journal::open(&journal).await.unwrap()),
         Arc::new(InputCheck),
+        // Everybody but Carl may lend a book.
+        Arc::new(Authz::by(async |asked| {
+            Ok::<_, &str>(asked.caller.id != "carl")
+        })),
     ];
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
     let program = Program::new("loans", "0.0.0", &contracts, extensions).unwrap();
@@ -73,6 +78,14 @@ async fn a_book_is_lent_to_whoever_calls() {
         let all = loans.list_loans_with_options(ListLoansRequest::default(), by(reader));
         assert_eq!(all.await.unwrap().into_owned().loans, has, "{reader}");
     }
+}
+
+#[tokio::test]
+async fn no_copy_is_taken_for_whoever_may_not_lend() {
+    let books = stand_in::<TakeCopy>(|_| panic!("a copy is taken"));
+    let (loans, by) = loans("refused", books).await;
+    let refused = loans.lend_book_with_options(dracula(), by("carl")).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::PermissionDenied);
 }
 
 #[tokio::test]

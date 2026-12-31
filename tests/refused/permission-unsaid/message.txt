@@ -1,0 +1,1 @@
+contract.proto:10:3:Method "GetFines" does not say what whoever calls needs, and others of this contract do: set (unisono.authz.v1.to_call).

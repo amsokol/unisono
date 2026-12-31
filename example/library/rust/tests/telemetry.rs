@@ -153,7 +153,12 @@ mod telemetry {
 
     impl Extension for Anything {
         fn options(&self) -> &'static [&'static str] {
-            &["library.journal.v1.journaled", "unisono.auth.v1.callers"]
+            &[
+                "library.journal.v1.journaled",
+                "unisono.auth.v1.callers",
+                "unisono.authz.v1.to_call",
+                "unisono.authz.v1.to_see",
+            ]
         }
     }
 
@@ -431,14 +436,18 @@ mod telemetry {
         address
     }
 
-    /// Carries out the option of the journal by doing nothing.
+    /// Carries out the options of the journal and of the rights by doing nothing.
     struct Journals;
 
     impl Interceptor for Journals {}
 
     impl Extension for Journals {
         fn options(&self) -> &'static [&'static str] {
-            &["library.journal.v1.journaled"]
+            &[
+                "library.journal.v1.journaled",
+                "unisono.authz.v1.to_call",
+                "unisono.authz.v1.to_see",
+            ]
         }
     }
 

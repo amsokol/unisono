@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
+	"github.com/amsokol/unisono/extensions/internal/go/question"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -91,7 +93,7 @@ func GivenOutAt(address string) OwnTokenOption {
 // secret.
 func NewOwnToken(issuer, clientID, secret string, options ...OwnTokenOption) *OwnToken {
 	own := &OwnToken{
-		issuer: client(), place: place{saidBy: issuer}, client: clientID, secret: secret, turn: make(chan struct{}, 1),
+		issuer: question.Client(), place: place{saidBy: issuer}, client: clientID, secret: secret, turn: make(chan struct{}, 1),
 	}
 	for _, set := range options {
 		set(own)
@@ -262,18 +264,16 @@ func (o *OwnToken) fetch(ctx context.Context) (*kept, error) {
 		form.Set("client_id", o.client)
 		form.Set("client_secret", o.secret)
 	}
-	question, err := newQuestion(ctx, http.MethodPost, address, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	question.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	header := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}
 	if !inTheMessage {
-		question.SetBasicAuth(url.QueryEscape(o.client), url.QueryEscape(o.secret))
+		who := url.QueryEscape(o.client) + ":" + url.QueryEscape(o.secret)
+		header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(who)))
 	}
 	// It holds for so long from when it was made, which was not before this.
 	asked := time.Now()
 	var given *kept
-	err = ask(o.issuer, question, func(status int, said []byte) (err error) {
+	request := question.Question{Method: http.MethodPost, Address: address, Header: header, Body: []byte(form.Encode())}
+	err = request.Ask(ctx, o.issuer, tracer(ctx), func(_ string, status int, said []byte) (err error) {
 		if status != http.StatusOK {
 			return fmt.Errorf("the issuer answered %d %s", status, refusal(said))
 		}

@@ -1,0 +1,1 @@
+contract.proto:10:3:Method "GetPrices" needs a permission and lets everybody in: nobody is known there who could have one, so say CALLERS_SIGNED_IN, or needs_nothing.

@@ -19,10 +19,11 @@ use tokio::{
 };
 use tracing::{Instrument as _, info_span, warn};
 use unisono::{End, Follow};
+use unisono_question::whole;
 
 use crate::{
     SettingsError,
-    issuer::{self, Address, whole},
+    issuer::{self, Address},
 };
 
 /// The way in which a program calls others when no person is behind the call, such as in a job of the
@@ -122,7 +123,7 @@ impl OwnToken {
         secret: impl Into<Arc<str>>,
     ) -> Result<Self, SettingsError> {
         Ok(Self {
-            http: issuer::client()?,
+            http: unisono_question::client()?,
             address: Arc::new(Address::SaidBy(issuer.into())),
             client: client.into(),
             secret: secret.into(),
@@ -282,7 +283,7 @@ impl OwnToken {
         // It holds for so long from when it was made, which was not before this.
         let asked = Instant::now();
         let read = async |answer: Response| Ok((answer.status(), answer.bytes().await?));
-        let answer = issuer::ask(ask.body(form), read).await;
+        let answer = unisono_question::ask(ask.body(form), read).await;
         let (status, said) = answer.map_err(|error| whole(&error))?;
         if status != StatusCode::OK {
             let name = refusal(&said).unwrap_or_default();

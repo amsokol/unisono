@@ -1,0 +1,3 @@
+contract.proto:11:3:Method "PayFines" needs a permission on "fine_ids", which is no single text or whole number.
+contract.proto:20:3:Method "Forgive" needs a permission on "fine_id", which another field can take the place of: take it out of its oneof.
+contract.proto:29:3:Method "Doubt" needs a permission on "fine_id", which may be left out: set required.

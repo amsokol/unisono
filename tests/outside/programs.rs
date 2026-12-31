@@ -24,6 +24,7 @@ use tokio::{
 };
 use unisono::problem;
 use unisono_auth::test_support::{Issuer, Key};
+use unisono_authz::test_support::Rights;
 use unisono_telemetry::test_support::Collector;
 
 /// For whom the tokens of the tests are meant.
@@ -139,6 +140,8 @@ pub struct Library {
     /// Who issues the tokens, and the key that signs them.
     pub issuer: Issuer,
     pub key: Key,
+    /// Who may do what. At first everybody may do everything.
+    pub rights: Rights,
     pub http: reqwest::Client,
     journals: Vec<PathBuf>,
     running: Vec<(&'static str, Vec<String>, SocketAddr, Option<Running>)>,
@@ -161,11 +164,14 @@ impl Library {
         let issuer = Issuer::start(AUDIENCE, "a-program").await;
         let key = Key::new("current");
         issuer.publish(Some(vec![key.published()]));
+        let rights = Rights::start().await;
+        rights.give_all();
         let mut library = Self {
             books: String::new(),
             loans: String::new(),
             issuer,
             key,
+            rights,
             http: reqwest::Client::new(),
             journals: Vec::new(),
             running: Vec::new(),
@@ -205,6 +211,7 @@ impl Library {
             ("--mcp-address", format!("http://{address}/mcp")),
             ("--issuer", self.issuer.url.clone()),
             ("--audience", AUDIENCE.to_owned()),
+            ("--authz", self.rights.url.clone()),
             ("--journal", journal.display().to_string()),
         ];
         self.journals.push(journal);

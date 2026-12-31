@@ -1,0 +1,46 @@
+edition = "2024";
+
+package library.fines.v1;
+
+import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
+
+service FinesService {
+  // Tells how much whoever calls has to pay. It does not say what they need for it.
+  rpc GetFines(GetFinesRequest) returns (GetFinesResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+  }
+  // Tells how high fines are. Whoever is a stranger has no permission, so nothing is to be said of any.
+  rpc GetPrices(GetPricesRequest) returns (GetPricesResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
+  }
+}
+
+service DeskService {
+  // Forgives all fines. This one says it.
+  rpc Forgive(ForgiveRequest) returns (ForgiveResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.forgive";
+  }
+  // Tells who sits at the desk. This one too.
+  rpc GetDesk(GetDeskRequest) returns (GetDeskResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs_nothing = true;
+  }
+}
+
+message GetFinesRequest {}
+
+message GetFinesResponse {}
+
+message GetPricesRequest {}
+
+message GetPricesResponse {}
+
+message ForgiveRequest {}
+
+message ForgiveResponse {}
+
+message GetDeskRequest {}
+
+message GetDeskResponse {}

@@ -1,0 +1,18 @@
+edition = "2024";
+
+package library.fines.v1;
+
+import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
+
+service FinesService {
+  // Tells how high fines are.
+  rpc GetPrices(GetPricesRequest) returns (GetPricesResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
+    option (unisono.authz.v1.to_call).needs = "fines.see";
+  }
+}
+
+message GetPricesRequest {}
+
+message GetPricesResponse {}

@@ -24,7 +24,7 @@ An agent begins each task knowing nothing of the program. It sees what it has re
 - **What to read is small and known.** To call a neighbour, an agent reads its contract and none of its code: what a method does, what it takes, how it fails. This does not grow with what lies behind it.
 - **Work goes on side by side.** Once a contract is agreed, one agent writes the logic behind it and another the logic that calls it, each in a folder of its own. Until the neighbour is there, a stand-in with the same interface answers in its place.
 - **A machine finds the mistake, and early.** `buf lint` refuses a contract that says too little, and `unisono borders` a component that takes the code of another one. Code that does not fit the contract does not compile. A program in which nobody carries out an option does not start, and an answer that breaks the contract goes to nobody.
-- **What everybody forgets is not in the logic.** Who calls, the limits of the input and the log are settled around every call, and in the same way for a component that was written in a hurry.
+- **What everybody forgets is not in the logic.** Who calls and what they may do, the limits of the input and the log are settled around every call, and in the same way for a component that was written in a hurry.
 - **An agent is also who calls.** The same contract gives it tools, with the descriptions and limits that the logic is held to.
 
 What this does not give, and nobody should expect:
@@ -40,14 +40,14 @@ That agents do better work with it than without it is what it is made for, and i
 It is built on [Connect RPC](https://connectrpc.com/) and adds only what is missing there:
 
 - **MCP as one more protocol.** A service answers over Connect, gRPC, gRPC-Web and MCP, all at one address. An agent gets as tools those methods that the contract marks for it, one that knows the tasks of MCP hears by itself how work ends that takes longer than a call, and one that knows its events hears what has happened. It is a package that works with Connect alone, without the rest of the framework: [for connect-rust](mcp/rust) and [for connect-go](mcp/go/connectmcp).
-- **Options for contracts,** such as `(unisono.auth.v1.callers)`, and extensions that carry them out. [`auth`](proto/unisono/auth/v1/auth.proto), the sign-in by OAuth 2 and OpenID Connect, comes with the framework. Your own ones are made the same way, and the framework need not know of them.
+- **Options for contracts,** such as `(unisono.auth.v1.callers)`, and extensions that carry them out. Two come with the framework: [`auth`](proto/unisono/auth/v1/auth.proto), the sign-in by OAuth 2 and OpenID Connect, and [`authz`](proto/unisono/authz/v1/authz.proto), which asks by [AuthZEN](https://openid.net/specs/authorization-api-1_0.html) who may call a method, and whose agent hears of it. Your own ones are made the same way, and the framework need not know of them.
 - **Calls between components.** The generated client of Connect goes through memory in one program and over the network between two, in the name of the same caller.
 - **One chain.** With one more package every call can be seen on its way through all programs, with the lines of the log that belong to it, by [OpenTelemetry](ARCHITECTURE.md#the-chain-of-calls).
 - **Descriptions.** From the same contract come a document of OpenAPI and a list of tools and events for MCP.
 
 ## What it does not do
 
-It has no database, no migrations, no jobs, no events between components and no rights. How a component keeps its data and what it does with a call is its own affair.
+It has no database, no migrations, no jobs, no events between components, and it does not know who has which rights: it asks. How a component keeps its data and what it does with a call is its own affair.
 
 It hides no network either: every call of a neighbour can end with "unavailable", and no transaction reaches over two components.
 
@@ -61,6 +61,12 @@ A method of a contract, with an option of an extension of the application's own:
 // Lends a book to whoever calls.
 rpc LendBook(LendBookRequest) returns (LendBookResponse) {
   option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+  option (unisono.authz.v1.to_call).needs = "loans.lend";
+  option (unisono.authz.v1.to_call).on = {
+    type: "book"
+    id: "book_id"
+  };
+  option (unisono.authz.v1.to_see).needs = "loans.see";
   option (unisono.mcp.v1.tool) = true;
   option (unisono.problem.v1.problems) = "BOOK_NOT_THERE";
   option (library.journal.v1.journaled) = "BOOK_LENT";
@@ -167,7 +173,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
   ```yaml
   lint:
-    use: [STANDARD, UNISONO_CALLERS, UNISONO_INPUT_LIMITS, UNISONO_PRESENCE]
+    use: [STANDARD, UNISONO_CALLERS, UNISONO_INPUT_LIMITS, UNISONO_PERMISSIONS, UNISONO_PRESENCE]
     ignore: [.cache/proto]
   breaking:
     use: [PACKAGE, UNISONO_BREAKING]
@@ -184,7 +190,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   - It looks at the `Cargo.toml` and the `go.mod` or `go.work` of the folder where it runs, or above it. An application that has its languages in folders of their own runs it in each.
   - It does not see what a macro or a build script in Rust writes, nor what in Go is built only for another system or with a tag, or is put together inside of a function.
 
-- **The crates** `unisono`, `unisono-auth`, `unisono-telemetry` and `connectrpc-mcp` come by the tag:
+- **The crates** `unisono`, `unisono-auth`, `unisono-authz`, `unisono-telemetry` and `connectrpc-mcp` come by the tag:
 
   ```toml
   [dependencies]
@@ -193,7 +199,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
   The crate of a contract needs others too, the same for every contract, in the versions and with the features that the framework has: take them from the [Cargo.toml](example/books/api/Cargo.toml) of the books and the [one at the root](Cargo.toml).
 
-- **The packages for Go** are one module: `library/go/unisono`, `extensions/auth/go/auth` and `extensions/telemetry/go/telemetry`. A program gets only what it takes of it: without `telemetry` nothing comes along that sends to a collector. The plugins that protobuf and Connect have for Go are tools of the module, in the versions that the framework has, and run as `[go, tool, protoc-gen-go]`:
+- **The packages for Go** are one module: `library/go/unisono`, `extensions/auth/go/auth`, `extensions/authz/go/authz` and `extensions/telemetry/go/telemetry`. A program gets only what it takes of it: without `telemetry` nothing comes along that sends to a collector. The plugins that protobuf and Connect have for Go are tools of the module, in the versions that the framework has, and run as `[go, tool, protoc-gen-go]`:
 
   ```bash
   go get github.com/amsokol/unisono@v<version>

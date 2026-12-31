@@ -1,34 +1,15 @@
 //! The way to the issuer of the tokens, and what it says of itself.
 //!
 //! Each question to it is a step in the chain of the call that asks, and so is the wait for the question
-//! of another call. A step is a span with the field `otel.kind`: who does not send steps anywhere needs
-//! nothing for it.
+//! of another call.
 
-use std::{error::Error, iter, sync::Arc, time::Duration};
+use std::sync::Arc;
 
-use reqwest::{RequestBuilder, Response};
+use reqwest::Response;
 use serde::{Deserialize, de::DeserializeOwned};
 use tokio::sync::{Mutex, OwnedMutexGuard};
-use tracing::{Instrument as _, field::Empty, info_span};
-
-/// What an error says, with all that has led to it. By itself one of reqwest only says at what it
-/// failed, and not that a certificate was not good.
-pub(crate) fn whole(error: &(dyn Error + 'static)) -> String {
-    let causes = iter::successors(Some(error), |&error| error.source());
-    let texts: Vec<_> = causes.map(ToString::to_string).collect();
-    texts.join(": ")
-}
-
-/// A client that asks the issuer.
-pub(crate) fn client() -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(3))
-        // Else an answer could send the secret of the program anywhere.
-        .redirect(reqwest::redirect::Policy::none())
-        // Else the environment could name one, and it would choose who signs in.
-        .no_proxy()
-        .build()
-}
+use tracing::{Instrument as _, info_span};
+use unisono_question::ask;
 
 /// Where the issuer has something.
 #[derive(Clone, Debug)]
@@ -121,59 +102,6 @@ pub(crate) async fn read_from<Said: DeserializeOwned>(
 ) -> Result<Said, reqwest::Error> {
     let read = async |answer: Response| answer.error_for_status()?.json().await;
     ask(http.get(address), read).await
-}
-
-/// Asks the issuer and reads its answer, as one step. The step says where the question went and how it
-/// ended, and nothing of what either side has said: neither a name with a password in the address, nor
-/// what stands there behind the `?`. Nor does the error, which comes into the log.
-pub(crate) async fn ask<Said>(
-    question: RequestBuilder,
-    read: impl AsyncFnOnce(Response) -> Result<Said, reqwest::Error>,
-) -> Result<Said, reqwest::Error> {
-    let (http, question) = question.build_split();
-    let question = question?;
-    let (verb, url) = (question.method().as_str(), question.url());
-    let step = info_span!(
-        "question",
-        otel.name = format!("{verb} {}", url.path()),
-        otel.kind = "client",
-        otel.status_code = Empty,
-        http.request.method = verb,
-        http.response.status_code = Empty,
-        server.address = url.host_str(),
-        server.port = url.port_or_known_default(),
-        error.type = Empty,
-    );
-    let mut status = None;
-    let said = async {
-        let answer = http.execute(question).await?;
-        status = Some(answer.status());
-        read(answer).await
-    };
-    let said = said.instrument(step.clone()).await;
-    if let Some(status) = status {
-        step.record("http.response.status_code", status.as_u16());
-    }
-    let refused = status.filter(|status| status.is_client_error() || status.is_server_error());
-    let why = match (&refused, &said) {
-        (Some(status), _) => Some(status.as_str()),
-        (None, Err(error)) if error.is_timeout() => Some("timeout"),
-        (None, Err(error)) if error.is_connect() => Some("connect"),
-        (None, Err(_)) => Some("_OTHER"),
-        (None, Ok(_)) => None,
-    };
-    if let Some(why) = why {
-        step.record("error.type", why);
-        step.record("otel.status_code", "ERROR");
-    }
-    said.map_err(|mut error| {
-        // The name and the password reqwest has taken out itself.
-        if let Some(address) = error.url_mut() {
-            address.set_query(None);
-            address.set_fragment(None);
-        }
-        error
-    })
 }
 
 /// The turn to ask the issuer. While another call asks, the wait for its answer is a step of this one:

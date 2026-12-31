@@ -10,14 +10,14 @@ use buffa::{
     extension::{ExtensionCodec, codecs::Bool},
 };
 use buffa_descriptor::{
-    DescriptorPool, EnumDescriptor, FieldKind, MessageIndex, ServiceDescriptor, SingularKind,
-    generated::descriptor::MethodOptions,
+    DescriptorPool, EnumDescriptor, FieldKind, MessageDescriptor, MessageIndex, ServiceDescriptor,
+    SingularKind, generated::descriptor::MethodOptions,
 };
 use connectrpc_mcp::METHOD;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::{Limits, StartError};
+use crate::{InputField, Limits, StartError};
 
 /// A contract, as `mise run gen` writes it into the crate of the contract: `CONTRACT`.
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +37,8 @@ pub struct Method {
     /// `/library.books.v1.BooksService/GetBook`
     pub path: String,
     options: MethodOptions,
+    /// Those of its input that hold one text or one whole number, by their names.
+    fields: HashMap<String, InputField>,
     pub(crate) limits: Limits,
 }
 
@@ -45,6 +47,14 @@ impl Method {
     #[must_use]
     pub fn option<Codec: ExtensionCodec>(&self, option: &Extension<Codec>) -> Codec::Output {
         self.options.extension(option)
+    }
+
+    /// The field of its input with this name, for an extension whose option names one. There is none when
+    /// the input has no such field, or when it holds anything but one text or one whole number, or stands
+    /// in a oneof: there another field can take its place.
+    #[must_use]
+    pub fn input_field(&self, name: &str) -> Option<&InputField> {
+        self.fields.get(name)
     }
 
     /// The full name of its service: `library.books.v1.BooksService`.
@@ -90,6 +100,7 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
             let method = Method {
                 path: limits.path.to_owned(),
                 options: method.options().cloned().unwrap_or_default(),
+                fields: fields(pool.message(method.input()), limits),
                 limits: *limits,
             };
             if method.option(&TOOL) == Some(true) {
@@ -114,6 +125,21 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
         }
     }
     Ok(methods)
+}
+
+fn fields(input: &MessageDescriptor, limits: &Limits) -> HashMap<String, InputField> {
+    let fields = input.fields().iter().filter_map(|field| {
+        // Of a oneof the logic has only the one that comes last, and it may be another.
+        let choice = field
+            .oneof_index()
+            .and_then(|index| input.oneofs().get(usize::from(index)));
+        if choice.is_some_and(|choice| !choice.is_synthetic()) {
+            return None;
+        }
+        let read = InputField::of(field, limits.written)?;
+        Some((field.name().to_owned(), read))
+    });
+    fields.collect()
 }
 
 /// `(unisono.mcp.v1.tool)`

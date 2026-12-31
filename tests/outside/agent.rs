@@ -27,7 +27,7 @@ pub struct Agent {
 }
 
 impl Agent {
-    async fn connect(program: &str, token: Option<&str>) -> Self {
+    pub async fn connect(program: &str, token: Option<&str>) -> Self {
         let can = ClientCapabilities::default();
         Self::connect_as(program, token, can, ClientLifecycleMode::Initialize).await
     }
@@ -49,6 +49,11 @@ impl Agent {
         let tools = session.list_all_tools().await.unwrap().into_iter();
         let tools = tools.map(|tool| (tool.name.to_string(), tool)).collect();
         Self { session, tools }
+    }
+
+    /// Whether it finds this tool.
+    pub fn has(&self, tool: &str) -> bool {
+        self.tools.contains_key(tool)
     }
 
     /// The output of the tool, or the text of its error.

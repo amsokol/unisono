@@ -1,0 +1,16 @@
+[package]
+name = "unisono-question"
+description = "How the extensions of unisono ask a service that others run over HTTP"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+reqwest = { workspace = true, features = ["rustls"] }
+tracing.workspace = true

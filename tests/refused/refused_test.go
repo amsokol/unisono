@@ -85,7 +85,7 @@ func refuse(t *testing.T, folder, programs string) map[string][]string {
 	config := inline(t, object{
 		"version": "v2",
 		"modules": []object{{"path": folder}, {"path": "proto"}, {"path": ".cache/proto"}},
-		"lint":    object{"use": []string{"UNISONO_CALLERS", "UNISONO_INPUT_LIMITS", "UNISONO_PRESENCE"}},
+		"lint":    object{"use": []string{"UNISONO_CALLERS", "UNISONO_INPUT_LIMITS", "UNISONO_PERMISSIONS", "UNISONO_PRESENCE"}},
 		"plugins": []object{{"plugin": filepath.Join(programs, "buf-plugin-unisono")}},
 	})
 	if said, good := try(t, "buf", append([]string{"lint", "--config", config}, paths...)...); !good {

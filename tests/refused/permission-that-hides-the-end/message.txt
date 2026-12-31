@@ -1,0 +1,1 @@
+contract.proto:12:3:Method "OrderBook" goes on in GetOrder, and whoever finds the one may not find the other, so their agent would never hear how the work ends: let GetOrder be found with the same permission, in (unisono.authz.v1.to_see), or by everybody.

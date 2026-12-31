@@ -22,6 +22,7 @@ lint:
     # Our own, from buf/buf-plugin-unisono.
     - UNISONO_CALLERS
     - UNISONO_INPUT_LIMITS
+    - UNISONO_PERMISSIONS
     - UNISONO_PRESENCE
   ignore:
     - .cache/proto

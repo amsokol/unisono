@@ -16,6 +16,7 @@ import (
 	"github.com/amsokol/unisono/example/loans/go/loans"
 	"github.com/amsokol/unisono/extensions/auth/go/auth"
 	"github.com/amsokol/unisono/extensions/auth/go/authtest"
+	"github.com/amsokol/unisono/extensions/authz/go/authz"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -51,9 +52,11 @@ func lending(t *testing.T, books books) (by func(reader string) context.Context,
 			t.Error(err)
 		}
 	})
+	// Everybody but Carl may lend a book.
+	rights := authz.By(func(_ context.Context, asked *authz.Question) (bool, error) { return asked.Caller.ID != "carl", nil })
 	program, err := unisono.NewProgram("loans", "0.0.0",
 		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()},
-		[]unisono.Extension{signIn, written, unisono.InputCheck()})
+		[]unisono.Extension{signIn, written, unisono.InputCheck(), rights})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +103,17 @@ func TestABookIsLentToWhoeverCalls(t *testing.T) {
 	}
 	if theirs, err := loans.ListLoans(by("ben"), &loansv1.ListLoansRequest{}); err != nil || len(theirs.GetLoans()) != 0 {
 		t.Errorf("%v, %v", theirs, err)
+	}
+}
+
+func TestNoCopyIsTakenForWhoeverMayNotLend(t *testing.T) {
+	t.Parallel()
+	by, loans := lending(t, books{take: func(*booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
+		t.Error("a copy is taken")
+		return nil, connect.NewError(connect.CodeInternal, "It is not for them.")
+	}})
+	if _, err := loans.LendBook(by("carl"), dracula()); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Error(err)
 	}
 }
 

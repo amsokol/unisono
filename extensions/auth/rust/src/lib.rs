@@ -25,10 +25,10 @@ use http::{
 use serde_json::{Map, Value, json};
 use tracing::info;
 use unisono::{Extension, Follow, Method, Open, Outgoing};
+use unisono_question::whole;
 
 use crate::{
     generated::{__buffa::ext::CALLERS, Callers},
-    issuer::whole,
     token::{Refusal, Tokens},
 };
 

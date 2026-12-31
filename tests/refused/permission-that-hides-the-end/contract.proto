@@ -1,0 +1,125 @@
+edition = "2024";
+
+package library.orders.v1;
+
+import option "buf/validate/validate.proto";
+import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
+import option "unisono/mcp/v1/tool.proto";
+
+service OrdersService {
+  // Orders a book. Whoever finds it need not find GetOrder, and would never hear what became of the order.
+  rpc OrderBook(OrderBookRequest) returns (OrderBookResponse) {
+    option (unisono.mcp.v1.goes_on_in) = "GetOrder";
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "orders.order";
+  }
+
+  // Tells how an order stands.
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "orders.look";
+  }
+}
+
+service RepairsService {
+  // Has a book mended. Whoever finds this one finds the other too.
+  rpc RepairBook(RepairBookRequest) returns (RepairBookResponse) {
+    option (unisono.mcp.v1.goes_on_in) = "GetRepair";
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "repairs.begin";
+  }
+
+  // Tells how a repair stands.
+  rpc GetRepair(GetRepairRequest) returns (GetRepairResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "repairs.look";
+    option (unisono.authz.v1.to_see).needs = "repairs.begin";
+  }
+
+  // Has a cover made. Everybody finds how that stands.
+  rpc MakeCover(MakeCoverRequest) returns (MakeCoverResponse) {
+    option (unisono.mcp.v1.goes_on_in) = "GetCover";
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "covers.make";
+  }
+
+  // Tells how a cover stands.
+  rpc GetCover(GetCoverRequest) returns (GetCoverResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs_nothing = true;
+  }
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  // Nobody has begun yet.
+  STATE_WAITING = 1 [(unisono.mcp.v1.goes_on) = true];
+  // It is done.
+  STATE_DONE = 2;
+}
+
+message Work {
+  string id = 1 [(buf.validate.field).required = true];
+  State state = 2 [(buf.validate.field).required = true];
+}
+
+message OrderBookRequest {}
+
+message OrderBookResponse {
+  Work work = 1 [(buf.validate.field).required = true];
+}
+
+message GetOrderRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+
+message GetOrderResponse {
+  Work work = 1 [(buf.validate.field).required = true];
+}
+
+message RepairBookRequest {}
+
+message RepairBookResponse {
+  Work work = 1 [(buf.validate.field).required = true];
+}
+
+message GetRepairRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+
+message GetRepairResponse {
+  Work work = 1 [(buf.validate.field).required = true];
+}
+
+message MakeCoverRequest {}
+
+message MakeCoverResponse {
+  Work work = 1 [(buf.validate.field).required = true];
+}
+
+message GetCoverRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+
+message GetCoverResponse {
+  Work work = 1 [(buf.validate.field).required = true];
+}

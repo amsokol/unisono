@@ -13,6 +13,8 @@ mod programs;
 #[cfg(test)]
 mod protocols;
 #[cfg(test)]
+mod rights;
+#[cfg(test)]
 mod telemetry;
 #[cfg(test)]
 mod tokens;
@@ -305,6 +307,7 @@ fn a_program_that_cannot_call_its_neighbour_does_not_start() {
             ["--mcp-address", "http://library.test/mcp"],
             ["--issuer", "http://issuer.test"],
             ["--audience", "library"],
+            ["--authz", "http://rights.test"],
             ["--journal", journal.to_str().unwrap()],
             ["--books", books],
         ]

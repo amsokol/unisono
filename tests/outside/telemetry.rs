@@ -73,6 +73,7 @@ fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
     let failed = if take.is_empty() { "" } else { "!" };
     let mut steps = vec![
         format!("{loans} server {LEND_BOOK}{lend}"),
+        format!("  {loans} client POST /access/v1/evaluation"),
         format!("  {loans} client {TAKE_COPY}{take}{failed}"),
     ];
     if form == Form::ApartOverMcp {
@@ -256,6 +257,7 @@ async fn a_call_that_is_refused_or_finds_nobody_is_seen_too() {
     assert_eq!(nobody.refusal(), (503, "unavailable"));
     let expected = [
         step(LEND_BOOK, "unavailable!"),
+        "  loans client POST /access/v1/evaluation".to_owned(),
         format!("  loans client {TAKE_COPY} unavailable!"),
     ];
     seen(3, &expected).await;
@@ -382,7 +384,7 @@ async fn nobody_waits_for_a_collector_that_is_slow() {
     collector.behave(Behaviour::Slow(Duration::from_secs(1)));
     let library = Library::ready(Form::Together, &collector).await;
     takes_no_longer(&library, Form::Together).await;
-    let all = |collector: &Collector| (collector.steps().len() == 600).then_some(());
+    let all = |collector: &Collector| (collector.steps().len() == 800).then_some(());
     collector.until(all).await;
 }
 
@@ -415,7 +417,7 @@ async fn what_was_lost_is_told_when_the_collector_is_back() {
         lines.find(|line| line.contains("takes them again") && line.contains("steps"))
     });
     let again = again.await;
-    assert!(again.contains("lost=3"), "{again}");
+    assert!(again.contains("lost=4"), "{again}");
     // What the way to the collector has to say does not go that way.
     assert!(!collector.raw().contains("collector"));
 }
@@ -455,6 +457,7 @@ fn an_address_that_cannot_be_used_is_refused_at_the_start() {
                 ["--mcp-address", "http://library.test/mcp"],
                 ["--issuer", "http://issuer.test"],
                 ["--audience", "library"],
+                ["--authz", "http://rights.test"],
                 ["--journal", "journal-that-is-never-written.jsonl"],
                 ["--telemetry", wrong],
             ]

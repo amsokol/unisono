@@ -1,0 +1,61 @@
+edition = "2024";
+
+package library.fines.v1;
+
+import option "buf/validate/validate.proto";
+import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
+
+service FinesService {
+  // Pays a fine. Its input has no such field.
+  rpc PayFine(PayFineRequest) returns (PayFineResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.pay";
+    option (unisono.authz.v1.to_call).on = {
+      type: "fine"
+      id: "fine"
+    };
+  }
+  // Forgives a fine. Of which kind the thing is, it does not say.
+  rpc Forgive(ForgiveRequest) returns (ForgiveResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.forgive";
+    option (unisono.authz.v1.to_call).on = {id: "fine_id"};
+  }
+  // Doubts a fine. It names a thing, and no permission.
+  rpc Doubt(DoubtRequest) returns (DoubtResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs_nothing = true;
+    option (unisono.authz.v1.to_call).on = {
+      type: "fine"
+      id: "fine_id"
+    };
+  }
+}
+
+message PayFineRequest {
+  string fine_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+
+message PayFineResponse {}
+
+message ForgiveRequest {
+  string fine_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+
+message ForgiveResponse {}
+
+message DoubtRequest {
+  string fine_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+
+message DoubtResponse {}

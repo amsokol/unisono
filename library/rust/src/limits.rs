@@ -8,7 +8,8 @@
 use std::{borrow::Cow, fmt, sync::Arc};
 
 use buffa::{
-    DecodeOptions, HasMessageView, Message as _, MessageName as _, ViewReborrow, view::OwnedView,
+    DecodeOptions, HasMessageView, Message as _, MessageName as _, ViewReborrow, bytes::Bytes,
+    view::OwnedView,
 };
 use connectrpc::{
     CodecFormat, ConnectError, ErrorDetail, Interceptor, JsonDeserialize, JsonSerialize, Next,
@@ -20,12 +21,14 @@ use protovalidate_buffa::{
 };
 use tracing::error;
 
-use crate::{Extension, Method, Rpc};
+use crate::{Extension, Method, Rpc, input::Written};
 
 /// The limits of a method: those of its input and those of its answer.
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub(crate) path: &'static str,
+    /// The input as proto, for whoever wants one field of it.
+    pub(crate) written: Written,
     input: Check,
     answer: Check,
 }
@@ -54,6 +57,7 @@ impl Limits {
     {
         Self {
             path: Method::SPEC.procedure,
+            written: written::<Method::Input>,
             input: check::<Method::Input>,
             answer: check_own::<Method::Answer>,
         }
@@ -64,6 +68,16 @@ impl fmt::Debug for Limits {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_tuple("Limits").field(&self.path).finish()
     }
+}
+
+fn written<Message>(payload: &Payload) -> Result<Bytes, ConnectError>
+where
+    Message: buffa::Message + JsonSerialize + JsonDeserialize + 'static,
+{
+    if payload.format() == CodecFormat::Proto {
+        return payload.encoded();
+    }
+    Ok(payload.message::<Message>()?.encode_to_bytes())
 }
 
 fn check<Message>(payload: &Payload) -> Result<(), Broken>

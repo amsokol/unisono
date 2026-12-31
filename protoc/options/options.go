@@ -21,6 +21,10 @@ const (
 	GoesOn protowire.Number = 50132
 	// Event is the number of (unisono.mcp.v1.event).
 	Event protowire.Number = 50133
+	// ToCall is the number of (unisono.authz.v1.to_call).
+	ToCall protowire.Number = 50140
+	// ToSee is the number of (unisono.authz.v1.to_see).
+	ToSee protowire.Number = 50141
 )
 
 // The values of Callers.
@@ -71,21 +75,12 @@ type Told struct {
 
 // EventOf gives the event that a method tells, and nil when it tells none.
 func EventOf(method protoreflect.MethodDescriptor) *Told {
-	var written []byte
-	isSaid := false
-	// Each part of it may be said by itself. One behind the other they are the whole message.
-	for value := range said(method, Event, protowire.BytesType) {
-		part, _ := protowire.ConsumeBytes(value)
-		written, isSaid = append(written, part...), true
-	}
+	written, isSaid := message(said(method, Event, protowire.BytesType))
 	if !isSaid {
 		return nil
 	}
 	const name, delivery protowire.Number = 1, 2
-	event := &Told{}
-	for value := range fields(written, name, protowire.BytesType) {
-		event.Name, _ = protowire.ConsumeString(value)
-	}
+	event := &Told{Name: text(written, name)}
 	for value := range fields(written, delivery, protowire.VarintType) {
 		way, _ := protowire.ConsumeVarint(value)
 		event.Delivery = append(event.Delivery, way)
@@ -101,6 +96,54 @@ func EventOf(method protoreflect.MethodDescriptor) *Told {
 		}
 	}
 	return event
+}
+
+// Permission is a unisono.authz.v1.ToCall or a unisono.authz.v1.ToSee: what a method says with ToCall or ToSee.
+type Permission struct {
+	// Needs is its name, and "" when none is named.
+	Needs        string
+	NeedsNothing bool
+	// On is nil when it is about everything.
+	On *Thing
+}
+
+// Thing is what a permission is about: its kind, and the field of the input with its number.
+type Thing struct{ Type, ID string }
+
+// PermissionOf gives what a method says with one of the two, and nil when it says nothing.
+func PermissionOf(method protoreflect.MethodDescriptor, option protowire.Number) *Permission {
+	written, isSaid := message(said(method, option, protowire.BytesType))
+	if !isSaid {
+		return nil
+	}
+	const needs, needsNothing, on, kind, id protowire.Number = 1, 2, 3, 1, 2
+	permission := &Permission{Needs: text(written, needs)}
+	for value := range fields(written, needsNothing, protowire.VarintType) {
+		is, _ := protowire.ConsumeVarint(value)
+		permission.NeedsNothing = is != 0
+	}
+	if thing, isSaid := message(fields(written, on, protowire.BytesType)); isSaid {
+		permission.On = &Thing{Type: text(thing, kind), ID: text(thing, id)}
+	}
+	return permission
+}
+
+// message puts one together of which each part may be said by itself: one behind the other they are the whole.
+func message(parts iter.Seq[[]byte]) (written []byte, isSaid bool) {
+	for value := range parts {
+		part, _ := protowire.ConsumeBytes(value)
+		written, isSaid = append(written, part...), true
+	}
+	return written, isSaid
+}
+
+// text gives the value of a field that is a string, and an empty one when it is not there.
+func text(written []byte, field protowire.Number) string {
+	var last string
+	for value := range fields(written, field, protowire.BytesType) {
+		last, _ = protowire.ConsumeString(value)
+	}
+	return last
 }
 
 // said gives each value that a method, or whatever else has options, says for one of them.

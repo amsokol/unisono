@@ -13,8 +13,9 @@ use tokio::{
     time::Instant,
 };
 use tracing::{Instrument as _, warn};
+use unisono_question::whole;
 
-use crate::issuer::{self, Address, Unread, read_from, whole};
+use crate::issuer::{self, Address, Unread, read_from};
 
 /// How long keys are used.
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +66,7 @@ impl KeySet {
     }
 
     fn with_limits(published: Address, limits: Limits) -> Result<Self, reqwest::Error> {
-        let http = issuer::client()?;
+        let http = unisono_question::client()?;
         Ok(Self {
             http,
             published: Arc::new(published),

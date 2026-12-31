@@ -458,12 +458,16 @@ const file_library_loans_v1_loans_proto_rawDesc = "" +
 	"\x04loan\x18\x01 \x01(\v2\x16.library.loans.v1.LoanB\x06\xbaH\x03\xc8\x01\x01R\x04loan\"\x12\n" +
 	"\x10ListLoansRequest\"A\n" +
 	"\x11ListLoansResponse\x12,\n" +
-	"\x05loans\x18\x01 \x03(\v2\x16.library.loans.v1.LoanR\x05loans2\xed\x01\n" +
-	"\fLoansService\x12z\n" +
-	"\bLendBook\x12!.library.loans.v1.LendBookRequest\x1a\".library.loans.v1.LendBookResponse\"'\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_THERE\x90\xbd\x18\x01\xc2\xc1\x18\tBOOK_LENT\x12a\n" +
-	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\v\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01B\xd6\x01\n" +
+	"\x05loans\x18\x01 \x03(\v2\x16.library.loans.v1.LoanR\x05loans2\xa4\x02\n" +
+	"\fLoansService\x12\xaa\x01\n" +
+	"\bLendBook\x12!.library.loans.v1.LendBookRequest\x1a\".library.loans.v1.LendBookResponse\"W\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_THERE\x90\xbd\x18\x01\xe2\xbd\x18\x1d\x1a\x0f\n" +
+	"\x04book\x12\abook_id\n" +
+	"\n" +
+	"loans.lend\xea\xbd\x18\v\n" +
+	"\tloans.see\xc2\xc1\x18\tBOOK_LENT\x12g\n" +
+	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\x11\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x01B\xd6\x01\n" +
 	"\x14com.library.loans.v1B\n" +
-	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
+	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x1cunisono/authz/v1/authz.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
 var file_library_loans_v1_loans_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_library_loans_v1_loans_proto_goTypes = []any{

@@ -6,6 +6,7 @@ package test.v1;
 import "google/protobuf/duration.proto";
 import option "buf/validate/validate.proto";
 import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
 import option "unisono/mcp/v1/tool.proto";
 import option "unisono/problem/v1/problem.proto";
 
@@ -35,6 +36,57 @@ service BooksService {
       delivery: [DELIVERY_POLL]
     };
   }
+  rpc Borrow(BorrowRequest) returns (BorrowResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "books.take";
+  }
+  rpc Reserve(ReserveRequest) returns (ReserveResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "books.reserve";
+  }
+  rpc Renew(RenewRequest) returns (RenewResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "books.renew";
+    option (unisono.authz.v1.to_call).on = {
+      type: "book"
+      id: "id"
+    };
+  }
+  rpc Return(ReturnRequest) returns (ReturnResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "books.return";
+    option (unisono.authz.v1.to_call).on = {
+      type: "copy"
+      id: "id"
+    };
+  }
+  rpc Look(LookRequest) returns (LookResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.authz.v1.to_call).needs = "books.look";
+    option (unisono.authz.v1.to_see).needs = "books.see";
+  }
+  rpc Watch(WatchRequest) returns (WatchResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.authz.v1.to_call).needs = "books.watch";
+  }
+  rpc Say(SayRequest) returns (SayResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.authz.v1.to_call).needs = "books.say";
+  }
+  rpc Loosen(LoosenRequest) returns (LoosenResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.authz.v1.to_call).needs_nothing = true;
+  }
+  rpc Same(SameRequest) returns (SameResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+    option (unisono.authz.v1.to_call).needs = "books.same";
+    option (unisono.authz.v1.to_see).needs = "books.same";
+  }
 }
 
 message OpenRequest {}
@@ -43,6 +95,69 @@ message RefuseRequest {}
 message RefuseResponse {}
 message HelpRequest {}
 message HelpResponse {}
+message BorrowRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message BorrowResponse {}
+message ReserveRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message ReserveResponse {}
+message RenewRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message RenewResponse {}
+message ReturnRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message ReturnResponse {}
+message LookRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message LookResponse {}
+message WatchRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message WatchResponse {}
+message SayRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message SayResponse {}
+message LoosenRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message LoosenResponse {}
+message SameRequest {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 40
+  ];
+}
+message SameResponse {}
 
 message NarrowRequest {
   option (buf.validate.message).cel_expression = "this.days > 1";

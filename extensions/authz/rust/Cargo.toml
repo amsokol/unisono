@@ -1,0 +1,45 @@
+[package]
+name = "unisono-authz"
+description = "The extension of unisono that asks who may do what: AuthZEN, or a function of the application"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Somebody who decides, made up for tests. Never in a program.
+test_support = ["dep:axum", "tokio/net"]
+
+[dependencies]
+unisono.workspace = true
+unisono-auth.workspace = true
+unisono-question.workspace = true
+
+axum = { workspace = true, optional = true }
+buffa.workspace = true
+connectrpc.workspace = true
+futures-util.workspace = true
+http.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+books-api.workspace = true
+loans-api.workspace = true
+unisono = { workspace = true, features = ["test_support"] }
+unisono-auth = { workspace = true, features = ["test_support"] }
+
+axum.workspace = true
+buffa-descriptor.workspace = true
+buffa-types.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
+tracing-subscriber.workspace = true

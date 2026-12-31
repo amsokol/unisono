@@ -1,0 +1,3 @@
+contract.proto:11:3:Method "PayFine" needs a permission on "fine", and its input has no field of this name.
+contract.proto:20:3:Method "Forgive" needs a permission on a thing and does not say of which kind it is: set type in on.
+contract.proto:26:3:Method "Doubt" needs nothing, so it has no thing that a permission is about: leave on out.

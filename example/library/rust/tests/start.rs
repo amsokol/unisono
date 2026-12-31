@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod start {
-    use std::{env::temp_dir, process, sync::Arc, time::Duration};
+    use std::{convert::Infallible, env::temp_dir, process, sync::Arc, time::Duration};
 
     use books::Shelf;
     use buffa::{Message as _, MessageField, UnknownField, UnknownFieldData, UnknownFields};
@@ -12,6 +12,7 @@ mod start {
     use serde_json::Value;
     use unisono::{Contract, Extension, InputCheck, Program, StartError};
     use unisono_auth::{Auth, Settings};
+    use unisono_authz::Authz;
 
     const CONTRACTS: [Contract; 2] = [books_api::CONTRACT, loans_api::CONTRACT];
 
@@ -26,12 +27,17 @@ mod start {
         Arc::new(Journal::open(&temp_dir().join(name)).await.unwrap())
     }
 
-    /// With the check of the input, which every contract here needs.
+    /// Everybody may do everything.
+    fn authz() -> Arc<dyn Extension> {
+        Arc::new(Authz::by(async |_| Ok::<_, Infallible>(true)))
+    }
+
+    /// With the check of the input and the rights, which the contracts here need.
     fn program(
         contracts: &[Contract],
         mut extensions: Vec<Arc<dyn Extension>>,
     ) -> Result<Program, StartError> {
-        extensions.push(Arc::new(InputCheck));
+        extensions.extend([Arc::new(InputCheck) as Arc<dyn Extension>, authz()]);
         Program::new("library", "0.0.0", contracts, extensions)
     }
 
@@ -52,7 +58,18 @@ mod start {
         let without_auth = why(program(&CONTRACTS, vec![journal().await]));
         let option = "has the option unisono.auth.v1.callers";
         assert!(without_auth.contains(option), "{without_auth}");
-        let others = vec![journal().await, auth()];
+        let without_authz = Program::new(
+            "library",
+            "0.0.0",
+            &CONTRACTS,
+            vec![journal().await, auth(), Arc::new(InputCheck)],
+        );
+        assert_eq!(
+            why(without_authz),
+            "/library.loans.v1.LoansService/LendBook has the option unisono.authz.v1.to_call, and \
+             no extension of the program carries it out"
+        );
+        let others = vec![journal().await, auth(), authz()];
         let without_check = Program::new("library", "0.0.0", &CONTRACTS, others);
         assert_eq!(
             why(without_check),

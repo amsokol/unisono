@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/amsokol/unisono/extensions/auth/go/authtest"
+	"github.com/amsokol/unisono/extensions/internal/go/question"
 )
 
 // publishes answers for an issuer without a network, so that a test can let an hour pass.
@@ -259,7 +260,7 @@ func TestAnAnswerThatIsNoneChangesNoKeys(t *testing.T) {
 	}{
 		"nothing": {http.StatusOK, ""}, "a page": {http.StatusOK, "<html>"}, "another document": {http.StatusOK, `{"issuer":"a"}`},
 		"an error": {http.StatusInternalServerError, string(good)}, "a way elsewhere": {http.StatusFound, string(good)},
-		"a large one": {http.StatusOK, `{"about":"` + strings.Repeat("a", mostOfAnAnswer) + `",` + string(good[1:])},
+		"a large one": {http.StatusOK, `{"about":"` + strings.Repeat("a", question.MostOfAnAnswer) + `",` + string(good[1:])},
 	} {
 		answer := &answers{http.StatusOK, string(good)}
 		keys := keysOf(answer)
@@ -308,7 +309,7 @@ func TestAnErrorOfTheIssuerSaysWhereItWasAndNoSecretOfTheAddress(t *testing.T) {
 			t.Errorf("%s: %v", expected, err)
 		}
 	}
-	const none = "an address of the issuer is none of http:// or https://"
+	const none = "the address is none of http:// or https://"
 	for _, wrong := range []string{"http://secret\n", "secret", "secret://issuer.test/keys", "http:///secret", "http://issuer.test:secret/keys"} {
 		if err := readFrom(t.Context(), &http.Client{}, wrong, &described{}); err == nil || err.Error() != none {
 			t.Errorf("%q: %v", wrong, err)
@@ -341,7 +342,7 @@ func TestWhyTheIssuerCannotBeAskedIsSaid(t *testing.T) {
 		if strings.HasSuffix(address, "/b") {
 			ctx = hurried
 		}
-		if err := readFrom(ctx, client(), address, &described{}); err == nil || !strings.Contains(err.Error(), expected) {
+		if err := readFrom(ctx, question.Client(), address, &described{}); err == nil || !strings.Contains(err.Error(), expected) {
 			t.Errorf("%s: %v", expected, err)
 		}
 	}
@@ -369,7 +370,7 @@ func TestTheDocumentIsBelowTheNameOfTheIssuer(t *testing.T) {
 // One that only the environment names would choose who signs in.
 func TestNoProxyIsAskedForTheIssuer(t *testing.T) {
 	t.Parallel()
-	if transport, is := client().Transport.(*http.Transport); !is || transport.Proxy != nil {
+	if transport, is := question.Client().Transport.(*http.Transport); !is || transport.Proxy != nil {
 		t.Error("it is that of the environment")
 	}
 }

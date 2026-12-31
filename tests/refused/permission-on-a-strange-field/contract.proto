@@ -1,0 +1,80 @@
+edition = "2024";
+
+package library.fines.v1;
+
+import option "buf/validate/validate.proto";
+import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
+
+service FinesService {
+  // Pays fines. Which of them the permission is about, nobody can say.
+  rpc PayFines(PayFinesRequest) returns (PayFinesResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.pay";
+    option (unisono.authz.v1.to_call).on = {
+      type: "fine"
+      id: "fine_ids"
+    };
+  }
+  // Forgives a fine or a person, and the one takes the other out.
+  rpc Forgive(ForgiveRequest) returns (ForgiveResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.forgive";
+    option (unisono.authz.v1.to_call).on = {
+      type: "fine"
+      id: "fine_id"
+    };
+  }
+  // Doubts a fine. Which one, may be left out.
+  rpc Doubt(DoubtRequest) returns (DoubtResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.doubt";
+    option (unisono.authz.v1.to_call).on = {
+      type: "fine"
+      id: "fine_id"
+    };
+  }
+  // Sees a fine by a number that is a whole one. This one is good.
+  rpc GetFine(GetFineRequest) returns (GetFineResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "fines.see";
+    option (unisono.authz.v1.to_call).on = {
+      type: "fine"
+      id: "number"
+    };
+  }
+}
+
+message PayFinesRequest {
+  repeated string fine_ids = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.max_items = 9,
+    (buf.validate.field).repeated.items.string.max_len = 40
+  ];
+}
+
+message PayFinesResponse {}
+
+message ForgiveRequest {
+  oneof whom {
+    string fine_id = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.max_len = 40
+    ];
+    string person_id = 2 [(buf.validate.field).string.max_len = 40];
+  }
+}
+
+message ForgiveResponse {}
+
+message DoubtRequest {
+  string fine_id = 1 [(buf.validate.field).string.max_len = 40];
+}
+
+message DoubtResponse {}
+
+message GetFineRequest {
+  int64 number = 1 [(buf.validate.field).required = true];
+}
+
+message GetFineResponse {}

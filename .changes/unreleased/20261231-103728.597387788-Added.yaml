@@ -1,0 +1,3 @@
+kind: Added
+body: 'buf lint has one more rule, UNISONO_PERMISSIONS: as soon as one method of a contract names a permission, every other one says what it needs or that it needs nothing, the thing that a permission is about has a field that is always there, a tool never leaves open who finds it, and whoever finds one whose work goes on finds the one that tells how it ends. UNISONO_BREAKING names a permission that has changed. An application that names its rules one by one adds the new one to its buf.yaml.'
+time: 2026-12-31T10:37:28.597387788+01:00

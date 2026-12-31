@@ -34,7 +34,7 @@ import (
 // around makes a program with these extensions, and with those that take the options which are left.
 func around(t *testing.T, extensions ...unisono.Extension) *unisono.Program {
 	t.Helper()
-	program, err := started(both, append(extensions, journal, signIn, limits)...)
+	program, err := started(both, append(extensions, all...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

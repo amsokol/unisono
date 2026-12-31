@@ -35,6 +35,13 @@ var lintRules = []*check.RuleSpec{
 		Handler: check.RuleHandlerFunc(checkInputLimits),
 	},
 	{
+		ID:      "UNISONO_PERMISSIONS",
+		Default: true,
+		Purpose: "Checks that a method says which permission it needs when others do, and that somebody can be asked for it.",
+		Type:    check.RuleTypeLint,
+		Handler: check.RuleHandlerFunc(checkPermissions),
+	},
+	{
 		ID:      "UNISONO_PRESENCE",
 		Default: true,
 		Purpose: "Checks that a field knows whether it was set, so that a zero is sent and not left out.",

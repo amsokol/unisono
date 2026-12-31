@@ -24,6 +24,7 @@ var (
 	}
 	breakingRules = []*check.RuleSpec{
 		breaks("UNISONO_CALLERS_NO_FEWER", "Checks that whoever could call a method still can.", checkFewerCallers),
+		breaks("UNISONO_PERMISSION_SAME", "Checks that whoever has the permission for a method still has it, and an agent still finds it.", checkOtherPermission),
 		breaks("UNISONO_PROBLEM_NO_DELETE", "Checks that a method still has the errors that its callers look for.", checkGoneProblems),
 		breaks("UNISONO_TOOL_NO_DELETE", "Checks that an agent still has the tools that it had.", checkGoneTool),
 		breaks("UNISONO_EVENT_NO_DELETE", "Checks that an agent still hears of the events that it has subscribed to.", checkGoneEvent),
@@ -61,6 +62,54 @@ func checkFewerCallers(is, was protoreflect.MethodDescriptor) ([]string, error) 
 		return []string{"anyone could call it, and now only who has signed in"}, nil
 	}
 	return nil, nil
+}
+
+// checkOtherPermission says nothing of a method that names its first permission: how it was protected before nobody
+// can see, and whoever decides gives the permission before the program asks for it.
+func checkOtherPermission(is, was protoreflect.MethodDescriptor) ([]string, error) {
+	now, then := options.PermissionOf(is, options.ToCall), options.PermissionOf(was, options.ToCall)
+	if then == nil || now == nil {
+		return nil, nil
+	}
+	var other []string
+	switch {
+	case now.Needs == "":
+	case then.Needs == "":
+		other = append(other, "it needed no permission, and now "+now.Needs)
+	case now.Needs != then.Needs:
+		other = append(other, "it needed the permission "+then.Needs+", and now "+now.Needs)
+	case about(now) != about(then):
+		other = append(other, "its permission was one "+about(then)+", and now one "+about(now))
+	}
+	finds, found := whoFinds(is), whoFinds(was)
+	isSaid := options.PermissionOf(is, options.ToSee) != nil || options.PermissionOf(was, options.ToSee) != nil
+	switch {
+	// Without a word for it whoever may call it finds it, and of that something is said already.
+	case !isSaid, finds == "", finds == found:
+	case found == "":
+		other = append(other, "every agent found it in a list, and now needs "+finds)
+	default:
+		other = append(other, "an agent with the permission "+found+" found it in a list, and now needs "+finds)
+	}
+	return other, nil
+}
+
+func about(permission *options.Permission) string {
+	if permission.On == nil {
+		return "for everything"
+	}
+	return "on a " + permission.On.Type + " by " + permission.On.ID
+}
+
+// whoFinds gives the permission by which an agent finds a method, and "" when it needs none.
+func whoFinds(method protoreflect.MethodDescriptor) string {
+	if toSee := options.PermissionOf(method, options.ToSee); toSee != nil {
+		return toSee.Needs
+	}
+	if toCall := options.PermissionOf(method, options.ToCall); toCall != nil {
+		return toCall.Needs
+	}
+	return ""
 }
 
 func checkGoneProblems(is, was protoreflect.MethodDescriptor) ([]string, error) {

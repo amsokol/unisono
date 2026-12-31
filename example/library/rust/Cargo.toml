@@ -19,6 +19,7 @@ loans.workspace = true
 loans-api.workspace = true
 unisono.workspace = true
 unisono-auth.workspace = true
+unisono-authz.workspace = true
 unisono-telemetry.workspace = true
 
 axum.workspace = true
@@ -31,6 +32,7 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 [dev-dependencies]
 unisono = { workspace = true, features = ["test_support"] }
 unisono-auth = { workspace = true, features = ["test_support"] }
+unisono-authz = { workspace = true, features = ["test_support"] }
 unisono-telemetry = { workspace = true, features = ["test_support"] }
 
 base64.workspace = true

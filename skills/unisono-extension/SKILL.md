@@ -1,6 +1,6 @@
 ---
 name: unisono-extension
-description: Write an extension of a program with unisono in Rust or in Go, something that stands around every call such as a journal, rights or a transaction, with an option of its own for contracts, or that decides which tools of MCP an agent gets to see. Use before writing an interceptor or a new option.
+description: Write an extension of a program with unisono in Rust or in Go, something that stands around every call such as a journal, a limit or a transaction, with an option of its own for contracts, or that decides which tools of MCP an agent gets to see. Use before writing an interceptor or a new option.
 license: Apache-2.0
 ---
 
@@ -15,10 +15,11 @@ The journal is a whole one. [Its option](../../example/journal/proto/library/jou
 | What each step is for | [the trait `Extension`](../../library/rust/src/extension.rs) | [the interface `Extension`](../../library/go/unisono/extension.go) |
 | What the names look like | `intercept_head` | `InterceptHead`, with `unisono.BaseExtension` in the type for the steps that it does not need |
 | Who calls | `Caller::of` | `auth.CallerOf(ctx)` |
+| What a field of the input holds that the option names | `method.input_field(name)`, a text or a whole number | `method.Input()`, the description of the message |
 
 In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
 
-1. Ask whether it is one: a contract can say it in a word, and it is done in the same way for every method. What one component needs is its logic.
+1. Ask whether it is one: a contract can say it in a word, and it is done in the same way for every method. What one component needs is its logic. And look whether the framework has it: sign-in, rights, the log and the chain of calls come with it. Where only the answer to "may they do this?" is your own, give `authz` a function.
 2. Write the option: a field of `google.protobuf.MethodOptions` or `FieldOptions` with a number from 50000 to 99999 that no other option has, those of [unisono](../../proto/unisono) among them.
 3. Write a test with a contract that uses it wrongly, and see that the program starts all the same.
 4. Write the code: name the option in `options`, or no program with it starts, and refuse in `check` what cannot be right.

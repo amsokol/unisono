@@ -39,6 +39,9 @@ type Method struct {
 // Nobody may change them.
 func (m *Method) Options() *descriptorpb.MethodOptions { return m.options }
 
+// Input describes what the method takes, for an extension whose option names a field of it.
+func (m *Method) Input() protoreflect.MessageDescriptor { return m.input.Descriptor() }
+
 // methods are those of all contracts of a program, by their paths.
 type methods map[string]*Method
 

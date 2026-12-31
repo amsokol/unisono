@@ -1,0 +1,3 @@
+contract.proto:11:3:Method "GetFines" names no permission: say needs, or needs_nothing = true, in (unisono.authz.v1.to_call).
+contract.proto:16:3:Method "Forgive" names no permission: say needs, or needs_nothing = true, in (unisono.authz.v1.to_call).
+contract.proto:21:3:Method "GetDesk" names no permission: say needs, or needs_nothing = true, in (unisono.authz.v1.to_see).

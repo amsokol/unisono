@@ -1,0 +1,3 @@
+kind: Added
+body: 'An extension can read the field of the input that its option names, before the logic runs: `Method::input_field` in Rust gives a text or a whole number, whatever form the call has, and `Method.Input` in Go the description of the message.'
+time: 2026-12-31T10:37:28.756205928+01:00

@@ -20,6 +20,7 @@ import (
 	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	authv1 "github.com/amsokol/unisono/library/go/generated/unisono/auth/v1"
+	authzv1 "github.com/amsokol/unisono/library/go/generated/unisono/authz/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -40,7 +41,8 @@ var (
 	limits  = unisono.InputCheck()
 	signIn  = takes{options: []protoreflect.ExtensionType{authv1.E_Callers}}
 	journal = takes{options: []protoreflect.ExtensionType{journalv1.E_Journaled}}
-	all     = []unisono.Extension{journal, signIn, limits}
+	rights  = takes{options: []protoreflect.ExtensionType{authzv1.E_ToCall, authzv1.E_ToSee}}
+	all     = []unisono.Extension{journal, signIn, limits, rights}
 	both    = []unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()}
 )
 
@@ -145,9 +147,10 @@ func TestAnOptionThatNoExtensionCarriesOut(t *testing.T) {
 		t.Fatalf("the control: nothing is missing: %v", err)
 	}
 	for option, without := range map[string][]unisono.Extension{
-		"/library.books.v1.CopiesService/TakeCopy has the option library.journal.v1.journaled": {signIn, limits},
-		"/library.books.v1.BooksService/FindBooks has the option unisono.auth.v1.callers":      {journal, limits},
-		"library.books.v1.FindBooksRequest.title has the option buf.validate.field":            {journal, signIn},
+		"/library.books.v1.CopiesService/TakeCopy has the option library.journal.v1.journaled": {signIn, limits, rights},
+		"/library.books.v1.BooksService/FindBooks has the option unisono.auth.v1.callers":      {journal, limits, rights},
+		"/library.loans.v1.LoansService/LendBook has the option unisono.authz.v1.to_call":      {journal, signIn, limits},
+		"library.books.v1.FindBooksRequest.title has the option buf.validate.field":            {journal, signIn, rights},
 	} {
 		_, err := started(both, without...)
 		refused(t, err, option+nobody)
@@ -176,12 +179,12 @@ func TestAnOptionThatOnlyHasTheNumberOfAnother(t *testing.T) {
 // A program that needs both can have neither.
 func TestTwoOptionsWithOneNumber(t *testing.T) {
 	t.Parallel()
-	_, err := started(both, journal, takes{options: []protoreflect.ExtensionType{option("shelf", 50200)}}, signIn, limits)
+	_, err := started(both, journal, takes{options: []protoreflect.ExtensionType{option("shelf", 50200)}}, signIn, limits, rights)
 	if expected := "two options cannot be told apart: "; err == nil || !strings.HasPrefix(err.Error(), expected) {
 		t.Errorf("expected: %s\nsaid:     %v", expected, err)
 	}
 	// Two extensions may look after the same one.
-	if _, err := started(both, journal, takes{options: []protoreflect.ExtensionType{journalv1.E_Journaled}}, signIn, limits); err != nil {
+	if _, err := started(both, journal, takes{options: []protoreflect.ExtensionType{journalv1.E_Journaled}}, signIn, limits, rights); err != nil {
 		t.Error(err)
 	}
 }
@@ -245,7 +248,7 @@ func (saysWho) Check(method *unisono.Method) error {
 
 func TestAMethodOfWhichAnExtensionWantsMore(t *testing.T) {
 	t.Parallel()
-	if _, err := started(both, journal, saysWho{signIn}, limits); err != nil {
+	if _, err := started(both, journal, saysWho{signIn}, limits, rights); err != nil {
 		t.Fatalf("the control: every method says it: %v", err)
 	}
 	silent := changed(func(file *descriptorpb.FileDescriptorProto) { file.Service[1].Method[0].Options = nil })

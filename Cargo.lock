@@ -1436,6 +1436,7 @@ dependencies = [
  "tracing",
  "unisono",
  "unisono-auth",
+ "unisono-authz",
  "unisono-telemetry",
 ]
 
@@ -1459,6 +1460,7 @@ dependencies = [
  "tokio",
  "unisono",
  "unisono-auth",
+ "unisono-authz",
 ]
 
 [[package]]
@@ -2931,6 +2933,40 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unisono",
+ "unisono-question",
+]
+
+[[package]]
+name = "unisono-authz"
+version = "0.8.0"
+dependencies = [
+ "axum",
+ "books-api",
+ "buffa",
+ "buffa-descriptor",
+ "buffa-types",
+ "connectrpc",
+ "futures-util",
+ "http",
+ "loans-api",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unisono",
+ "unisono-auth",
+ "unisono-question",
+]
+
+[[package]]
+name = "unisono-question"
+version = "0.8.0"
+dependencies = [
+ "reqwest",
+ "tracing",
 ]
 
 [[package]]

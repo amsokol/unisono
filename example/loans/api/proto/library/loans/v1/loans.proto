@@ -6,6 +6,7 @@ import "google/protobuf/timestamp.proto";
 import option "buf/validate/validate.proto";
 import option "library/journal/v1/journal.proto";
 import option "unisono/auth/v1/auth.proto";
+import option "unisono/authz/v1/authz.proto";
 import option "unisono/mcp/v1/tool.proto";
 import option "unisono/problem/v1/problem.proto";
 
@@ -14,6 +15,12 @@ service LoansService {
   // Lends a book to whoever calls.
   rpc LendBook(LendBookRequest) returns (LendBookResponse) {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs = "loans.lend";
+    option (unisono.authz.v1.to_call).on = {
+      type: "book"
+      id: "book_id"
+    };
+    option (unisono.authz.v1.to_see).needs = "loans.see";
     option (unisono.mcp.v1.tool) = true;
     option (unisono.problem.v1.problems) = "BOOK_NOT_THERE";
     option (library.journal.v1.journaled) = "BOOK_LENT";
@@ -23,6 +30,7 @@ service LoansService {
   rpc ListLoans(ListLoansRequest) returns (ListLoansResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.authz.v1.to_call).needs_nothing = true;
     option (unisono.mcp.v1.tool) = true;
   }
 }

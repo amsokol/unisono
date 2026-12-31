@@ -137,7 +137,10 @@ impl Program {
             .copied()
             .collect();
         let methods = read(contracts, &carried_out)?;
-        for method in methods.values() {
+        // In an order, so that a program which cannot start says the same each time.
+        let mut all: Vec<_> = methods.values().collect();
+        all.sort_unstable_by(|one, other| one.path.cmp(&other.path));
+        for method in all {
             for extension in &extensions {
                 extension.check(method).map_err(|why| StartError::Method {
                     method: method.path.clone(),

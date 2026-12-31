@@ -20,6 +20,8 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 | ------------------------------ | ---------------------------------------------------------- | ------------------------------------- |
 | `(buf.validate.field)`         | the limits of a field, and that it has to be there         | the extension [`InputCheck`](#the-limits), with [protovalidate](https://protovalidate.com/) |
 | `(unisono.auth.v1.callers)`    | who may call the method; every method says it              | the extension [`auth`](#an-extension) |
+| `(unisono.authz.v1.to_call)`   | which permission whoever calls the method needs            | the extension [`authz`](#who-may-do-what) |
+| `(unisono.authz.v1.to_see)`    | which one whoever is to find the method in a list of MCP needs | the extension [`authz`](#who-may-do-what) |
 | `(unisono.problem.v1.problems)` | the names of its errors, by which a program tells them apart | the framework                         |
 | `(unisono.mcp.v1.tool)`        | the method is a tool for an agent                          | [MCP](#mcp)                           |
 | `(unisono.mcp.v1.goes_on_in)`  | the work goes on after the answer, and which method tells how it stands | [MCP](#mcp)              |
@@ -46,7 +48,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 Others have written their code against a contract, so what has been released only grows. `buf breaking` holds it against the last release, in the example by [one script](scripts/mise/lint_breaking.py). The rules of buf, `PACKAGE`, see what has gone or has another type. Our own, `UNISONO_BREAKING`, see what buf cannot know:
 
 - an error that the method had, a tool that an agent had and an event that it had are still there;
-- whoever could call a method still can;
+- whoever could call a method still can, and an agent that found it in a list still does: its permissions have the same names and are about the same. A method that names its first one breaks nobody here, because nobody can see what kept strangers away before;
 - a method takes whatever it took: no limit of its input is narrower or new, and no new field has to be there. How two patterns stand to each other, or a pattern and a longest length, nobody can see, so such a change is named too: it _may_ take less. So is the same limit in other words, such as `const` written as `in`;
 - what an answer always had, it still has: a field, one of several, a list that is not empty.
 
@@ -165,6 +167,7 @@ err = program.Serve(ctx, listener, routes)                        // until ctx e
 - **A neighbour in the same program gets the time and the end of the call, and the headers that the logic gives to its client,** as one elsewhere does. Text that is not UTF-8 does not reach it either. Of what the logic keeps in its `context` it learns nothing.
 - **A stand-in** is a type with `Unimplemented…Handler` of connect-go inside and only those methods that a test needs. The program holds it to the contract too.
 - **[An extension](#an-extension)** is a type with `unisono.BaseExtension` inside and the steps of [`Extension`](library/go/unisono/extension.go) that it needs, which are those of Rust. What one finds out it puts into the `context`, for the logic, for those further inside, and for its own `Send`. An error of its own gets a name by `contract.WithProblem(err, "", "TOO_MANY_CALLS")`, and `unisono.ProblemName(err)` reads that of any error. With the library come `unisono.InputCheck()` and `unisono.LogCalls()`, and the [journal](example/journal/go/journal/journal.go) of the example is there too.
+- **What somebody may do** is asked by the package [`authz`](extensions/authz/go/authz/authz.go): `authz.New(authz.Settings{…})`, or `authz.By(function)`. The tests of an application say with [`authztest`](extensions/authz/go/authztest/authztest.go) who may do what.
 - **The sign-in** is an extension in a package of its own, [`auth`](extensions/auth/go/auth/auth.go): `auth.New(auth.Settings{…})` goes into the list, and `routes.Handle(signIn.Metadata())` opens the document that tells an agent where to sign in. It takes the same tokens as in Rust. `auth.CallerOf(ctx)` says who calls. The tests of an application sign in with [`authtest`](extensions/auth/go/authtest/authtest.go), an issuer made up for them.
 - **A neighbour is called in the name of whoever the `context` names,** also from a goroutine that the logic has begun; in Rust a task of its own calls in nobody's name. When the call is over, its `context` is cancelled, and no call goes out with it any more. Work that goes on takes `context.WithoutCancel(ctx)`: it calls in the name of the same person for as long as their token holds, or, with `own.During(…)` around it, in that of the program.
 - **A program calls in its own name** with the `context` that `own.During(ctx)` gives, where `own` is an `auth.NewOwnToken(issuer, client, secret)`. All else is [as in Rust](#an-extension).
@@ -180,14 +183,14 @@ err = program.Serve(ctx, listener, routes)                        // until ctx e
 - **It answers until the `context` of `Serve` ends,** which `signal.NotifyContext` makes of a signal of the system. The calls that have begun do not hear of it, and have the time to finish. The last answer over HTTP/2 is not cut off as [in Rust](ROADMAP.md#1-a-stop-loses-no-answer): the program waits up to five seconds for its caller to take it and to close the connection. Whoever takes the answer of a method for longer than a call may take, 60 seconds, loses the rest of it and the connection.
 - **An `http.ResponseWriter` of the application's own** around the routes needs the method `Unwrap`, as [`http.ResponseController`](https://pkg.go.dev/net/http#ResponseController) has it: without it a call that never arrives is not answered, and its connection stays. `Serve` has to get the routes as `Open` has given them, with nothing around them: only then what a `ServeMux` refuses by itself is refused before it is read, and the extensions see each message to the address of MCP, whatever its verb.
 - **A server of the application's own** can take the routes too, such as one that listens at several addresses. For gRPC without TLS it has to be told to speak HTTP/2: `server.Protocols.SetUnencryptedHTTP2(true)`, and `SetHTTP1(true)` for the others. How long a call may take to arrive, and its answer to be taken, the program says for each, so the `ReadTimeout` and the `WriteTimeout` of the server do not count at its addresses. At the address of MCP its `ServeMux` refuses every verb but `GET` and `POST` by itself, and only with `Serve` do the extensions hear of it.
-- **The log** is `slog.Default()`. Its lines have the parts below as `part`, such as `unisono/limits`, for the sign-in `unisono/auth` and for the way to the collector `unisono/telemetry`, and beside it the method. The handler of a program goes into another one, `slog.New(unisono.NewLogHandler(handler))`: it gives every line that is written with the `context` of a call, `slog.InfoContext(ctx, …)`, its method, and with `LogCalls` its number as `trace`. That handler says by its level which lines it takes, and `unisono.AtMost("unisono/places", unisono.NoLines)` after it takes fewer of one part. What the server of Go itself has to say comes with the part `net/http`. An error of an extension that is not of Connect, or that a neighbour has given it, is treated as one of the logic, in `unisono/problem` too.
+- **The log** is `slog.Default()`. Its lines have the parts below as `part`, such as `unisono/limits`, for the sign-in `unisono/auth`, for the rights `unisono/authz` and for the way to the collector `unisono/telemetry`, and beside it the method. The handler of a program goes into another one, `slog.New(unisono.NewLogHandler(handler))`: it gives every line that is written with the `context` of a call, `slog.InfoContext(ctx, …)`, its method, and with `LogCalls` its number as `trace`. That handler says by its level which lines it takes, and `unisono.AtMost("unisono/places", unisono.NoLines)` after it takes fewer of one part. What the server of Go itself has to say comes with the part `net/http`. An error of an extension that is not of Connect, or that a neighbour has given it, is treated as one of the logic, in `unisono/problem` too.
 - **[The chain of calls](#the-chain-of-calls)** goes to a collector with the package [`telemetry`](extensions/telemetry/go/telemetry/telemetry.go): `telemetry.Start(…)` gives `sends.Calls()` for the list of extensions, `sends.LogHandler(handler)` to put into `NewLogHandler`, and `sends.Finish()` for when `Serve` has ended. The tests of an application see the steps with [`telemetrytest`](extensions/telemetry/go/telemetrytest/telemetrytest.go), a collector made up for them.
 - **A step of the logic** is one of OpenTelemetry that is made from the `context`, `ctx, step := trace.SpanFromContext(ctx).TracerProvider().Tracer("library").Start(ctx, "close a key")`, and all that is said of it goes along. Without a collector it costs nothing and goes nowhere. Outside of any call it begins with `sends.TracerProvider()`. `otel.Tracer(…)` makes no step unless the program says `otel.SetTracerProvider(sends.TracerProvider())`.
 - **Of a wrong message of more than 16 KiB only the first mistake is named.** Everything that is wrong with one of 4 MB would take more than a gigabyte of memory.
 
 ### The log
 
-The library writes a few lines by itself, and none of them holds what a call says. A program that wants fewer names the part, such as `Log::new(…).with_at_most("unisono::places", LevelFilter::OFF)`; in the same way it makes any other library quieter. With the extension `log::Calls`, each line that is written during a call says its number and its method, whatever else the log leaves out:
+The library writes a few lines by itself, and none of them holds what a call says; only the reason that [`authz`](#who-may-do-what) writes down is in the words of whoever decides, and they know what they were asked. A program that wants fewer names the part, such as `Log::new(…).with_at_most("unisono::places", LevelFilter::OFF)`; in the same way it makes any other library quieter. With the extension `log::Calls`, each line that is written during a call says its number and its method, whatever else the log leaves out:
 
 | Part | What it writes |
 | --- | --- |
@@ -199,6 +202,7 @@ The library writes a few lines by itself, and none of them holds what a call say
 | `unisono::panic` | where the code broke |
 | `unisono::health` | why the program is not ready |
 | `unisono_auth` | a call without a good token is refused; the keys of the issuer cannot be read; the program gets no token of its own |
+| `unisono_authz` | a call is refused, with the permission and what whoever decides has said of it; a tool or an event is not shown, when they have said why; nobody can say who may do it |
 | `unisono_telemetry` | the collector does not take what is sent, takes it again, or got more than can be sent; the last of it did not arrive |
 | `unisono::log` | the line of each call, only with the extension `log::Calls` |
 
@@ -208,10 +212,10 @@ axum, hyper, rmcp and others print whole calls when they are asked for details, 
 
 ### The chain of calls
 
-A program that takes the package [`unisono-telemetry`](extensions/telemetry/rust), or [`telemetry`](extensions/telemetry/go/telemetry) in Go, sends to a collector of OpenTelemetry what it does: each call is a step in a chain that goes through all programs, and each line of the log belongs to the step in which it was written. The program names [the one address](#the-addresses) to which both go, and says in whose name. Whoever does not take the package gets none of its dependencies, except that the sign-in of Go takes the interface of OpenTelemetry, by which it makes its steps, and nothing that sends them.
+A program that takes the package [`unisono-telemetry`](extensions/telemetry/rust), or [`telemetry`](extensions/telemetry/go/telemetry) in Go, sends to a collector of OpenTelemetry what it does: each call is a step in a chain that goes through all programs, and each line of the log belongs to the step in which it was written. The program names [the one address](#the-addresses) to which both go, and says in whose name. Whoever does not take the package gets none of its dependencies, except that `auth` and `authz` of Go take the interface of OpenTelemetry, by which they make their steps, and nothing that sends them.
 
 - **A step** is a call that the program answers, one that goes out to a neighbour, also in the same program, and a message to the address of MCP, in which the call of the tool is a step again. The names are those of the [conventions for Connect](https://opentelemetry.io/docs/specs/semconv/rpc/connect-rpc/).
-- **What a call waits for at the issuer of the tokens** is a step of it too: each question, by its path and with the names of the [conventions for HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/), or `wait for the issuer` while another call asks. A token that is renewed while the old one holds stops no call, so it is a chain of its own. The issuer hears of no chain.
+- **What a call waits for at the issuer of the tokens, or at whoever decides about the rights,** is a step of it too: each question, by its path and with the names of the [conventions for HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/), or `wait for the issuer` while another call asks. A token that is renewed while the old one holds stops no call, so it is a chain of its own. The issuer hears of no chain.
 - **A step of the logic** is a span of `tracing` with the field `otel.kind`, `info_span!("close a key", otel.kind = "internal")`, and its fields go along. Any other span stays in the program, because `#[instrument]` writes down the arguments of a function.
 - **The lines** are those that the log takes, with the method of their call. The steps go also when the log takes only errors.
 - **A step has failed** when the program has broken, and not when there is no such book. For whoever has asked a neighbour every error is one.
@@ -233,7 +237,7 @@ All of them are at the one address of the program:
 | `/.well-known/oauth-protected-resource/mcp`, with the address of MCP at its end | tells an agent where to sign in (RFC 9728) | the application, `routes.merge(auth.metadata())`, in Go `routes.Handle(signIn.Metadata())` |
 | any that the application says, such as `/health/live` and `/health/ready` | whether the program runs, and whether it can work: `{"status":"UP"}`, or 503 and `DOWN`. What it needs for its work, the application checks; however many ask at once, one check is at work | the application, `.route("/health/ready", health::ready(check))`, in Go `routes.Handle("GET /health/ready", unisono.Ready(check))` |
 
-A program itself calls its neighbours, the issuer of the sign-in, and the collector of OpenTelemetry when it names one: `/v1/traces` and `/v1/logs` there, over `http://`. The issuer names in its document where its keys are and where it gives out tokens, which may be another host; when it is at `https://` itself, these have to be so too. Nothing else that an answer says takes the program anywhere.
+A program itself calls its neighbours, the issuer of the sign-in, whoever decides about the rights when a program takes `authz`, and the collector of OpenTelemetry when it names one: `/v1/traces` and `/v1/logs` there, over `http://`. The issuer names in its document where its keys are and where it gives out tokens, which may be another host; when it is at `https://` itself, these have to be so too. Nothing else that an answer says takes the program anywhere.
 
 ## An extension
 
@@ -257,20 +261,64 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 
 **What an agent gets to see, the extensions say.** By itself everybody gets the same list, all that the contracts mark. An extension that knows who may do what leaves out what is not for whoever asks: a reader finds no tool for writing off a book, and the model reads no description that is of no use to it. When an agent asks for the list of the tools or of the events, or what the program is about, `visible_in_mcp` of each extension is asked once for the whole list, the first of them first. Each gets what the one before has left, so what one leaves out no other brings back, and one that says nothing of it leaves the list as it is. The comment of a service is told as long as something of the service is seen, and no sentence is cut out of it. When nobody can say it, the agent gets that error and no list.
 
-- **To hide is not to protect.** Whoever knows the name of a tool can call it. The call passes the extensions as ever, and `intercept_head` has to refuse it.
+- **To hide is not to protect.** Whoever knows the name of a tool can call it, and one that names a wrong field hears which there are. The call passes the extensions as ever, and they have to refuse it.
 - **To see and to call are two rights.** An account that collects the tools of all programs may see every one and call none. That whoever may call a method also sees it, the extension has to know.
-- **unisono knows no rights,** so none of its own extensions leaves anything out, and no option of it says who sees what. An extension of the application reads its own option there, the same as in `intercept_head`. The answer may lie with a neighbour, which is asked in the name of whoever asks.
+- **Of the extensions of the framework [`authz`](#who-may-do-what) alone leaves something out.** One of the application can do it too: it reads its own option there, the same as in `intercept_head`. The answer may lie with a neighbour, which is asked in the name of whoever asks.
 - **A new right shows when the agent asks again.** The list of the tools and what the program tells of itself say that they are for one person and may change at any time, `cacheScope` `private` and `ttlMs` 0; for a list of events MCP has no word for it. Nothing tells an agent that its list has changed, and the program does not promise it. Claude Code asks when it connects.
 
-Five come with the framework, and the [journal](example/journal) belongs to the example. One with a package of its own has one name everywhere, `auth` or `telemetry`: the folder, the package in Go, the crate with `unisono-` before it, and its options.
+Six come with the framework, and the [journal](example/journal) belongs to the example. One with a package of its own has one name everywhere, `auth`, `authz` or `telemetry`: the folder, the package in Go, the crate with `unisono-` before it, and its options.
 
-- **`auth`, the sign-in,** is told the whole address under which agents reach MCP, and checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair. The tests of an application sign in with `unisono_auth::test_support`, an issuer made up for them, behind the feature `test_support`.
+- **`auth`, the sign-in,** is told the whole address under which agents reach MCP, and checks a token of OAuth 2 that an issuer of OpenID Connect gave out: its signature, issuer, audience and time. Only RS256 is taken. Every program checks it itself, also a neighbour. A token that is not good never gets in, not even where strangers do. The keys of the issuer are kept for 5 minutes, and for up to an hour when the issuer is not there. Its certificate is checked by the system, or on Linux by the list that the system has: none is built in, so an image of a container has to bring one, such as the package `ca-certificates`. What a caller may do is not its affair but that of `authz`. The tests of an application sign in with `unisono_auth::test_support`, an issuer made up for them, behind the feature `test_support`.
+- **`authz`, the rights,** asks whoever decides whether a caller may do what the contract names: [below](#who-may-do-what). The tests of an application say who may do what with `unisono_authz::test_support`.
 - **`InputCheck`** refuses an input that breaks a limit of the contract: [below](#the-limits).
 - **`log::Calls`** writes [a line](#the-log) for each call, however it ends, and gives a number to one that brings none. The number goes along to the neighbours. A call that was stopped has `canceled` or `deadline_exceeded`, or `internal` when an extension has broken. At the address of MCP only a message that ends badly has a line: a tool has the one of its method.
 - **`telemetry`** sends the steps of the calls and the log to a collector of OpenTelemetry: [above](#the-chain-of-calls). The tests of an application see them with `unisono_telemetry::test_support`, a collector made up for them. An extension of another kind that makes steps itself says in `follow` in which one everything is done; in Go `call.Belongs(ctx)` tells it where the step belongs, and `unisono.WithTrace` makes it the place of all that is done inside.
 - **Problems** lets only those names of errors out that the method declares, and adds of which service they are. Every program has it, next to the logic. An error of an extension it does not see: the extension names it by a type of its own with the trait [`Problem`](library/rust/src/problem.rs), and no contract lists it.
 
 **A program calls in its own name where it says so,** and never by itself: else a mistake would give a person the rights of the program. `own.during(async { … })`, with an `OwnToken` of the package for the sign-in, does a piece of work so, such as a job of the night. Whatever calls a neighbour in it takes a token of the program along, which the issuer gives by the client credentials of OAuth 2, and the neighbour sees the program as the one who calls. The components in between need not know of it. The issuer is asked when the first token is needed, once for all who wait, and again from half of the life of a token on, while the old one is used: so an issuer that is away for a moment stops nobody whose token still holds. A job that runs once a day has none any more, and tries again itself. When there is no token, the call does not go out and ends with `unavailable`, and the log says why, but never the secret. When a neighbour refuses a token before its time, that call fails, and the next one takes a new token. `own.get()` gives a token for a service that is no neighbour, and `own.forget(…)` throws away one that was refused there. It is the same token, so a service that others run is asked in the name of another client, one that the neighbours do not let in.
+
+### Who may do what
+
+**There are two rights, and neither is a part of the other:** to call a method, `to_call`, and to know that it is there, `to_see`. Over Connect a caller knows the methods from the contract. An agent hears of them from the program, so there the second right decides what it knows of. The [loans](example/loans/api/proto/library/loans/v1/loans.proto) name both: an agent finds the tool that lends a book when its person has `loans.see`, and whether they may lend this one is asked when it calls.
+
+```proto
+option (unisono.authz.v1.to_call).needs = "loans.lend";
+option (unisono.authz.v1.to_call).on = { type: "book" id: "book_id" };
+option (unisono.authz.v1.to_see).needs = "loans.see";
+```
+
+- **`needs`** names a permission. **`on`** says of which one thing it is one, by the kind and by the field of the input that has its number. Without it the permission is one for everything.
+- **Without `to_see` whoever may call a method finds it.** Whoever decides hears whether it is to `call` or to `see`, so they can still tell the two apart. With `on` a tool or an event has to say `to_see`: nobody has named a book yet when a list is made.
+- **A method that needs no permission says `needs_nothing`.** As soon as one method of a contract names something, all others do, or one that was forgotten would be open. Only a method for everybody, `CALLERS_ANYONE`, says nothing and may name no permission: nobody is known there who could have it.
+- **Work that goes on after the answer is told by a second method,** and the description of the first one names it. So whoever finds the first finds the second too, by the same permission or without any. That they may call it for their own work, whoever decides has to see to, or their agent never hears of the end.
+- **`UNISONO_PERMISSIONS`,** a rule for `buf lint`, looks after all this. When a program starts, the extension refuses what would leave a method open, or could be read in two ways.
+- **Who has a permission no contract says,** and neither do the settings of a program. Roles, groups and kinds of callers belong to whoever decides.
+
+**Whoever decides is asked by [AuthZEN 1.0](https://openid.net/specs/authorization-api-1_0.html),** at the address in the settings, `/access/v1/evaluation` behind it. The question for a loan:
+
+```json
+{
+  "subject": { "type": "user", "id": "anna", "properties": { "client": "claude-code" } },
+  "action": { "name": "loans.lend", "properties": { "to": "call" } },
+  "resource": { "type": "book", "id": "dracula" }
+}
+```
+
+- **The subject** is the caller whom [`auth`](#an-extension) knows, with the program that they use. `X-Request-ID` is the number of the chain that the call belongs to, the same as in [the log](#the-log), so all questions of one call have the same. The `context` of the standard is left out. **The resource** of a permission for everything is what the program says in its settings, such as `application` and `library`, because the standard wants one in each question.
+- **A list of tools or events** takes one question for all permissions in it, `/access/v1/evaluations`. Where only the first address is there, each permission has a question of its own, 8 side by side.
+- **Tried so far** is [OpenFGA](https://openfga.dev/docs/interacting/authzen) 1.23, where it is an experiment: its address has `/stores/<id>` at the end, a permission is a relation of the kind, and a condition finds the word `call` or `see` as `action_to`.
+- **The program says who it is,** when whoever decides wants to know that, with the [token of its own](#an-extension) that the settings can name.
+- **Where nobody speaks AuthZEN,** a function of the application gives the answer, `Authz::by(…)`, such as by the groups of a directory. It gets the same question and has the same time, and no contract changes for it. Go stops no function, so there it has to look at its `context`.
+
+**No answer is a refusal.** Neither is an error a yes, nor an answer that comes after 3 seconds. Whoever may not hears `permission_denied` and nothing of the reason; when nobody could say it, `unavailable`, and an agent gets that in place of a list. The reason is in [the log](#the-log). No answer is kept, so a permission that is taken away is gone with the next call, for the price of a question for each.
+
+**Whoever decides slowly holds up the program.** With `on` a call waits for its answer in the [place](#a-program) that it has, so when they hang, a hundred such calls let nobody else in for 3 seconds. A permission for everything is asked for before a call has its place, so `with_calls_at_once` is no limit for these questions: whoever decides can get as many as there are calls that come.
+
+**The permission of a neighbour counts too.** Its method asks for its own in the name of the same caller, and a refusal there comes back as "internal", unless the logic says what it means. So whoever gets the permission to lend needs the one that taking a copy asks for as well.
+
+**Somebody who has not signed in** has no permission. In a program that lets them ask for a list they find what needs none, and nobody is asked.
+
+**In the list of the program it stands inside of `auth`,** which says who calls, and of `InputCheck`, so that nobody is asked of a book whose number is wrong. A permission for everything is asked for before the call is read. One on a thing is asked for after it, and a caller who may not and sends a wrong input reads first what is wrong with it.
 
 ### The limits
 
@@ -310,7 +358,7 @@ Common to all are the contracts, what the rules of buf say, the two descriptions
 .github/     a release: the checks on every system, and the archives
 buf/         our plugin of buf, in Go: the rules that `buf lint` and `buf breaking` hold contracts to
 example/     a library that lends books: its contracts, two components, an extension of its own, and the programs
-extensions/  the code of the extensions that come with the framework
+extensions/  the code of the extensions that come with the framework, and in `internal` what they share
 library/     what a program is made with
 mcp/         MCP as one more protocol of Connect
 proto/       the options of the framework

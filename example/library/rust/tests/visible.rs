@@ -51,7 +51,12 @@ mod visible {
 
     /// The least that the contract needs behind these extensions.
     fn with_the_rest(mut extensions: Vec<Arc<dyn Extension>>) -> Vec<Arc<dyn Extension>> {
-        let left: &[&str] = &["library.journal.v1.journaled", "unisono.auth.v1.callers"];
+        let left: &[&str] = &[
+            "library.journal.v1.journaled",
+            "unisono.auth.v1.callers",
+            "unisono.authz.v1.to_call",
+            "unisono.authz.v1.to_see",
+        ];
         extensions.push(Arc::new(Ignores(left)));
         extensions.push(Arc::new(InputCheck));
         extensions

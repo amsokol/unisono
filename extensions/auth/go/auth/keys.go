@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/amsokol/unisono/extensions/internal/go/question"
 )
 
 const (
@@ -46,7 +48,7 @@ func newKeySet(settings Settings) *keySet {
 	if settings.Keys == "" {
 		published.saidBy = settings.Issuer
 	}
-	return &keySet{issuer: client(), published: published, turn: make(chan struct{}, 1)}
+	return &keySet{issuer: question.Client(), published: published, turn: make(chan struct{}, 1)}
 }
 
 var errNotOfTheIssuer = notValid("its key is not one of the issuer")

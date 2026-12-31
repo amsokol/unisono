@@ -25,6 +25,7 @@ jiff.workspace = true
 journal.workspace = true
 unisono = { workspace = true, features = ["test_support"] }
 unisono-auth = { workspace = true, features = ["test_support"] }
+unisono-authz.workspace = true
 
 http.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
