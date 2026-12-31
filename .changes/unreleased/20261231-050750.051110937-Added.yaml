@@ -1,3 +1,0 @@
-kind: Added
-body: 'MCP for Go: an agent that knows the tasks of MCP hears by itself how long work ends, from goes_on_in in the contract, and one that knows its events what has happened, from event in the contract. The server keeps nothing of either: at every question it asks the method that the contract names, in the name of whoever asks. A description whose goes_on names a method that the server does not have is refused at the start.'
-time: 2026-12-31T05:07:50.051110937+01:00

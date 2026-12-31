@@ -1,3 +1,0 @@
-kind: Added
-body: 'Components in Rust and in Go work together: a program in one language calls one in the other over Connect or over MCP, in the name of the same caller and in one chain of calls. The tests from outside run with both, each way round.'
-time: 2026-12-31T07:54:23.702900078+01:00
