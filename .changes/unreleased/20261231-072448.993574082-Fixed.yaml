@@ -1,3 +1,0 @@
-kind: Fixed
-body: A traceparent with flags that this version of W3C Trace Context does not have goes on without them, as the standard wants. A program in Rust that makes no steps of its own sent them on as they came.
-time: 2026-12-31T07:24:48.993574082+01:00

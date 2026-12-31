@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'MCP for Go: a method that returns a nil *connect.Error as an error, or an error that panics when it is read, ends its own call as internal or unknown. Before, the whole program crashed.'
-time: 2026-12-30T21:31:05.891194973+01:00

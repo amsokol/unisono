@@ -1,3 +1,0 @@
-kind: Internal
-body: The gate checks the modules of Go for vulnerabilities and licences, and on Linux the tests in Go look for data races. ROADMAP.md says how the library for Go will look.
-time: 2026-12-30T20:13:10.439602145+01:00

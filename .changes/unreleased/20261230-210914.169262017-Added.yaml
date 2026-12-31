@@ -1,3 +1,0 @@
-kind: Added
-body: 'Go: unisono.NewProgram makes a program of components from their contracts. It does not start when a contract promises what nobody does, when a rule of a contract is wrong, or when an address cannot be one. A component calls another one through memory (Nearby), over Connect or over MCP (At, OverMCP), and Open gives an http.ServeMux with all that is open. Only errors that the contract names go out by name, a panic ends the one call, and an answer that breaks the contract goes to nobody.'
-time: 2026-12-30T21:09:14.169262017+01:00

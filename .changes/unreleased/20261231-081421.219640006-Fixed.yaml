@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'Go: on a busy machine too a call whose time is over says deadline_exceeded, and not now and then canceled, and its work does not begin any more.'
-time: 2026-12-31T08:14:21.219640006+01:00
