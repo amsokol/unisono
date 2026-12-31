@@ -30,37 +30,6 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** a person reads the title in that window, and an event without one is described as it is now.
 
-### 3. The time of a call begins with its head
-
-- [x] **In Rust the time that a caller gives counts from the first extension on.** connect-rust reads it only behind `intercept_head`, so what an extension waits for there, the keys of the issuer or a word on a permission, comes on top: whoever waits 0.3 seconds can hear only after 3 that nobody could say it. Seen on 2026-12-31. In Go the `context` of `InterceptHead` ends in time already.
-
-  **Done when** a call that waits in `intercept_head` ends with `deadline_exceeded` when its caller has said how long they wait, over each protocol and at the address of MCP, and what is behind it has only the rest of the time.
-
-### 4. An extension gives no words of a neighbour on
-
-- [x] **In Rust an error of a neighbour that `intercept_head` gives on goes out in other words,** as one that the logic gives on does, and the log says which it was. Now whoever calls reads what the neighbour has said to this program, and gets its headers, such as where to sign in. Seen on 2026-12-31 with an extension that asks a neighbour before the call is read. In Go it is so already, and in Rust for `visible_in_mcp`.
-
-  **Done when** an extension asks a neighbour that refuses, and whoever calls hears "internal" and nothing of the neighbour, for a method over each protocol and at the address of MCP. An error of the extension itself goes out as it does now.
-
-### 5. JSON of many small parts takes no more memory than proto
-
-- [x] **In Rust a message in JSON is held to the limit of its parts too.** What a program allows, eight times the largest message and at least 32 MiB, holds for proto alone: `decode_json` of connect-rust takes no limit, in 0.10.0 as before. Measured on 2026-12-31 with an answer of empty books, 4 MiB of JSON took 150 MiB, for each of the calls that are answered at once. In Go a message is weighed before it is read, in both forms.
-  - **A codec of our own cannot be given to connect-rust,** so a larger message is weighed before anybody reads it, in both forms. One in proto was refused before, but as `invalid_argument`.
-
-  **Done when** a call in JSON of many empty parts is refused, `resource_exhausted`, as one in proto is, and [ARCHITECTURE.md](ARCHITECTURE.md#a-program) is right in what it says of such a call.
-
-### 6. A method that panics is answered over MCP
-
-- [x] **`connectrpc-mcp` answers "internal" when a service panics,** as `connectmcp` for Go does. Before 3.17.1 rmcp lost its task, and whoever asked waited for ever; since then it answers with an error of the protocol. A program of the framework makes an error of a panic of the logic itself, but not of one in an extension. What says which tools are shown, `Visible`, is caught already.
-
-  **Done when** a call of a tool whose service panics is answered in time, for an answer, for a task and for an event.
-
-### 7. All of `tracestate` goes over MCP
-
-- [x] **In Rust a program that calls over MCP writes every header `tracestate` into the message,** joined with a comma. Now it writes the first one alone, and the server takes that in place of all of them. W3C allows several, and `connectmcp` for Go joins them.
-
-  **Done when** a call with two such headers comes to its method with both, over MCP as over Connect.
-
 ## Agents side by side
 
 It is [what the framework is made for](README.md#why-it-is-made), and nobody knows yet whether it succeeds. What helps them is built: names of errors that the compiler knows, stand-ins for neighbours that are not written yet, a check for changes that break callers, skills. The rest can only be seen in an application, so it is not on the list.

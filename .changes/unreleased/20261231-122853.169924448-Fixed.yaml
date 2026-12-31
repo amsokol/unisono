@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'MCP for Rust: a client that calls over MCP hands on every header `tracestate` of a call, joined with a comma, as in Go. It handed on the first one alone, and the others were lost.'
-time: 2026-12-31T12:28:53.169924448+01:00
