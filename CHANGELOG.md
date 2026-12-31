@@ -25,6 +25,16 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Changed
+
+- The skill for contracts says how several fields share one rule of protovalidate, with a name, and that the words of a rule of your own stand in the description that an agent reads before the call. The skill for extensions names what a function that decides about the rights is given.
+
+### Internal
+
+- The roadmap no longer has the skills of a commit: they come with a release alone. It has a case for asking a function of the application about all rights in a list at once, and says how far a rule of protovalidate with a name helps.
+
 ## 0.9.1 - 2026-12-31
 
 ### Fixed

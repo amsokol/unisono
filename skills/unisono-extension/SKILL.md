@@ -14,7 +14,8 @@ The journal is a whole one. [Its option](../../example/journal/proto/library/jou
 | How the code of the option is written | [buf.gen.yaml](../../example/journal/rust/buf.gen.yaml) | [buf.gen.yaml](../../example/journal/go/buf.gen.yaml) |
 | What each step is for | [the trait `Extension`](../../library/rust/src/extension.rs) | [the interface `Extension`](../../library/go/unisono/extension.go) |
 | What the names look like | `intercept_head` | `InterceptHead`, with `unisono.BaseExtension` in the type for the steps that it does not need |
-| Who calls | `Caller::of` | `auth.CallerOf(ctx)` |
+| Who calls | `Caller::of`: `id`, `client`, `claims` | `auth.CallerOf(ctx)`: `ID`, `Client`, `Claims` |
+| What a function for `authz` is asked, step 1 | `Authz::by`: `caller`, `permission`, `on`, `to_see` | `authz.By`: `Caller`, `Permission`, `On`, `IsToSee` |
 | What a field of the input holds that the option names | `method.input_field(name)`, a text or a whole number | `method.Input()`, the description of the message |
 
 In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
