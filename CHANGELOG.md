@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Added
+
+- `unisono skills` says when the application has the library in another version than its skills: in each `go.mod` and `Cargo.lock` that it finds, the one from a folder left out. It only says so and does not fail.
+
 ### Changed
 
 - The skill for contracts says how several fields share one rule of protovalidate, with a name, and that the words of a rule of your own stand in the description that an agent reads before the call. The skill for extensions names what a function that decides about the rights is given.

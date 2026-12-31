@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -107,6 +108,72 @@ func TestTheSkillsOfThisVersionTakeThePlaceOfTheOldOnes(t *testing.T) {
 			if !strings.Contains(said, line) {
 				t.Errorf("it does not say %q:\n%s", line, said)
 			}
+		}
+	}
+}
+
+// The skills come by mise and the library by Go or Cargo, so one is easily brought up to date without the other.
+func TestItSaysWhenTheLibraryIsOfAnotherVersion(t *testing.T) {
+	t.Parallel()
+	program := archive(t, "unisono-component/SKILL.md")
+	version, err := run(t, program, t.TempDir(), "--version")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, version)
+	}
+	// As Go writes it, and as Cargo does. Behind a plus stands that there are changes without a commit.
+	inGo, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(version, "unisono ")), "+")
+	inRust := strings.TrimPrefix(inGo, "v")
+	goMod := func(version string) string {
+		return "module books\n\nrequire (\n\tgithub.com/amsokol/unisono/other v0.0.2\n\tgithub.com/amsokol/unisono " + version + "\n)\n"
+	}
+	cargoLock := func(version string) string {
+		return "[[package]]\nname = \"unisono-auth\"\nversion = \"0.0.2\"\nsource = \"git+https://a.test#1\"\n\n" +
+			"[[package]]\nname = \"unisono\"\nversion = \"" + version + "\"\nsource = \"git+https://a.test#1\"\n"
+	}
+	for what, one := range map[string]struct {
+		files map[string]string
+		says  []string
+	}{
+		"the same":               {files: map[string]string{"go.mod": goMod(inGo), "Cargo.lock": cargoLock(inRust)}},
+		"an older one in Go":     {map[string]string{"go.mod": goMod("v0.0.1")}, []string{"go.mod has unisono 0.0.1"}},
+		"an older one in Rust":   {map[string]string{"Cargo.lock": cargoLock("0.0.1")}, []string{"Cargo.lock has unisono 0.0.1"}},
+		"lines end as elsewhere": {map[string]string{"Cargo.lock": strings.ReplaceAll(cargoLock("0.0.1"), "\n", "\r\n")}, []string{"Cargo.lock has unisono 0.0.1"}},
+		"both, each in a folder": {
+			map[string]string{"backend/go.mod": goMod("v0.0.1"), "desk/Cargo.lock": cargoLock("0.0.3")},
+			[]string{filepath.FromSlash("backend/go.mod") + " has unisono 0.0.1", filepath.FromSlash("desk/Cargo.lock") + " has unisono 0.0.3"},
+		},
+		"what others have brought": {files: map[string]string{
+			".cache/go.mod": goMod("v0.0.1"), "target/package/Cargo.lock": cargoLock("0.0.1"),
+			"node_modules/a/go.mod": goMod("v0.0.1"), "vendor/a/go.mod": goMod("v0.0.1"),
+		}},
+		"the library from a folder": {files: map[string]string{
+			"go.mod":     goMod("v0.0.1") + "\nreplace github.com/amsokol/unisono => ../unisono\n",
+			"Cargo.lock": strings.ReplaceAll(cargoLock("0.0.1"), "source = \"git+https://a.test#1\"\n", ""),
+		}},
+		"a go.mod that nobody can read": {files: map[string]string{"go.mod": "<<<<<<< HEAD\n" + goMod("v0.0.1")}},
+	} {
+		application := t.TempDir()
+		for file, holds := range one.files {
+			path := filepath.Join(application, filepath.FromSlash(file))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(holds), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		said, err := run(t, program, application, "skills")
+		if err != nil {
+			t.Errorf("%s: it is only to be said: %v\n%s", what, err, said)
+		}
+		var says []string
+		for line := range strings.Lines(said) {
+			if other, isOne := strings.CutPrefix(strings.TrimSpace(line), "the skills are of "+inRust+", and "); isOne {
+				says = append(says, other)
+			}
+		}
+		if !slices.Equal(says, one.says) || strings.Count(said, "has unisono") != len(one.says) {
+			t.Errorf("%s: %q\n%s", what, says, said)
 		}
 	}
 }
