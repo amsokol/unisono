@@ -98,7 +98,7 @@ pub async fn send_as(
     (status, serde_json::from_slice(&answer).unwrap())
 }
 
-const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+pub const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
 /// That the call came in the name of the agent, as a part of its chain.
 pub fn is_of_the_agent(headers: &HeaderMap) {

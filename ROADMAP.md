@@ -57,7 +57,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 7. All of `tracestate` goes over MCP
 
-- [ ] **In Rust a program that calls over MCP writes every header `tracestate` into the message,** joined with a comma. Now it writes the first one alone, and the server takes that in place of all of them. W3C allows several, and `connectmcp` for Go joins them.
+- [x] **In Rust a program that calls over MCP writes every header `tracestate` into the message,** joined with a comma. Now it writes the first one alone, and the server takes that in place of all of them. W3C allows several, and `connectmcp` for Go joins them.
 
   **Done when** a call with two such headers comes to its method with both, over MCP as over Connect.
 

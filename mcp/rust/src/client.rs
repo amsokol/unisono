@@ -222,10 +222,17 @@ async fn call(
             },
         },
     });
-    for name in TRACE {
-        if let Some(Ok(value)) = parts.headers.get(name).map(HeaderValue::to_str) {
-            message["params"]["_meta"][name] = value.into();
-        }
+    let [parent, state] = TRACE;
+    let meta = &mut message["params"]["_meta"];
+    if let Some(Ok(value)) = parts.headers.get(parent).map(HeaderValue::to_str) {
+        meta[parent] = value.into();
+    }
+    // Several headers of this name are one, and the server takes what the message says for all of them.
+    let states = parts.headers.get_all(state).iter();
+    let states = states.filter_map(|one| one.to_str().ok().filter(|one| !one.is_empty()));
+    let states: Vec<_> = states.collect();
+    if !states.is_empty() {
+        meta[state] = states.join(",").into();
     }
     for of_the_message in [ACCEPT_ENCODING, CONTENT_LENGTH] {
         parts.headers.remove(of_the_message);
@@ -280,7 +287,7 @@ fn read(answer: &[u8]) -> Result<Bytes, ConnectError> {
 mod tests {
     use std::{convert::Infallible, future::ready};
 
-    use axum::body::Bytes;
+    use axum::body::{Body, Bytes};
     use connectrpc::{
         ConnectError, ErrorCode,
         client::{BoxFuture, ClientBody, ClientTransport, full_body},
@@ -290,9 +297,10 @@ mod tests {
     use http_body::Frame;
     use http_body_util::{BodyExt as _, StreamBody, combinators::UnsyncBoxBody};
     use serde_json::{Value, json};
+    use tower::ServiceExt as _;
 
     use super::{McpTransport, call, read};
-    use crate::ERROR;
+    use crate::{ERROR, agent};
 
     fn refused(answer: &Value) -> (ErrorCode, String) {
         let error = read(answer.to_string().as_bytes()).unwrap_err();
@@ -310,6 +318,24 @@ mod tests {
                 vec![("traceparent", parent), ("tracestate", "a=1,b=2")],
                 json!([parent, "a=1,b=2"]),
             ),
+            // W3C lets it stand in several headers, which mean the same as one.
+            (
+                vec![
+                    ("traceparent", parent),
+                    ("tracestate", "a=1,b=2"),
+                    ("tracestate", "c=3"),
+                ],
+                json!([parent, "a=1,b=2,c=3"]),
+            ),
+            // An empty one says nothing.
+            (
+                vec![
+                    ("traceparent", parent),
+                    ("tracestate", ""),
+                    ("tracestate", "c=3"),
+                ],
+                json!([parent, "c=3"]),
+            ),
         ] {
             let mut request = Request::post("http://books.test/mcp/library.books.v1.A/B");
             for (name, value) in &headers {
@@ -319,13 +345,37 @@ mod tests {
             let sent = call(request, Uri::from_static("http://books.test/mcp"));
             let (parts, body) = sent.now_or_never().unwrap().unwrap().into_parts();
             for (name, value) in headers {
-                assert_eq!(parts.headers[name], value);
+                let mut sent = parts.headers.get_all(name).iter();
+                assert!(sent.any(|sent| sent == value), "{name}: {value}");
             }
             let body = body.collect().now_or_never().unwrap().unwrap().to_bytes();
             let message: Value = serde_json::from_slice(&body).unwrap();
             let meta = &message["params"]["_meta"];
             assert_eq!(json!([meta["traceparent"], meta["tracestate"]]), expected);
         }
+    }
+
+    #[tokio::test]
+    async fn all_of_the_place_comes_to_the_method() {
+        let tool = json!({ "tools": [{
+            "name": "B",
+            "inputSchema": { "type": "object" },
+            "_meta": { "io.github.amsokol.unisono/method": "/library.books.v1.A/B" },
+        }] });
+        let methods = &["/library.books.v1.A/B"];
+        let (routes, calls) = agent::server(&tool, methods, |_, _| (200, json!({}))).unwrap();
+        let request = Request::post("http://books.test/library.books.v1.A/B");
+        let request = request.header("host", "books.test");
+        let request = request.header("traceparent", agent::TRACEPARENT);
+        let request = request.header("tracestate", "a=1,b=2");
+        let request = request.header("tracestate", "c=3");
+        let request = request.body(full_body("{}".into())).unwrap();
+        let sent = call(request, Uri::from_static("http://books.test/")).await;
+        let answer = routes.oneshot(sent.unwrap().map(Body::new)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let calls = calls.lock().unwrap();
+        let states = calls[0].2.get_all("tracestate").iter();
+        assert_eq!(states.collect::<Vec<_>>(), ["a=1,b=2,c=3"]);
     }
 
     #[test]

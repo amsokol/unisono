@@ -31,6 +31,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - Rust: the time that whoever calls says they wait counts from the head of the call on. What an extension waits for before the call is read, such as the keys of the issuer or a word on a permission, came on top of it: whoever waited 0.3 seconds could hear only after 3 that nobody could say it. Now it ends with `deadline_exceeded` in time, over each protocol and at the address of MCP, and the work behind it has the rest. A neighbour that an extension asks there has no more time either; it had a minute.
 - MCP for Rust: a call of a tool whose service panics is answered with `internal`, as in Go, and so is a question about a task or for events. With an rmcp before 3.17.1 whoever asked waited for ever, and a newer one answers with an error of the protocol, which an agent need not be shown. In a program of the framework only a panic in an extension came so far.
+- MCP for Rust: a client that calls over MCP hands on every header `tracestate` of a call, joined with a comma, as in Go. It handed on the first one alone, and the others were lost.
 
 ### Security
 
