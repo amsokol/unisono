@@ -177,12 +177,22 @@ func (i *Issuer) Claims() map[string]any {
 	}
 }
 
-func (i *Issuer) giveKeys(writer http.ResponseWriter, _ *http.Request) {
+// takes lets whoever asks wait so long, and no longer than they want to.
+func takes(wait time.Duration, request *http.Request) {
+	// Only when all of the question is read net/http learns that they have gone.
+	_ = request.ParseForm()
+	select {
+	case <-time.After(wait):
+	case <-request.Context().Done():
+	}
+}
+
+func (i *Issuer) giveKeys(writer http.ResponseWriter, request *http.Request) {
 	i.mu.Lock()
 	i.asked++
 	keys, wait := i.keys, i.answersAfter
 	i.mu.Unlock()
-	time.Sleep(wait)
+	takes(wait, request)
 	if len(keys) == 0 {
 		writer.WriteHeader(http.StatusBadGateway)
 		return
@@ -196,7 +206,7 @@ func (i *Issuer) giveToken(writer http.ResponseWriter, request *http.Request) {
 	i.askedForTokens++
 	knows, wait, number := i.knows, i.answersAfter, i.askedForTokens
 	i.mu.Unlock()
-	time.Sleep(wait)
+	takes(wait, request)
 	switch {
 	case knows == nil:
 		writer.WriteHeader(http.StatusBadGateway)

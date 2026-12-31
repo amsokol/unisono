@@ -140,10 +140,8 @@ func (o *OwnToken) Get(ctx context.Context) (Token, error) {
 		}
 		return token, nil
 	}
-	select {
-	case o.turn <- struct{}{}:
-	case <-ctx.Done():
-		return Token{}, ctx.Err()
+	if err := turnOf(ctx, o.turn); err != nil {
+		return Token{}, err
 	}
 	// Someone else may have got one while this caller waited, or have heard why there is none.
 	if token, _, has := o.lookUp(); has {
@@ -172,7 +170,8 @@ func (o *OwnToken) Get(ctx context.Context) (Token, error) {
 	}
 }
 
-// renew asks for a new token, when nobody does so already. The old one still holds, so nobody waits.
+// renew asks for a new token, when nobody does so already. The old one still holds, so nobody waits, and it is no part of
+// the call that has noticed it but a chain of its own.
 func (o *OwnToken) renew(ctx context.Context) {
 	select {
 	case o.turn <- struct{}{}:
@@ -183,7 +182,11 @@ func (o *OwnToken) renew(ctx context.Context) {
 		<-o.turn
 		return
 	}
-	go func() { _, _ = o.ask(context.WithoutCancel(ctx)) }()
+	ofItsOwn, step := tracer(ctx).Start(context.Background(), "renew the token of the program")
+	go func() {
+		defer step.End()
+		_, _ = o.ask(ofItsOwn)
+	}()
 }
 
 // noToken can be tried again: the issuer is away, or its settings are mended meanwhile.
@@ -269,14 +272,14 @@ func (o *OwnToken) fetch(ctx context.Context) (*kept, error) {
 	}
 	// It holds for so long from when it was made, which was not before this.
 	asked := time.Now()
-	status, said, err := ask(o.issuer, question)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("the issuer answered %d %s", status, refusal(said))
-	}
-	given, err := read(said, asked)
+	var given *kept
+	err = ask(o.issuer, question, func(status int, said []byte) (err error) {
+		if status != http.StatusOK {
+			return fmt.Errorf("the issuer answered %d %s", status, refusal(said))
+		}
+		given, err = read(said, asked)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package signin
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -11,8 +12,13 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // client is the one that asks the issuer.
@@ -82,17 +88,15 @@ func readFrom(ctx context.Context, issuer *http.Client, address string, into any
 	if err != nil {
 		return err
 	}
-	status, said, err := ask(issuer, question)
-	if err != nil {
-		return err
-	}
-	if status != http.StatusOK {
-		return fmt.Errorf("%s answered %d", placeOf(question.URL), status)
-	}
-	if err := json.Unmarshal(said, into); err != nil {
-		return fmt.Errorf("what %s answered is not what it should be", placeOf(question.URL))
-	}
-	return nil
+	return ask(issuer, question, func(status int, said []byte) error {
+		if status != http.StatusOK {
+			return fmt.Errorf("%s answered %d", placeOf(question.URL), status)
+		}
+		if err := json.Unmarshal(said, into); err != nil {
+			return fmt.Errorf("what %s answered is not what it should be", placeOf(question.URL))
+		}
+		return nil
+	})
 }
 
 // mostOfAnAnswer is how much of it is read: an issuer has a few keys, and a token fits into a header.
@@ -107,19 +111,87 @@ func newQuestion(ctx context.Context, method, address string, body io.Reader) (*
 	return question, nil
 }
 
-// ask asks the issuer and reads its answer.
-func ask(issuer *http.Client, question *http.Request) (int, []byte, error) {
+// ask asks the issuer and reads its answer, as one step in the chain of the call that asks. The step says where the
+// question went and how it ended, and nothing of what either side has said, nor what may be a secret in the address.
+func ask(issuer *http.Client, question *http.Request, read func(status int, said []byte) error) error {
+	port, err := strconv.Atoi(question.URL.Port())
+	if err != nil {
+		port = map[string]int{"http": 80, "https": 443}[question.URL.Scheme]
+	}
+	ctx, step := tracer(question.Context()).Start(question.Context(),
+		question.Method+" "+cmp.Or(question.URL.EscapedPath(), "/"), trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
+			attribute.String("http.request.method", question.Method),
+			attribute.String("server.address", question.URL.Hostname()), attribute.Int("server.port", port)))
+	defer step.End()
+	status, said, err := answerTo(issuer, question.WithContext(ctx))
+	if status != 0 {
+		step.SetAttributes(attribute.Int("http.response.status_code", status))
+	}
+	why := kindOf(err)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", placeOf(question.URL), withoutAnswer(err))
+	} else if err = read(status, said); err != nil {
+		why = "_OTHER"
+	}
+	if status >= http.StatusBadRequest {
+		why = strconv.Itoa(status)
+	}
+	if err != nil {
+		step.SetAttributes(attribute.String("error.type", why))
+		step.SetStatus(codes.Error, "")
+	}
+	return err
+}
+
+func answerTo(issuer *http.Client, question *http.Request) (status int, said []byte, err error) {
 	question.Header.Set("Accept", "application/json")
 	answer, err := issuer.Do(question)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%s: %w", placeOf(question.URL), withoutAnswer(err))
+		return 0, nil, err
 	}
 	defer func() { _ = answer.Body.Close() }()
-	said, err := io.ReadAll(io.LimitReader(answer.Body, mostOfAnAnswer))
-	if err != nil {
-		return 0, nil, fmt.Errorf("%s: %w", placeOf(question.URL), withoutAnswer(err))
+	said, err = io.ReadAll(io.LimitReader(answer.Body, mostOfAnAnswer))
+	return answer.StatusCode, said, err
+}
+
+// kindOf says what kind of error keeps an answer from coming.
+func kindOf(err error) string {
+	var (
+		late        net.Error
+		way         *net.OpError
+		certificate *tls.CertificateVerificationError
+	)
+	switch {
+	case errors.As(err, &late) && late.Timeout():
+		return "timeout"
+	case errors.As(err, &way) && way.Op == "dial", errors.As(err, &certificate), errors.Is(err, http.ErrSchemeMismatch):
+		return "connect"
+	default:
+		return "_OTHER"
 	}
-	return answer.StatusCode, said, nil
+}
+
+// tracer makes steps for whoever makes the step around them. When nobody does, nobody takes them either.
+func tracer(ctx context.Context) trace.Tracer {
+	return trace.SpanFromContext(ctx).TracerProvider().Tracer("github.com/amsokol/unisono/extensions/sign-in/go/signin")
+}
+
+// turnOf waits for the turn to ask the issuer. While another call asks, the wait for its answer is a step of this one:
+// else nobody could see what it waited for.
+func turnOf(ctx context.Context, turn chan struct{}) error {
+	select {
+	case turn <- struct{}{}:
+		return nil
+	default:
+	}
+	_, step := tracer(ctx).Start(ctx, "wait for the issuer")
+	defer step.End()
+	select {
+	case turn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // placeOf leaves out what may be a secret: a name with a password, and what stands behind the `?`.

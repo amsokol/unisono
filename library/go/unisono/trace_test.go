@@ -32,16 +32,19 @@ func isSame(one, other *connect.Header) bool {
 func TestAPlaceGoesOnAsItCame(t *testing.T) {
 	t.Parallel()
 	const came = "00-" + chain + "-b7ad6b7169203331-01"
-	trace, is := readTrace(headers(came, "a=1", "b=2"))
+	trace, is := ReadTrace(headers(came, "a=1", "b=2"))
 	if !is || trace.ID != chain {
 		t.Fatalf("%v", trace)
 	}
 	goes := headers("of-another", "c=3")
-	if trace.write(goes); !isSame(goes, headers(came, "a=1,b=2")) {
+	if trace.Write(goes); !isSame(goes, headers(came, "a=1,b=2")) {
 		t.Errorf("%v", goes)
 	}
-	long, _ := readTrace(headers(came, strings.Repeat("a", longestState+1)))
-	if long.write(goes); !isSame(goes, headers(came)) {
+	if (Trace{}).Write(goes); !isSame(goes, headers(came, "a=1,b=2")) {
+		t.Errorf("none has written %v", goes)
+	}
+	long, _ := ReadTrace(headers(came, strings.Repeat("a", longestState+1)))
+	if long.Write(goes); !isSame(goes, headers(came)) {
 		t.Errorf("%v", goes)
 	}
 }
@@ -49,37 +52,49 @@ func TestAPlaceGoesOnAsItCame(t *testing.T) {
 func TestANewPlaceIsOneThatOthersCanRead(t *testing.T) {
 	t.Parallel()
 	fresh, goes := newTrace(), &connect.Header{}
-	fresh.write(goes)
-	if read, is := readTrace(goes); !is || read != fresh || read == newTrace() {
+	fresh.Write(goes)
+	if read, is := ReadTrace(goes); !is || read != fresh || read == newTrace() {
 		t.Errorf("%v is read as %v", fresh, read)
 	}
 }
 
 func TestACallBelongsToTheStepThatBroughtItAndToTheChainThatItNames(t *testing.T) {
 	t.Parallel()
+	var none Trace
 	place := func(id, step string) Trace { return Trace{ID: id, parent: parentOf(id, step, "01")} }
 	step := place(chain, strings.Repeat("1", 16))
 	same := place(chain, strings.Repeat("2", 16))
 	other := place(strings.Repeat("a", 32), strings.Repeat("3", 16))
-	for what, one := range map[string]struct{ step, named, expected Trace }{
-		"named":                 {Trace{}, same, same},
-		"inside":                {step, Trace{}, step},
-		"inside, the same":      {step, same, step},
-		"inside, and another's": {step, other, other},
+	for what, one := range map[string]struct{ step, named, to, broughtBy Trace }{
+		"in none":               {none, none, none, none},
+		"named":                 {none, same, same, none},
+		"inside":                {step, none, step, none},
+		"inside, the same":      {step, same, step, none},
+		"inside, and another's": {step, other, other, step},
 	} {
-		ctx, header := context.Background(), &connect.Header{}
-		if one.step != (Trace{}) {
-			ctx = withTrace(ctx, one.step)
+		ctx, call := context.Background(), &Call{Header: &connect.Header{}}
+		if one.step != none {
+			ctx = WithTrace(ctx, one.step)
 		}
-		if one.named != (Trace{}) {
-			one.named.write(header)
+		if one.named != none {
+			one.named.Write(call.Header)
 		}
-		if found := belongs(ctx, header); found != one.expected {
-			t.Errorf("%s: %v", what, found)
+		if to, broughtBy := call.Belongs(ctx); to != one.to || broughtBy != one.broughtBy {
+			t.Errorf("%s: %v, %v", what, to, broughtBy)
 		}
 	}
-	if found := belongs(context.Background(), &connect.Header{}); len(found.ID) != 32 {
-		t.Errorf("%v", found)
+}
+
+// It goes on as the version of W3C that is known here, and that one has two flags.
+func TestAFlagOfALaterVersionGoesNoFurther(t *testing.T) {
+	t.Parallel()
+	const step = "-" + chain + "-b7ad6b7169203331-"
+	for came, goes := range map[string]string{"00" + step + "ff": "03", "cc" + step + "09-more": "01", "00" + step + "02": "02", "00" + step + "a4": "00"} {
+		header := &connect.Header{}
+		trace, _ := ReadTrace(headers(came))
+		if trace.Write(header); header.Get(traceParent) != "00"+step+goes {
+			t.Errorf("%s goes on as %s", came, header.Get(traceParent))
+		}
 	}
 }
 
@@ -99,7 +114,7 @@ func TestWhatIsNoNumberIsNotTaken(t *testing.T) {
 		"00-" + strings.Repeat("A", 32) + "-b7ad6b7169203331-01",
 		"00-" + chain[1:] + "-b7ad6b7169203331-01",
 	} {
-		if trace, is := readTrace(headers(wrong)); is {
+		if trace, is := ReadTrace(headers(wrong)); is {
 			t.Errorf("%q: %v", wrong, trace)
 		}
 	}
@@ -108,7 +123,7 @@ func TestWhatIsNoNumberIsNotTaken(t *testing.T) {
 // The logic may have named another chain itself.
 func TestACallThatNamesItsChainKeepsIt(t *testing.T) {
 	t.Parallel()
-	ctx, own := withTrace(context.Background(), newTrace()), headers("00-"+chain+"-b7ad6b7169203331-01")
+	ctx, own := WithTrace(context.Background(), newTrace()), headers("00-"+chain+"-b7ad6b7169203331-01")
 	header := headers(own.Get(traceParent))
 	if err := (logCalls{}).Send(ctx, header); err != nil || !isSame(header, own) {
 		t.Errorf("%v, %v", header, err)

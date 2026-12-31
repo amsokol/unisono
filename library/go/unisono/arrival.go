@@ -226,7 +226,7 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 			known := p.follow(ctx, call, followers)
 			// The call of a tool is a step inside of this one, and learns nothing else of it.
 			if trace, has := TraceOf(known); has {
-				inside = withTrace(inside, trace)
+				inside = WithTrace(inside, trace)
 			}
 			known, err := p.enter(known, call)
 			if err != nil {

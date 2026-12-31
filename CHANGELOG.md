@@ -51,6 +51,8 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 - MCP for Go: an agent that names a field which is not there, such as day for days, hears which fields there are, and the method is not called. A program that calls over MCP may be newer than the server, so there such a field is passed over as before.
 - MCP for Go: the place in a chain of calls, traceparent and tracestate, stands in _meta too. The transport writes it there, and the handler takes it from there before it looks at the headers.
 - Go, not ready yet: agents get the tasks and events of a program, and an extension that leaves an event out with VisibleInMCP hides it. Refused of an extension hears also of a call that is too large, does not arrive or cannot be read.
+- Go, not ready yet: with the package extensions/otel/go/telemetry a program sends the steps of its calls and the lines of its log to a collector of OpenTelemetry, as unisono-otel does in Rust, and a call is one chain through programs in both languages. The logic makes a step with OpenTelemetry itself, from its ctx, and a line written with the ctx belongs to its step. What a call waits for at the issuer of the tokens is a step too. No call waits for the collector, and no variable of the environment changes anything. The package telemetrytest is a collector for the tests of an application.
+- Go, not ready yet: an extension can say where a call stands in the chain of calls: call.Belongs(ctx), unisono.ReadTrace, unisono.WithTrace and Write of a Trace. With Serve the extensions see every message to the address of MCP, also one with a verb that MCP does not have, so a stranger is told to sign in there too.
 
 ### Fixed
 
@@ -58,6 +60,7 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 - MCP for Go: a method that returns a nil *connect.Error as an error, or an error that panics when it is read, ends its own call as internal or unknown. Before, the whole program crashed.
 - MCP for Go: whoever names a value that an enum does not have hears so. Before, a call of a program went on as if nobody had set the field, and the answer was one to another question, such as all books for a genre that is not there.
 - MCP for Go no longer promises to tell an agent when its list of tools changes, listChanged, nor to send it lines of a log, logging: it never did either. An agent that asks for the list again gets the new one, as before.
+- A traceparent with flags that this version of W3C Trace Context does not have goes on without them, as the standard wants. A program in Rust that makes no steps of its own sent them on as they came.
 
 ### Internal
 

@@ -110,12 +110,25 @@ func (p *Program) serves(routes http.Handler, atWork *atomic.Int64) http.Handler
 			// It ends the connection, and says nothing.
 			panic(http.ErrAbortHandler)
 		}()
-		if isMux {
-			// What the ServeMux refuses or sends elsewhere by itself nobody has to wait for.
-			if handler, pattern := mux.Handler(request); pattern == "" || reflect.TypeOf(handler) == redirects {
-				come, answer := p.newArrival(writer, request, light)
-				writer, request = answer, come.with(request.Context())
+		if !isMux {
+			routes.ServeHTTP(writer, request)
+			return
+		}
+		handler, pattern := mux.Handler(request)
+		if pattern == "" && request.URL.Path == p.mcp {
+			// It would refuse any verb but the two that are told to it: see handle.
+			asked := *request
+			asked.Method = http.MethodPost
+			if agents, isOne := mux.Handler(&asked); isOne != "" {
+				request.Pattern = isOne
+				agents.ServeHTTP(writer, request)
+				return
 			}
+		}
+		if pattern == "" || reflect.TypeOf(handler) == redirects {
+			// What the ServeMux refuses or sends elsewhere by itself nobody has to wait for.
+			come, answer := p.newArrival(writer, request, light)
+			writer, request = answer, come.with(request.Context())
 		}
 		routes.ServeHTTP(writer, request)
 	})

@@ -53,3 +53,7 @@ license: Apache-2.0
 - **Believing that a change ends when nobody waits.** The `ctx` of a method without `NO_SIDE_EFFECTS` does not end then, and the work is carried to its end. One that takes long stops where it is safe, when `<-unisono.HungUp(ctx)` says so.
 - **A goroutine that outlives its call with the `ctx` of it.** That ends with the call. `context.WithoutCancel(ctx)` goes on in the name of the same person, and each call to a neighbour with it ends after 60 seconds by itself.
 - **An error of a neighbour that nobody has thought of.** A `switch` over `…ProblemOf(err)` compiles without it, so the linter `exhaustive` has to look.
+- **A step of its own by `otel.Tracer(…)`.** Nobody gets it. Work that somebody may look for in the chain of calls, such as a question to a database, takes the tracer from the `ctx`: `ctx, step := trace.SpanFromContext(ctx).TracerProvider().Tracer("loans").Start(ctx, "read the loans")`, then `defer step.End()`. What is said of the step goes to the collector, so nothing that a person has asked for goes into it.
+- **A line of the log without the `ctx`.** `slog.InfoContext(ctx, …)` belongs to its call, `slog.Info(…)` to none.
+- **A secret in a line of the log that only the handler leaves out,** as with `ReplaceAttr`. The collector gets the line as it was written. A type that knows a secret has the method `LogValue`.
+- **`unisono.LogCalls()` before `sends.Calls()`** in the list of extensions. Then no step goes to the collector, and nothing says so.

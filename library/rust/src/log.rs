@@ -172,7 +172,7 @@ impl Trace {
         let is_kept = !state.is_empty() && state.len() <= LONGEST_STATE;
         Some(Self {
             id: id.to_owned(),
-            parent: parent(id, step, flags)?,
+            parent: parent(id, step, known(flags))?,
             state: HeaderValue::from_bytes(&state).ok().filter(|_| is_kept),
         })
     }
@@ -205,6 +205,17 @@ impl Trace {
         let parent = parent(&id, step.to_string().get(16..)?, "00")?;
         let state = None;
         Some(Self { id, parent, state })
+    }
+}
+
+/// Those of the flags that this version of the header has. Another one may have more, and they would be
+/// wrong in this one.
+fn known(flags: &str) -> &'static str {
+    match u8::from_str_radix(flags, 16).unwrap_or_default() & 0b11 {
+        0b00 => "00",
+        0b01 => "01",
+        0b10 => "02",
+        _ => "03",
     }
 }
 
@@ -364,6 +375,22 @@ mod tests {
             .unwrap()
             .write(&mut goes);
         assert_eq!(goes, headers(&came, &[]));
+    }
+
+    /// It goes on as the version of W3C that is known here, and that one has two flags.
+    #[test]
+    fn a_flag_of_a_later_version_goes_no_further() {
+        let step = format!("-{NUMBER}-b7ad6b7169203331-");
+        for (came, goes_on) in [
+            (format!("00{step}ff"), "03"),
+            (format!("cc{step}09-more"), "01"),
+            (format!("00{step}02"), "02"),
+            (format!("00{step}a4"), "00"),
+        ] {
+            let mut goes = HeaderMap::new();
+            read(&came).unwrap().write(&mut goes);
+            assert_eq!(goes, headers(&format!("00{step}{goes_on}"), &[]), "{came}");
+        }
     }
 
     #[test]

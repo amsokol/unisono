@@ -827,6 +827,38 @@ func TestTheApplicationTakesWhatItLikes(t *testing.T) {
 	})
 }
 
+// The ServeMux would refuse them by itself, before anybody has signed in, and nobody would hear of it.
+func TestAMessageToMCPIsFollowedWhateverItsVerb(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		noted := &seen{}
+		program := around(t, follows{seen: noted}, strangers{})
+		routes, err := program.Open(component(t, program, logic{}.books))
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes.HandleFunc("GET /", func(writer http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(writer, "a page") })
+		one := served(t, program, routes)
+		const call = "%s %s HTTP/1.1\r\nHost: library.test\r\n%s\r\n"
+		for _, of := range []struct {
+			verb, path, headers, said string
+			seen                      []string
+		}{
+			{"SAID-BY-A-STRANGER", "/mcp", "", "401 Unauthorized", []string{"/mcp unauthenticated"}},
+			{"DELETE", "/mcp", "", "401 Unauthorized", []string{"/mcp unauthenticated"}},
+			{"DELETE", "/mcp", "Authorization: Bearer anna\r\n", "405 Method Not Allowed", []string{"/mcp ok"}},
+			{"DELETE", "/mcp/more", "", "405 Method Not Allowed", nil},
+			{"DELETE", getBook, "", "405 Method Not Allowed", nil},
+			{"GET", "/mcp/more", "", "200 OK a page", nil},
+		} {
+			if said := <-hears(one.comes(t, fmt.Sprintf(call, of.verb, of.path, of.headers))); !strings.HasPrefix(said, of.said) {
+				t.Errorf("%s %s: %s", of.verb, of.path, said)
+			}
+			noted.expect(t, of.verb+" "+of.path, of.seen...)
+		}
+	})
+}
+
 // halfClosed tells whether the other side has said its last word before it closed the connection. Without that the
 // system may throw the word away.
 type halfClosed struct {

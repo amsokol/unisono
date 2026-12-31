@@ -66,9 +66,7 @@ func (k *keySet) find(ctx context.Context, id string) (*rsa.PublicKey, error) {
 			return key, nil
 		}
 	default:
-		select {
-		case k.turn <- struct{}{}:
-		case <-ctx.Done():
+		if turnOf(ctx, k.turn) != nil {
 			return nil, errUnavailable
 		}
 		// When someone else has read them while this caller waited, it is too early to do so again.

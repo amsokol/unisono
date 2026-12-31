@@ -26,18 +26,21 @@ type Trace struct {
 
 type traceKey struct{}
 
-// TraceOf gives the place of the call that is answered, when an extension such as [LogCalls] has found it.
+// TraceOf gives the place of the call that is answered, when an extension has found it, such as [LogCalls] or one that
+// makes a step of each call.
 func TraceOf(ctx context.Context) (Trace, bool) {
 	trace, has := ctx.Value(traceKey{}).(Trace)
 	return trace, has
 }
 
-func withTrace(ctx context.Context, trace Trace) context.Context {
+// WithTrace gives the call its place. An extension that makes a step of it says so in its Follow, and then it is the
+// place of all that is done inside.
+func WithTrace(ctx context.Context, trace Trace) context.Context {
 	return context.WithValue(ctx, traceKey{}, trace)
 }
 
-// readTrace gives the place that the headers name, and false when they name none as W3C has it.
-func readTrace(header *connect.Header) (Trace, bool) {
+// ReadTrace gives the place that the headers name, and false when they name none as W3C Trace Context has it.
+func ReadTrace(header *connect.Header) (Trace, bool) {
 	parts := strings.Split(header.Get(traceParent), "-")
 	if len(parts) < 4 {
 		return Trace{}, false
@@ -47,7 +50,7 @@ func readTrace(header *connect.Header) (Trace, bool) {
 	if !isKnown || strings.Trim(id, "0") == "" || strings.Trim(step, "0") == "" {
 		return Trace{}, false
 	}
-	trace := Trace{ID: id, parent: parentOf(id, step, flags)}
+	trace := Trace{ID: id, parent: parentOf(id, step, known(flags))}
 	if state := strings.Join(header.Values(traceState), ","); len(state) <= longestState {
 		trace.state = state
 	}
@@ -56,6 +59,12 @@ func readTrace(header *connect.Header) (Trace, bool) {
 
 func isHex(text string, length int) bool {
 	return len(text) == length && strings.Trim(text, "0123456789abcdef") == ""
+}
+
+// known are those of the flags that this version of the header has. Another one may have more, and they would be wrong in
+// this one.
+func known(flags string) string {
+	return "0" + string("0123"[strings.IndexByte("0123456789abcdef", flags[1])%4])
 }
 
 func parentOf(id, step, flags string) string { return "00-" + id + "-" + step + "-" + flags }
@@ -69,8 +78,12 @@ func newTrace() Trace {
 	return Trace{ID: id, parent: parentOf(id, step, "00")}
 }
 
-// write names the place in the headers of the next call.
-func (t Trace) write(header *connect.Header) {
+// Write names the place in the headers of the next call, instead of one that stands there. The zero Trace is no place and
+// changes nothing.
+func (t Trace) Write(header *connect.Header) {
+	if t == (Trace{}) {
+		return
+	}
 	header.Set(traceParent, t.parent)
 	header.Delete(traceState)
 	if t.state != "" {
@@ -78,18 +91,19 @@ func (t Trace) write(header *connect.Header) {
 	}
 }
 
-// belongs tells where a call belongs: inside of a step of this program that has brought it here, or behind the
-// one that its headers name. When these two are of different chains, as when an agent names one in its message
-// and a gateway another, the headers count.
-func belongs(ctx context.Context, header *connect.Header) Trace {
+// Belongs tells where the call belongs in a chain, for an extension that makes a step of it in its Follow: inside of the
+// step of this program that has brought it here, or behind the one that its headers name. When these two are of different
+// chains, as when an agent names one in its message and a gateway another, the headers count, and broughtBy is the step.
+// Each of them is the zero [Trace] when there is none.
+func (c *Call) Belongs(ctx context.Context) (to, broughtBy Trace) {
 	step, isInside := TraceOf(ctx)
-	named, isNamed := readTrace(header)
+	named, isNamed := ReadTrace(c.Header)
 	switch {
-	case isInside && (!isNamed || step.ID == named.ID):
-		return step
-	case isNamed:
-		return named
+	case !isInside:
+		return named, Trace{}
+	case isNamed && step.ID != named.ID:
+		return named, step
 	default:
-		return newTrace()
+		return step, Trace{}
 	}
 }

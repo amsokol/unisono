@@ -70,7 +70,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions and sign-in.
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions, sign-in and the chain of calls.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -193,13 +193,14 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 
 ### Go 9. The chain of calls
 
-- [ ] **Look first what others already do:** `otelconnect` 0.12.1 makes steps for connect-go 2, and `otelslog` sends lines of `slog`. What is missing against [ARCHITECTURE.md](ARCHITECTURE.md#the-chain-of-calls) is written down, and then it is decided what is taken.
-- [ ] **The steps and the lines go to one collector,** with the names of the conventions, and a call is one chain through programs in both languages.
-- [ ] **An extension begins the chain.** So far it can only read the place of a call, `unisono.TraceOf`, and `LogCalls` alone sets it. A tool whose message names another chain than its headers do has to point to the other.
-- [ ] **Nothing in the environment changes that.** The modules of OpenTelemetry for Go read variables `OTEL_…` by themselves, and the framework reads none.
-- [ ] **No call waits for the collector.** What is lost the log counts, and `Finish` sends the last of it for up to 5 seconds.
-- [ ] **What a call waits for at the issuer is a step,** and a renewal beside the calls is a chain of its own.
-- [ ] **A collector made up for tests** comes in a package of its own, `telemetrytest`.
+- [x] **What others already do was looked at first.** Taken are the SDK of OpenTelemetry, its two exporters over HTTP, though that of the steps brings gRPC along, and `otelslog` for the lines. `otelconnect` 0.12.1 is not: it sees only a call that has come to an interceptor, and none that is refused or breaks off before; the words of an error go into its steps; and it cannot point from a tool to what brought it.
+- [x] **The steps and the lines go to one collector,** with the names of the conventions, and a call is one chain through programs in both languages.
+- [x] **An extension begins the chain,** with `call.Belongs` and `unisono.WithTrace`; `LogCalls` gives a number only to a call that has none by then. A tool whose message names another chain than its headers do points to the other.
+- [x] **Nothing in the environment changes that.** The modules of OpenTelemetry for Go read variables `OTEL_…` by themselves, so all is said that one of them could say otherwise. One adds to what a message says of its program, and nothing keeps that out: it is written anew before the message goes.
+- [x] **No call waits for the collector.** What is lost the log counts, and `Finish` sends the last of it for up to 5 seconds.
+- [x] **What a call waits for at the issuer is a step,** and a renewal beside the calls is a chain of its own.
+- [x] **A collector made up for tests** comes in a package of its own, `telemetrytest`.
+- [x] **The extensions see every message to the address of MCP,** whatever its verb, when the program is opened with `Serve`. The `ServeMux` refused all but two by itself, before anybody had signed in, and no step told of it.
 
 **Done when** [telemetry.rs](tests/outside/telemetry.rs) passes with the programs in Go, so nothing is left out any more, and the like of the [tests of the example](example/library/rust/tests/telemetry.rs) pass.
 

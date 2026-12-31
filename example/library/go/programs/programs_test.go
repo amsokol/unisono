@@ -19,7 +19,7 @@ func TestAProgramThatIsNotToldWhereToAnswerDoesNotStart(t *testing.T) {
 	nothing := func(*unisono.Program) ([]*unisono.Component, error) { return nil, nil }
 	ctx, stop := context.WithTimeout(t.Context(), time.Second)
 	defer stop()
-	if err := run(ctx, "library", arguments, nothing); err == nil || err.Error() != "the address at which the program answers is not said: --listen" {
+	if err := run(ctx, "library", arguments, nil, nothing); err == nil || err.Error() != "the address at which the program answers is not said: --listen" {
 		t.Error(err)
 	}
 }

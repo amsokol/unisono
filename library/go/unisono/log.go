@@ -42,8 +42,12 @@ type logCalls struct {
 }
 
 func (l logCalls) Follow(ctx context.Context, call *Call) (context.Context, func(End)) {
-	begun, trace := time.Now(), belongs(ctx, call.Header)
-	ctx = context.WithValue(withTrace(ctx, trace), inLogKey{}, inLog{call.Path, trace.ID})
+	begun := time.Now()
+	trace, _ := call.Belongs(ctx)
+	if trace == (Trace{}) {
+		trace = newTrace()
+	}
+	ctx = context.WithValue(WithTrace(ctx, trace), inLogKey{}, inLog{call.Path, trace.ID})
 	return ctx, func(how End) {
 		if how.Err == nil && call.Method == nil {
 			return
@@ -66,7 +70,7 @@ func (l logCalls) Follow(ctx context.Context, call *Call) (context.Context, func
 func (logCalls) Send(ctx context.Context, header *connect.Header) error {
 	// An extension that has made a step of the call has written it.
 	if trace, has := TraceOf(ctx); has && !header.Has(traceParent) {
-		trace.write(header)
+		trace.Write(header)
 	}
 	return nil
 }

@@ -1,0 +1,3 @@
+kind: Added
+body: 'Go, not ready yet: an extension can say where a call stands in the chain of calls: call.Belongs(ctx), unisono.ReadTrace, unisono.WithTrace and Write of a Trace. With Serve the extensions see every message to the address of MCP, also one with a verb that MCP does not have, so a stranger is told to sign in there too.'
+time: 2026-12-31T05:56:42.664770387+01:00
