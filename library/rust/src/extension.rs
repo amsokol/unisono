@@ -16,6 +16,9 @@ use crate::{Follow, Method, Outgoing};
 /// What `intercept_head` waits for is a part of the time of the call. When that is over it is dropped
 /// at an `await`, and whoever calls hears `deadline_exceeded`.
 ///
+/// An error of a neighbour that one of these gives on goes out in other words, as one that the logic
+/// gives on does. One of its own goes out as it is.
+///
 /// `intercept_head` runs also for the address of MCP, with its path. Among the extensions of the
 /// call there is then no [`Method`] but [`Open`](crate::Open): a tool that is called comes after
 /// it as a call of its method.

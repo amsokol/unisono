@@ -1319,6 +1319,96 @@ mod program {
         assert!(TooManyCalls::of(&refused.unwrap_err()).is_some());
     }
 
+    /// Asks a neighbour in one step of a call, or at the address of MCP, and gives on what that one says.
+    #[derive(Clone)]
+    struct GivesOn {
+        step: &'static str,
+        books: Arc<OnceLock<BooksServiceClient<Neighbour>>>,
+    }
+
+    impl GivesOn {
+        async fn at(&self, step: &str) -> Result<(), ConnectError> {
+            if step == self.step {
+                let asked = GetBookRequest::default().with_id("strange");
+                self.books.get().unwrap().get_book(asked).await?;
+            }
+            Ok(())
+        }
+    }
+
+    impl Extension for GivesOn {}
+
+    #[async_trait]
+    impl Interceptor for GivesOn {
+        async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+            let is_mcp = head.path() == "/mcp";
+            self.at(if is_mcp { "/mcp" } else { "head" }).await
+        }
+
+        async fn intercept_unary(
+            &self,
+            request: UnaryRequest,
+            next: Next<'_>,
+        ) -> Result<UnaryResponse, ConnectError> {
+            self.at("unary").await?;
+            next.run(request).await
+        }
+    }
+
+    /// What it says is for this program: whoever calls would sign in where the neighbour wants it.
+    #[tokio::test]
+    async fn an_error_of_a_neighbour_that_an_extension_gives_on_goes_out_in_other_words() {
+        const TOLD: &str = "Something that the method needs failed.";
+        let there = Running::start().await;
+        for step in ["head", "unary", "/mcp"] {
+            let (outside, books) = (Sees::default(), Arc::default());
+            let gives_on = GivesOn { step, books };
+            let books = Arc::clone(&gives_on.books);
+            let extensions: Vec<Arc<dyn Extension>> =
+                vec![Arc::new(outside.clone()), Arc::new(gives_on)];
+            let address = format!("http://{}", there.address);
+            let running = Running::start_as(extensions, |program| {
+                let there = program.at(address.parse().unwrap())?;
+                assert!(books.set(there.client(BooksServiceClient::new)).is_ok());
+                program.component(Arc::new(Logic).register(Router::new()))
+            });
+            let running = running.await;
+            for over in PROTOCOLS {
+                if step == "/mcp" && !matches!(over, Over::Mcp(_)) {
+                    continue;
+                }
+                let said = match over {
+                    Over::Connect | Over::Mcp(_) => {
+                        let answer = running.ask(over, GET_BOOK, "good").send().await.unwrap();
+                        let headers = answer.headers();
+                        assert!(!headers.contains_key(WWW_AUTHENTICATE), "{step} {over:?}");
+                        answer.text().await.unwrap()
+                    }
+                    Over::Grpc | Over::GrpcWeb => {
+                        let is_grpc = matches!(over, Over::Grpc);
+                        let protocol = if is_grpc {
+                            Protocol::Grpc
+                        } else {
+                            Protocol::GrpcWeb
+                        };
+                        let books = running.books(|config| config.with_protocol(protocol));
+                        let asked = GetBookRequest::default().with_id("good");
+                        let error = books.get_book(asked).await.unwrap_err();
+                        let headers = error.response_headers();
+                        assert!(!headers.contains_key(WWW_AUTHENTICATE), "{step} {over:?}");
+                        error.to_string()
+                    }
+                };
+                assert!(said.contains("internal"), "{step} {over:?}: {said}");
+                assert!(said.contains(TOLD), "{step} {over:?}: {said}");
+                assert!(!said.contains(PRIVATE), "{step} {over:?}: {said}");
+                // One that stands outside hears what whoever calls does.
+                let seen = std::mem::take(&mut *outside.0.lock().unwrap());
+                assert_eq!(seen[0], Some(ErrorCode::Internal), "{step} {over:?}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn the_log_has_a_line_for_a_call_that_is_refused_before_it_is_read() {
         let this = "the_log_has_a_line_for_a_call_that_is_refused_before_it_is_read";

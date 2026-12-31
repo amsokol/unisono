@@ -31,6 +31,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - Rust: the time that whoever calls says they wait counts from the head of the call on. What an extension waits for before the call is read, such as the keys of the issuer or a word on a permission, came on top of it: whoever waited 0.3 seconds could hear only after 3 that nobody could say it. Now it ends with `deadline_exceeded` in time, over each protocol and at the address of MCP, and the work behind it has the rest. A neighbour that an extension asks there has no more time either; it had a minute.
 
+### Security
+
+- Rust: an error of a neighbour that an extension gives on, from `intercept_head` or `intercept_unary`, goes out in other words, as one that the logic gives on does. Whoever called read what the neighbour had said to this program, and got its headers, such as where to sign in. The log says which error it was. An error of the extension itself goes out as before.
+
 ### Internal
 
 - The contracts are held against 0.9.0 without the exception that the new name of the sign-in needed.

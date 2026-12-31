@@ -128,6 +128,21 @@ pub(crate) fn of_an_extension(error: ConnectError) -> ConnectError {
     other
 }
 
+/// An extension around a method. Those that stand outside of it hear what whoever calls does.
+pub(crate) struct Around(pub(crate) Arc<dyn Extension>);
+
+#[async_trait]
+impl Interceptor for Around {
+    async fn intercept_unary(
+        &self,
+        request: UnaryRequest,
+        next: Next<'_>,
+    ) -> Result<UnaryResponse, ConnectError> {
+        let answer = self.0.intercept_unary(request, next).await;
+        answer.map_err(of_an_extension)
+    }
+}
+
 /// Lets only those names out that the method declares, and says of which service they are, also when
 /// the logic has one from an extension.
 ///

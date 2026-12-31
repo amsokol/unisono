@@ -35,7 +35,7 @@ use crate::{
     log::Trace,
     panic::Panics,
     places::{Places, too_late},
-    problem::Problems,
+    problem::{Around, Problems, of_an_extension},
     visible::Asks,
     waits,
     work::Work,
@@ -285,7 +285,7 @@ impl Program {
         }
         let extensions = self.extensions.iter();
         let mut around: Vec<Arc<dyn Interceptor>> = extensions
-            .map(|extension| Arc::clone(extension) as Arc<dyn Interceptor>)
+            .map(|extension| Arc::new(Around(Arc::clone(extension))) as Arc<dyn Interceptor>)
             .collect();
         around.push(Arc::new(Panics));
         around.push(Arc::new(AnswerCheck));
@@ -543,7 +543,7 @@ pub(crate) async fn enter(
         let entered = current::during(call, extension.intercept_head(head));
         let entered = timeout_at(until.into(), entered).await;
         let entered = entered.unwrap_or_else(|_| Err(too_late()));
-        if let Err(error) = entered {
+        if let Err(error) = entered.map_err(of_an_extension) {
             refused(extensions.iter().take(inside), head, &error).await;
             return Err(error);
         }
