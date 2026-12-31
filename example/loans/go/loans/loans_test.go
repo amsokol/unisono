@@ -32,8 +32,9 @@ func (b books) TakeCopy(_ context.Context, wanted *booksv1.TakeCopyRequest) (*bo
 
 func (b books) copies(server *connect.Server) { booksv1.RegisterCopiesServiceHandler(server, b) }
 
-// lending gives the way to the loans in a program with these books, and the context of a reader who calls.
-func lending(t *testing.T, books books) (context.Context, loansv1.LoansServiceClient) {
+// lending gives the way to the loans in a program with these books, and what makes the context of a call by a reader. Each
+// call has one of its own, because its headers go along with it.
+func lending(t *testing.T, books books) (by func(reader string) context.Context, _ loansv1.LoansServiceClient) {
 	t.Helper()
 	issuer, key := signintest.Start(t, "test", "a-program"), signintest.NewKey("one")
 	issuer.Publish(key.Published())
@@ -64,43 +65,51 @@ func lending(t *testing.T, books books) (context.Context, loansv1.LoansServiceCl
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, call := connect.NewClientContext(t.Context())
-	call.RequestHeader().Set("Authorization", "Bearer "+key.Sign(issuer.Claims()))
-	return ctx, loansv1.NewLoansServiceClient(program.Nearby(desk))
+	by = func(reader string) context.Context {
+		claims := issuer.Claims()
+		claims["sub"] = reader
+		ctx, call := connect.NewClientContext(t.Context())
+		call.RequestHeader().Set("Authorization", "Bearer "+key.Sign(claims))
+		return ctx
+	}
+	return by, loansv1.NewLoansServiceClient(program.Nearby(desk))
 }
 
 func dracula() *loansv1.LendBookRequest {
 	return loansv1.LendBookRequest_builder{BookId: proto.String("dracula")}.Build()
 }
 
-func TestABookIsLentWhenTheLibraryHasACopy(t *testing.T) {
+func TestABookIsLentToWhoeverCalls(t *testing.T) {
 	t.Parallel()
-	ctx, loans := lending(t, books{take: func(wanted *booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
+	by, loans := lending(t, books{take: func(wanted *booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
 		return booksv1.TakeCopyResponse_builder{Book: booksv1.Book_builder{
 			Id: proto.String(wanted.GetId()), Title: proto.String("Dracula"), Author: proto.String("Bram Stoker"),
 			Copies: proto.Int32(1), Genre: booksv1.Genre_GENRE_NOVEL.Enum(),
 		}.Build()}.Build(), nil
 	}})
-	lent, err := loans.LendBook(ctx, dracula())
+	lent, err := loans.LendBook(by("anna"), dracula())
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := loans.ListLoans(ctx, &loansv1.ListLoansRequest{})
+	mine, err := loans.ListLoans(by("anna"), &loansv1.ListLoansRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if all := mine.GetLoans(); len(all) != 1 || !proto.Equal(all[0], lent.GetLoan()) || all[0].GetTitle() != "Dracula" {
 		t.Errorf("lent: %v\nmine: %v", lent, mine)
 	}
+	if theirs, err := loans.ListLoans(by("ben"), &loansv1.ListLoansRequest{}); err != nil || len(theirs.GetLoans()) != 0 {
+		t.Errorf("%v, %v", theirs, err)
+	}
 }
 
 func TestABookWithoutACopyIsNotThere(t *testing.T) {
 	t.Parallel()
-	ctx, loans := lending(t, books{take: func(*booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
+	by, loans := lending(t, books{take: func(*booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
 		return nil, booksv1.CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(
 			connect.NewError(connect.CodeFailedPrecondition, "All copies are lent."))
 	}})
-	_, err := loans.LendBook(ctx, dracula())
+	_, err := loans.LendBook(by("anna"), dracula())
 	if problem := loansv1.LoansServiceLendBookProblemOf(err); problem != loansv1.LoansServiceLendBookProblem_BOOK_NOT_THERE {
 		t.Errorf("%q: %v", problem, err)
 	}

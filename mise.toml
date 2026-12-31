@@ -41,7 +41,7 @@ rust = { version = "latest", profile = "minimal", components = "clippy,rustfmt" 
 # check its age when you set it.
 buf = "latest"
 # The version of buffa that connect-rust stands on, and not a newer one: Cargo.toml says the same.
-# These three are not made for Windows on ARM: there the code of a contract is not written, all else works.
+# These three are not made for Windows on ARM: there the code of a contract is not written for Rust, all else works.
 protoc-gen-buffa = { version = "0.9.2", matching = "protoc-gen-buffa-v", bin = "protoc-gen-buffa", os = ["linux", "macos", "windows/x64"] }
 protoc-gen-buffa-packaging = { version = "0.9.2", matching = "protoc-gen-buffa-packaging-v", bin = "protoc-gen-buffa-packaging", os = ["linux", "macos", "windows/x64"] }
 protoc-gen-connect-rust = { version = "0.10.0", bin = "protoc-gen-connect-rust", os = ["linux", "macos", "windows/x64"] }
@@ -142,7 +142,10 @@ depends = ["test:application", "test:go", "test:outside", "test:rust"]
 
 [tasks.measure]
 description = "Measure how long a call between two components of one program takes. Not in the gate"
-run = "cargo bench --package library --bench neighbour --locked"
+run = [
+  "cargo bench --package library --bench neighbour --locked",
+  "go test ./example/library/go/programs -run=none -bench=ACallToANeighbour",
+]
 
 [tasks."deny:go"]
 description = "Check the modules of Go: vulnerabilities, licences (osv-scanner.toml)"

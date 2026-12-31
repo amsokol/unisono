@@ -1,12 +1,22 @@
 ---
 name: unisono-extension
-description: Write an extension of a program with unisono, something that stands around every call such as a journal, rights or a transaction, with an option of its own for contracts, or that decides which tools of MCP an agent gets to see. Use before writing an interceptor or a new option.
+description: Write an extension of a program with unisono in Rust or in Go, something that stands around every call such as a journal, rights or a transaction, with an option of its own for contracts, or that decides which tools of MCP an agent gets to see. Use before writing an interceptor or a new option.
 license: Apache-2.0
 ---
 
 # An extension
 
-[The journal](../../example/journal/rust/src/lib.rs) and [its option](../../example/journal/proto/library/journal/v1/journal.proto) are a whole one, with the [buf.gen.yaml](../../example/journal/rust/buf.gen.yaml) that has the code of the option written and the [Cargo.toml](../../example/journal/rust/Cargo.toml). What each function is for: [the trait](../../library/rust/src/extension.rs), in Go [the interface](../../library/go/unisono/extension.go). In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
+The journal is a whole one. [Its option](../../example/journal/proto/library/journal/v1/journal.proto) is the same for both languages, and so are the steps:
+
+| | In Rust | In Go |
+| --- | --- | --- |
+| The code to copy | [the journal](../../example/journal/rust/src/lib.rs), its [Cargo.toml](../../example/journal/rust/Cargo.toml) | [the journal](../../example/journal/go/journal/journal.go), [its tests](../../example/journal/go/journal/journal_test.go) |
+| How the code of the option is written | [buf.gen.yaml](../../example/journal/rust/buf.gen.yaml) | [buf.gen.yaml](../../example/journal/go/buf.gen.yaml) |
+| What each step is for | [the trait `Extension`](../../library/rust/src/extension.rs) | [the interface `Extension`](../../library/go/unisono/extension.go) |
+| What the names look like | `intercept_head` | `InterceptHead`, with `unisono.BaseExtension` in the type for the steps that it does not need |
+| Who calls | `Caller::of` | `signin.CallerOf(ctx)` |
+
+In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
 
 1. Ask whether it is one: a contract can say it in a word, and it is done in the same way for every method. What one component needs is its logic.
 2. Write the option: a field of `google.protobuf.MethodOptions` or `FieldOptions` with a number from 50000 to 99999 that no other option has, those of [unisono](../../proto/unisono) among them.
@@ -17,12 +27,21 @@ license: Apache-2.0
 
 ## What is easily done wrong
 
-- **Believing a header.** Who calls is said by `Caller::of`, further inside than the sign-in.
-- **What has to happen always, after `next`.** When the caller hangs up, the rest of `intercept_unary` does not run. It belongs into `ended` of what `follow` gives, which hears of every end, once.
-- **In Go, a step that waits without its `ctx`.** Nothing breaks it off: whoever calls waits for `Follow` and `InterceptHead`, whatever the time, and what stands around the work keeps the place of the call.
+- **Believing a header.** Who calls the sign-in says, to whoever stands further inside than it.
 - **A tool that is hidden and not refused.** Whoever knows its name can call it, so `intercept_head` refuses the call as if nobody had hidden it. And who may call a method also has to see it, or their agent never finds it.
-- **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`, and one that breaks off before its work comes to neither, in Go to `Refused`: `follow` sees them all.
-- **An argument that goes through all components,** because a call to a neighbour somewhere below has to bring something along. The code says it for a piece of work, `unisono::knowing(…, work)`, and `send` finds it in what is known of the call.
+- **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`. One that breaks off before its work comes to neither in Rust, and in Go to `Refused`. `follow` sees them all.
 - **Writing down what a call says.** The names of methods and fields are enough, and nobody's secret gets into the log.
-- **An error that a program acts on, as a text alone.** It has a name: a type with the trait [`Problem`](../../library/rust/src/problem.rs).
+- **An error that a program acts on, as a text alone.** It has a name: in Rust a type with the trait [`Problem`](../../library/rust/src/problem.rs), in Go `contract.WithProblem(err, "", "TOO_MANY_CALLS")`.
+- **An argument that goes through all components,** because a call to a neighbour somewhere below has to bring something along. What the extension knows of the call, `send` finds: in Rust `unisono::knowing(…, work)` says it for a piece of work, in Go it is a value in the `ctx`.
 - **An order that nobody knows of.** When it has to stand inside of another extension, its description says so.
+
+In Rust alone:
+
+- **What has to happen always, after `next`.** When the caller hangs up, the rest of `intercept_unary` does not run. It belongs into `ended` of what `follow` gives, which hears of every end, once.
+
+In Go alone:
+
+- **A step that waits without its `ctx`.** Nothing breaks it off: whoever calls waits for `Follow` and `InterceptHead`, whatever the time, and what stands around the work keeps the place of the call.
+- **What has to be written after `next`, with the `ctx` of the call.** It may have ended by then: `context.WithoutCancel(ctx)`.
+- **Changing the answer of `next`.** It may be the one that the logic has kept. Give another one in its place.
+- **`end.Err` in a variable of type `error`.** That is never nil then. Look at it itself, or at `end.Code()`.

@@ -218,6 +218,8 @@ impl Library {
     pub fn stop(&mut self, name: &str) {
         let program = self.running.iter_mut().find(|one| one.0 == name);
         program.unwrap().3 = None;
+        // Else the next call may take a connection to the one that is gone, before the end of it is seen.
+        self.http = reqwest::Client::new();
     }
 
     /// Starts it at the address that it had.

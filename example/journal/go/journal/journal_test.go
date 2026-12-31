@@ -1,6 +1,7 @@
 package journal_test
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -16,13 +17,38 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
-	"github.com/amsokol/unisono/example/books/go/books"
 	"github.com/amsokol/unisono/example/journal/go/journal"
 	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
 	"github.com/amsokol/unisono/extensions/sign-in/go/signintest"
 	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
+
+// shelf stands in for the books. It has one of them, and as many copies as anybody wants.
+type shelf struct {
+	booksv1.UnimplementedBooksServiceHandler
+}
+
+func (s shelf) books(server *connect.Server)  { booksv1.RegisterBooksServiceHandler(server, s) }
+func (s shelf) copies(server *connect.Server) { booksv1.RegisterCopiesServiceHandler(server, s) }
+
+func dracula() *booksv1.Book {
+	return booksv1.Book_builder{
+		Id: proto.String("dracula"), Title: proto.String("Dracula"), Author: proto.String("Bram Stoker"),
+		Genre: booksv1.Genre_GENRE_NOVEL.Enum(), Copies: proto.Int32(1),
+	}.Build()
+}
+
+func (shelf) GetBook(context.Context, *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
+	return booksv1.GetBookResponse_builder{Book: dracula()}.Build(), nil
+}
+
+func (shelf) TakeCopy(_ context.Context, request *booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
+	if request.GetId() != "dracula" {
+		return nil, booksv1.CopiesServiceTakeCopyProblem_BOOK_NOT_FOUND.With(connect.NewError(connect.CodeNotFound, "It is not here."))
+	}
+	return booksv1.TakeCopyResponse_builder{Book: dracula()}.Build(), nil
+}
 
 // open gives a program with a journal in this file, and the ways to it.
 func open(t *testing.T, file string, issuer *signintest.Issuer) map[string]*connect.Client {
@@ -45,8 +71,7 @@ func open(t *testing.T, file string, issuer *signintest.Issuer) map[string]*conn
 	if err != nil {
 		t.Fatal(err)
 	}
-	shelf := books.NewShelf()
-	component, err := program.Component(shelf.Books, shelf.Copies)
+	component, err := program.Component(shelf{}.books, shelf{}.copies)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +105,7 @@ func TestTheJournalHasALineForACallThatGoesNoFurther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shelf := books.NewShelf()
-	component, err := program.Component(shelf.Books, shelf.Copies)
+	component, err := program.Component(shelf{}.books, shelf{}.copies)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +157,7 @@ func TestTheJournalHasALineForEachEvent(t *testing.T) {
 	for range 2 {
 		for way, client := range open(t, file, issuer) {
 			copies := booksv1.NewCopiesServiceClient(client)
-			for id, how := range map[string]string{"pride-and-prejudice": "ok", "of-nobody": "not_found", "": ""} {
+			for id, how := range map[string]string{"dracula": "ok", "of-nobody": "not_found", "": ""} {
 				ctx, info := connect.NewClientContext(t.Context())
 				info.RequestHeader().Set("Traceparent", "00-"+number+"-b7ad6b7169203331-01")
 				info.RequestHeader().Set("Authorization", token)

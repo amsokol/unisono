@@ -97,7 +97,7 @@ Where the two descriptions go is said for each: `openapi=books.openapi.yaml` and
 
 It is the logic behind one or more services: a type with the interface that connect-rust has written from the contract, such as [the desk](example/loans/rust/src/lib.rs) where books are lent.
 
-- **It calls a neighbour** with the client that connect-rust has written, `books.client(CopiesServiceClient::new)`, and does not know where the neighbour is. The crate with the logic of a neighbour is for the program alone, and Cargo would not say so: [`unisono borders`](README.md#how-to-take-it) finds each such crate by itself and refuses it to everybody else, also for tests.
+- **It calls a neighbour** with the client that connect-rust has written, `books.client(CopiesServiceClient::new)`, and does not know where the neighbour is. The crate with the logic of a neighbour, and in Go the package, is for the program alone, and neither Cargo nor Go would say so: [`unisono borders`](README.md#how-to-take-it) finds each of them by itself and refuses it to everybody else, also for tests.
 - **Its input has been checked** when it arrives, so a field with `required` is there. Rust does not know it: the field is an `Option` all the same.
 - **An error of its own** is a variant of the type that the contract has made for the method, `TakeCopy::NO_COPY_LEFT.with(error)`, so a wrong name does not compile. That of another method does, and goes out as "internal", unless it is one of the same service and this method declares the same name. The name comes as the reason in `google.rpc.ErrorInfo`, the standard detail for it, which programs in any language can read. Both descriptions name the errors of a method, the one for OpenAPI as an enumeration too, and an agent finds the name in the text of the error.
 - **An error of a neighbour** is told apart by the same type, `TakeCopy::of(&error)`, which also looks whose it is: a service in another contract may have an error of the same name. It is none of them when the neighbour is away or has broken. In a `match` without `_` the compiler tells the caller when the method has one more. The logic says what it means for its own caller, as `LendBook::BOOK_NOT_THERE.with(error)`. One that it only passes on goes out as "unavailable", as "took too long" or as "internal", in other words: what a neighbour says, its names, details and headers are not for a stranger. The log has its code and its name.
@@ -150,7 +150,7 @@ Settings are values in code. The framework reads no file and no variable of the 
 
 ### A program in Go
 
-It is not ready: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has). What is said of a program and a component holds in Go too, and here stands how it looks and where it is different.
+What is said of a program and a component holds in Go too, and here stands how it looks and where it is different. A program in Go that calls one in Rust, or the other way round, is [not tested yet](ROADMAP.md#go-11-two-languages).
 
 ```go
 program, err := unisono.NewProgram("library", version, contracts, extensions, unisono.WithMCPAt("/mcp/library"))
@@ -280,7 +280,7 @@ Five come with the framework, and the [journal](example/journal) belongs to the 
 
 **An answer is checked always,** next to the logic and inside of all extensions, so the work of an answer that breaks the contract can still be undone. Whoever calls hears only that something is wrong inside; the log has the fields.
 
-**A message is checked where it lies.** Of proto nothing is copied for it: the check of an answer of 43 KB takes 15 microseconds of the 135 that the whole call takes between two components of one program, and took three times as much when the message was unpacked for it. `mise run measure` shows the whole call. JSON is unpacked for the check and once more for the logic, because the code that connect-rust generates takes only bytes.
+**A message is checked where it lies.** Of proto nothing is copied for it: the check of an answer of 43 KB takes 15 microseconds of the 135 that the whole call takes between two components of one program, and took three times as much when the message was unpacked for it. `mise run measure` shows the whole call. JSON is unpacked for the check and once more for the logic, because the code that connect-rust generates takes only bytes. In Go every message is unpacked once, for both, and the same call takes about three times as long; a small one takes less than 20 microseconds, and 4 in Rust.
 
 ## MCP
 

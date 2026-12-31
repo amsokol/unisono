@@ -20,7 +20,10 @@ use unisono_sign_in::{
 };
 
 /// The way to the loans in a program with these books, and what a call needs so that a reader makes it.
-async fn loans(name: &str, books: Router) -> (LoansServiceClient<Neighbour>, CallOptions) {
+async fn loans(
+    name: &str,
+    books: Router,
+) -> (LoansServiceClient<Neighbour>, impl Fn(&str) -> CallOptions) {
     let (issuer, key) = (Issuer::start("test", "a-program").await, Key::new("one"));
     issuer.publish(Some(vec![key.published()]));
     let mcp = Uri::from_static("http://library.test/mcp");
@@ -35,12 +38,13 @@ async fn loans(name: &str, books: Router) -> (LoansServiceClient<Neighbour>, Cal
     let books = program.component(books).unwrap();
     let desk = Desk::new(&program.nearby(&books));
     let loans = program.component(desk.loans()).unwrap();
-    let token = format!("Bearer {}", key.sign(&issuer.claims()));
-    let signed_in = CallOptions::default().with_header("authorization", token);
-    (
-        program.nearby(&loans).client(LoansServiceClient::new),
-        signed_in,
-    )
+    let by = move |reader: &str| {
+        let mut claims = issuer.claims();
+        claims["sub"] = reader.into();
+        let token = format!("Bearer {}", key.sign(&claims));
+        CallOptions::default().with_header("authorization", token)
+    };
+    (program.nearby(&loans).client(LoansServiceClient::new), by)
 }
 
 fn dracula() -> LendBookRequest {
@@ -48,7 +52,7 @@ fn dracula() -> LendBookRequest {
 }
 
 #[tokio::test]
-async fn a_book_is_lent_when_the_library_has_a_copy() {
+async fn a_book_is_lent_to_whoever_calls() {
     let books = stand_in::<TakeCopy>(|wanted| {
         let book = Book::default()
             .with_id(wanted.id.unwrap())
@@ -59,12 +63,16 @@ async fn a_book_is_lent_when_the_library_has_a_copy() {
             ..TakeCopyResponse::default()
         })
     });
-    let (loans, signed_in) = loans("lent", books).await;
-    let lent = loans.lend_book_with_options(dracula(), signed_in.clone());
+    let (loans, by) = loans("lent", books).await;
+    let lent = loans.lend_book_with_options(dracula(), by("anna"));
     let lent = lent.await.unwrap().into_owned();
-    let mine = loans.list_loans_with_options(ListLoansRequest::default(), signed_in);
-    let mine = mine.await.unwrap().into_owned();
-    assert_eq!(mine.loans, [lent.loan.into_option().unwrap()]);
+    for (reader, has) in [
+        ("anna", vec![lent.loan.into_option().unwrap()]),
+        ("ben", vec![]),
+    ] {
+        let all = loans.list_loans_with_options(ListLoansRequest::default(), by(reader));
+        assert_eq!(all.await.unwrap().into_owned().loans, has, "{reader}");
+    }
 }
 
 #[tokio::test]
@@ -73,8 +81,8 @@ async fn a_book_without_a_copy_is_not_there() {
         let none = ConnectError::failed_precondition("All copies are lent.");
         Err(TakeCopy::NO_COPY_LEFT.with(none))
     });
-    let (loans, signed_in) = loans("without-a-copy", books).await;
-    let refused = loans.lend_book_with_options(dracula(), signed_in).await;
+    let (loans, by) = loans("without-a-copy", books).await;
+    let refused = loans.lend_book_with_options(dracula(), by("anna")).await;
     let refused = LendBook::of(&refused.unwrap_err());
     assert_eq!(refused, Some(LendBook::BOOK_NOT_THERE));
 }

@@ -1,27 +1,22 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// A crate as Cargo tells of it, https://doc.rust-lang.org/cargo/commands/cargo-metadata.html, and
-// what stands in it.
-type crate struct {
-	ID       string
-	Name     string
-	Manifest string `json:"manifest_path"`
-	Targets  []struct {
-		Kind []string
-		Path string `json:"src_path"`
-	}
+// A part of an application that takes others and is taken by them: a crate in Rust, a package in Go.
+type part struct {
+	*language
+	// What it is taken by.
+	name string
+	// The file or the folder where somebody finds what it takes.
+	place string
 
 	takes     []taken
 	isProgram bool
@@ -31,235 +26,235 @@ type crate struct {
 	logic map[string]string
 }
 
-// A crate that another one takes: for its code, or only for its tests, examples and build script.
+// A part that another one takes: for its code, or only for its tests and the like.
 type taken struct {
-	*crate
+	*part
 	forCode bool
+}
+
+// What is said in another way of a crate and of a package.
+type language struct {
+	called, forTests, standIn string
+	files                     []string
+	read                      func() ([]*part, error)
+}
+
+var languages = []*language{
+	{
+		called:   "crate",
+		forTests: ", for its tests, its examples or its build",
+		standIn:  "`stand_in` answers in its place",
+		files:    []string{"Cargo.toml"},
+		read:     readCrates,
+	},
+	{
+		called:   "package",
+		forTests: ", for its tests",
+		standIn:  "a type of its own answers in its place, with `Unimplemented…Handler` for the rest",
+		files:    []string{"go.mod", "go.work"},
+		read:     readPackages,
+	},
 }
 
 // Fails when anybody but a program can use the logic of a component, and else says what it has found.
 //
-// A crate has logic when its code carries out a service of a contract. A program is a crate with a
-// binary, or one that is named here, and it has no logic of its own when it takes that of others. So
-// nobody has to tell of a new component, and no name and no folder says what one is.
+// A crate or a package has logic when its code carries out a service of a contract. A program is one
+// with a binary, or one that is named here, and it has no logic of its own when it takes that of
+// others. So nobody has to tell of a new component, and no name says what one is.
+//
+// In Go what lies in the folders below a package with logic belongs to it, unless it has logic too.
 func lookAtBorders(programs []string) error {
-	crates, root, err := readCrates()
-	if err != nil {
-		return err
-	}
-	for _, name := range programs {
-		named := slices.IndexFunc(crates, func(one *crate) bool { return one.Name == name })
-		if named < 0 {
-			return fmt.Errorf("--program: there is no crate %s that knows a contract", name)
-		}
-		crates[named].isProgram = true
-	}
-	var logic, together []string
-	crossed := false
-	for _, one := range crates {
-		if one.hasLogic() {
-			logic = append(logic, one.Name+" has the logic of "+one.services())
-		}
-		borders := one.borders(root, crates)
-		if one.isProgram && (one.hasLogic() || len(borders) > 0) {
-			together = append(together, one.Name+" is a program")
-		}
-		if one.isProgram && !one.hasLogic() {
+	var all []*part
+	isThere := false
+	for _, one := range languages {
+		if !slices.ContainsFunc(one.files, liesAbove) {
 			continue
 		}
-		for _, line := range borders {
-			crossed = true
-			fmt.Fprintf(os.Stderr, "%s: %s\n", within(root, one.Manifest), line)
+		isThere = true
+		parts, err := one.read()
+		if err != nil {
+			return err
 		}
+		for _, part := range parts {
+			part.language = one
+		}
+		all = append(all, parts...)
+	}
+	if !isThere {
+		return errors.New("there is neither a Cargo.toml nor a go.mod here")
+	}
+	for _, name := range programs {
+		named := slices.IndexFunc(all, func(one *part) bool { return one.name == name })
+		if named < 0 {
+			return fmt.Errorf("--program: no crate and no package %s knows a contract", name)
+		}
+		all[named].isProgram = true
+	}
+	for _, one := range all {
+		one.gather()
+	}
+	var found, alone []string
+	crossed := false
+	for _, in := range languages {
+		var logic, together []string
+		for _, one := range all {
+			if one.language != in {
+				continue
+			}
+			if one.hasLogic() {
+				logic = append(logic, one.name+" has the logic of "+one.services())
+			}
+			borders := one.borders(all)
+			if one.isProgram && (one.hasLogic() || len(borders) > 0) {
+				together = append(together, one.name+" is a program")
+			}
+			if one.isProgram && !one.hasLogic() {
+				continue
+			}
+			for _, line := range borders {
+				crossed = true
+				fmt.Fprintf(os.Stderr, "%s: %s\n", one.place, line)
+			}
+		}
+		if len(together) == 0 {
+			alone = append(alone, logic...)
+		}
+		found = append(append(found, logic...), together...)
 	}
 	// Where nothing is found, nothing is held either.
 	switch {
 	case crossed:
 		return errors.New("only a program takes the logic of a component. All others know its contract")
-	case len(logic) == 0:
-		return errors.New("no crate has the logic of a service yet, so there is no border to look at")
-	case len(together) == 0:
-		return fmt.Errorf("%s, and no program takes it. When a library puts the program together, name it with --program", strings.Join(logic, ", "))
+	case len(found) == 0:
+		return errors.New("nothing here has the logic of a service yet, so there is no border to look at")
+	case len(alone) > 0:
+		return fmt.Errorf("%s, and no program takes it. When a library puts the program together, name it with --program", strings.Join(alone, ", "))
 	}
-	fmt.Println(strings.Join(append(logic, together...), "\n"))
+	fmt.Println(strings.Join(found, "\n"))
 	return nil
 }
 
-// Asks Cargo for the crates, and gives those that can have to do with a contract, by their names, and
-// the folder of the workspace.
-func readCrates() (crates []*crate, root string, err error) {
-	// With every feature, or it does not tell of a dependency that is optional.
-	command := exec.Command("cargo", "metadata", "--format-version", "1", "--all-features", "--locked")
-	var wrong bytes.Buffer
-	command.Stderr = &wrong
-	written, err := command.Output()
-	if err != nil {
-		// What it advises then is for whoever has said --locked themselves.
-		if bytes.Contains(wrong.Bytes(), []byte("--locked")) {
-			return nil, "", errors.New("the Cargo.lock is not up to date. Any build mends that, such as cargo check")
+// Whether a file lies in the folder where the command is run, or in one above it, where Cargo and Go
+// find it too.
+func liesAbove(file string) bool {
+	folder, err := filepath.Abs(".")
+	for err == nil {
+		if _, err := os.Stat(filepath.Join(folder, file)); err == nil {
+			return true
 		}
-		return nil, "", fmt.Errorf("cargo metadata: %w\n%s", err, wrong.Bytes())
-	}
-	var told struct {
-		Packages []*crate
-		Root     string `json:"workspace_root"`
-		Resolve  struct {
-			Nodes []struct {
-				ID   string
-				Deps []struct {
-					ID    string `json:"pkg"`
-					Kinds []struct {
-						// Empty when it is for the code.
-						Kind string
-					} `json:"dep_kinds"`
-				}
-			}
+		above := filepath.Dir(folder)
+		if above == folder {
+			break
 		}
+		folder = above
 	}
-	if err := json.Unmarshal(written, &told); err != nil {
-		return nil, "", fmt.Errorf("cargo metadata: %w", err)
-	}
-	byID, takenBy := map[string]*crate{}, map[*crate][]*crate{}
-	for _, one := range told.Packages {
-		byID[one.ID] = one
-		if one.Name == "unisono" {
-			crates = append(crates, one)
-		}
-	}
-	for _, node := range told.Resolve.Nodes {
-		one := byID[node.ID]
-		for _, dep := range node.Deps {
-			other, forCode := byID[dep.ID], false
-			for _, kind := range dep.Kinds {
-				forCode = forCode || kind.Kind == ""
-			}
-			one.takes = append(one.takes, taken{other, forCode})
-			takenBy[other] = append(takenBy[other], one)
-		}
-	}
-	// Every contract is made with the framework, and whoever carries one out takes the contract. All
-	// others are most of the code, and nobody reads them.
-	for next := 0; next < len(crates); next++ {
-		for _, one := range takenBy[crates[next]] {
-			if !slices.Contains(crates, one) {
-				crates = append(crates, one)
-			}
-		}
-	}
-	slices.SortFunc(crates, func(one, other *crate) int { return strings.Compare(one.Name, other.Name) })
-	return crates, told.Root, search(crates)
+	return false
 }
 
-// Finds the contracts and the logic in the code of the libraries and the binaries. Tests, benchmarks
-// and examples carry out services too, but for themselves alone.
-func search(crates []*crate) error {
-	codes, isService := make([]code, len(crates)), map[string]bool{}
-	for number, one := range crates {
-		found := code{home: filepath.Dir(one.Manifest), carriesOut: map[string]string{}, otherNames: map[string][]string{}}
-		for _, target := range one.Targets {
-			switch target.Kind[0] {
-			case "bench", "custom-build", "example", "test":
-				continue
-			case "bin":
-				one.isProgram = true
-			}
-			if err := found.read(target.Path, true); err != nil {
-				return err
-			}
-		}
-		codes[number], one.contracts = found, found.services
-		for _, name := range found.services {
-			isService[name] = true
+// What lies in the folders below a package is its own, and whoever takes the package gets it too. A
+// program only puts it together. The name of a crate has no folders.
+func (one *part) gather() {
+	if one.isProgram {
+		return
+	}
+	for _, other := range one.usable() {
+		if one.holds(other) {
+			maps.Copy(one.logic, other.logic)
 		}
 	}
-	for number, one := range crates {
-		one.logic = map[string]string{}
-		for name, file := range codes[number].carriesOut {
-			for _, name := range append(codes[number].otherNames[name], name) {
-				if isService[name] {
-					one.logic[name] = file
-				}
-			}
-		}
-	}
-	return nil
 }
 
-// What of the logic of others this crate can use, whoever hands it on, and what to do instead.
-func (one *crate) borders(root string, crates []*crate) (lines []string) {
-	for _, other := range crates {
-		if other == one || !other.hasLogic() {
+func (one *part) holds(other *part) bool { return strings.HasPrefix(other.name, one.name+"/") }
+
+// What of the logic of others this one can use, whoever hands it on, and what to do instead.
+func (one *part) borders(all []*part) (lines []string) {
+	ways := map[*part]taken{}
+	for _, other := range all {
+		// The store of a component and its tests lie below it and may know it. One that lies there and has
+		// logic of its own is another component.
+		isWithin := one.holds(other) && !one.isProgram || other.holds(one) && !one.hasLogic()
+		if other == one || !other.hasLogic() || isWithin {
 			continue
 		}
-		by := slices.IndexFunc(one.takes, func(by taken) bool { return by.crate == other })
+		by := slices.IndexFunc(one.takes, func(by taken) bool { return by.part == other })
 		if by < 0 {
 			by = slices.IndexFunc(one.takes, func(by taken) bool { return slices.Contains(by.usable(), other) })
 		}
-		if by < 0 {
+		if by >= 0 {
+			ways[other] = one.takes[by]
+		}
+	}
+	for _, other := range all {
+		way, isTaken := ways[other]
+		// What holds it is said, and it comes with that.
+		if !isTaken || slices.ContainsFunc(all, func(outer *part) bool { return ways[outer].part != nil && outer.holds(other) }) {
 			continue
 		}
-		line, way := one.Name+" takes ", one.takes[by]
-		if way.crate != other {
-			line += way.Name + ", and with it "
+		line := one.name + " takes "
+		if way.part != other {
+			line += way.name + ", and with it "
 		}
-		line += fmt.Sprintf("%s, which has the logic of %s", other.Name, other.services())
+		line += fmt.Sprintf("%s, which has the logic of %s in %s", other.name, other.services(), list(other.where()))
 		if !way.forCode {
-			line += ", for its tests, its examples or its build"
+			line += one.forTests
 		}
-		lines = append(lines, line+". "+one.advice(root, way, other))
+		lines = append(lines, line+". "+one.advice(way, other))
 	}
 	return lines
 }
 
-func (one *crate) advice(root string, way taken, other *crate) string {
+func (one *part) advice(way taken, other *part) string {
 	if one.isProgram && one.hasLogic() {
 		name := one.names()[0]
-		return fmt.Sprintf("As a program it may, but it has logic of its own, such as %s in %s: put that into a crate of its own.",
-			name, within(root, one.logic[name]))
+		return fmt.Sprintf("As a program it may, but it has logic of its own, such as %s in %s: put that into a %s of its own.",
+			name, one.logic[name], one.called)
 	}
 	var contracts []string
-	for _, one := range other.usable() {
-		if slices.ContainsFunc(one.contracts, func(name string) bool { return other.logic[name] != "" }) {
-			contracts = append(contracts, one.Name)
+	stands := "Take its contract instead: "
+	for _, part := range other.usable() {
+		if slices.ContainsFunc(part.contracts, func(name string) bool { return other.logic[name] != "" }) {
+			contracts = append(contracts, part.name)
+			if part.hasLogic() {
+				stands = ""
+			}
 		}
 	}
-	says := "Take its contract instead: " + list(contracts) + "."
-	if slices.Contains(contracts, other.Name) {
-		says = "Its contract stands in the same crate: put it into one of its own, and take that."
+	says := stands + list(contracts) + "."
+	if stands == "" {
+		says = fmt.Sprintf("Its contract stands in the same %s: put it into one of its own, and take that.", one.called)
 	}
 	if !way.forCode {
-		says += " In a test `stand_in` answers in its place."
+		says += " In a test " + one.standIn + "."
 	}
 	if !one.hasLogic() {
-		says += " When this crate only puts a program together, say it with --program " + one.Name + "."
+		says += fmt.Sprintf(" When this %s only puts a program together, say it with --program %s.", one.called, one.name)
 	}
 	return says
 }
 
-// The crate itself and all others whose code comes with it.
-func (one *crate) usable() []*crate {
-	all := []*crate{one}
+// The part itself and all others whose code comes with it.
+func (one *part) usable() []*part {
+	all := []*part{one}
 	for next := 0; next < len(all); next++ {
 		for _, other := range all[next].takes {
-			if other.forCode && !slices.Contains(all, other.crate) {
-				all = append(all, other.crate)
+			if other.forCode && !slices.Contains(all, other.part) {
+				all = append(all, other.part)
 			}
 		}
 	}
 	return all
 }
 
-func (one *crate) hasLogic() bool { return len(one.logic) > 0 }
+func (one *part) hasLogic() bool { return len(one.logic) > 0 }
 
-func (one *crate) names() (names []string) {
-	for name := range one.logic {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+func (one *part) names() []string { return slices.Sorted(maps.Keys(one.logic)) }
+
+func (one *part) services() string { return list(one.names()) }
+
+// The files with its logic.
+func (one *part) where() []string {
+	return slices.Compact(slices.Sorted(maps.Values(one.logic)))
 }
-
-func (one *crate) services() string { return list(one.names()) }
 
 // a, b and c
 func list(names []string) string {

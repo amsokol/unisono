@@ -70,7 +70,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions, sign-in and the chain of calls.
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions, sign-in and the chain of calls, and what an application needs to take all of it: the check of the borders, the skills and the README.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -78,7 +78,6 @@ A program, its components and the extensions, in Go. So far Go has the two descr
 - **[ARCHITECTURE.md](ARCHITECTURE.md) is the measure.** What it says of a program holds for Go too. Where Go cannot do it, the owner hears of it before the code, and it is said there.
 - **Each test in [example/library/rust/tests](example/library/rust/tests) and in the crates gets its like in Go,** in the stage that brings what it looks at, or a word on why Go needs none.
 - **Nothing is shown first here.** An application takes each stage as soon as it is committed, from the folder or by the commit, and what it finds out there changes the interface. So each commit leaves something that an application can build with, and its message says what is new and what has changed for it.
-- **The README offers Go only from Go 10 on.** Before that it says how far Go is.
 - **What is said below of Go and its modules** was tried or read in their code on 2026-12-30: Go 1.27.5, connect-go 2.2.0, go-sdk 1.9.1, protobuf 1.36.12, OpenTelemetry 1.48.0.
 
 **The words are those of Rust,** such as `WithCallsAtOnce`, but what Go or connect-go has already is not made again:
@@ -100,7 +99,7 @@ The logic of the loans, their test, the journal and the program `library` were w
 - [x] **The whole of it was written down before the first code,** so that no stage turns over the one before: a component that calls a neighbour, its test with a stand-in, an extension, and the program `library` of the example. What was decided stands in the tasks below. The numbers of a program are given to `NewProgram` at once, `unisono.WithCallsAtOnce(100)`, so nobody can set one too late, as in Rust after `nearby`.
 - [x] **The packages:** `library/go/unisono` and beside it the small `library/go/unisono/contract`, `extensions/sign-in/go/signin`, `extensions/otel/go/telemetry`, and in the example `example/loans/go/loans`. There stays one module, as [the rule](.claude/rules/repository-layout.md) wants it.
 - [x] **The licences for modules of Go:** those of `deny.toml` that they need, Apache 2.0 and MIT, and BSD 3-Clause, which protobuf for Go itself has. Three modules have another one and are named in `osv-scanner.toml`.
-- [x] **What the changelog says of a part that is not ready:** `Added`, with "Go, not ready yet" in the text, and no change of it is `Breaking` before the README offers it.
+- [x] **What the changelog says of a part that is not ready:** `Added`, and no change of it is `Breaking` before the README offers it.
 - [x] **The gate looks at Go as it looks at Rust:** `deny:go` for vulnerabilities, those of the library of Go too, and for the licences; on Linux the tests run with the race detector.
 
 **Done when** the names are decided, and `mise run gate` fails on a module with a known vulnerability or with another licence.
@@ -206,12 +205,13 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 
 ### Go 10. An application in Go
 
-- [ ] **`unisono borders` holds the border in Go too.** There the types say who carries out a service, so nothing has to be read as text. An application may have components in both languages.
-- [ ] **Look first at two checks of [dedo](https://github.com/raveesh-me/dedo) 0.42.0,** a framework in Go with nearly the same idea, under Apache 2.0 and archived: `dedo modules` finds parts that need each other in a circle, and `dedo vet` an error that the code gives and the contract does not name. What the code of ours already makes impossible needs no check.
-- [ ] **The skills for Go.** Proposed: a component and an extension have one for each language, because an agent reads only what it needs. What stands in both is said once.
-- [ ] **The README says how Go is taken,** with the linter `exhaustive` for the errors of a neighbour, and `test:application` sets up an application in Go with it, compiles it, and sees that whoever takes the library alone gets nothing of OpenTelemetry.
-- [ ] **`mise run measure` shows how long a call between two components takes in Go,** beside that in Rust.
-- [ ] **The table [below](#where-proto-gets-in-the-way) says how it is in Go,** such as with fields that are always there.
+- [x] **`unisono borders` holds the border in Go too.** There the types say who carries out a service, so nothing has to be read as text. An application may have components in both languages.
+- [x] **Two checks of [dedo](https://github.com/raveesh-me/dedo) 0.42.0 were looked at,** a framework in Go with nearly the same idea, under Apache 2.0 and archived. Neither is needed. `dedo modules` finds parts that need each other in a circle, and here [it cannot be written](ARCHITECTURE.md#a-program). `dedo vet` finds an error that the code gives and the contract does not name: here such a name does not compile, and one of another method goes out as "internal" with a line in the log, so the first test of it shows it.
+- [x] **The skills for Go.** What stands for both languages is said once. What is different in a component lies in a file of its own for each, beside the skill, and an agent reads the one that it needs. An extension has the same steps in both, so it stays one file.
+- [x] **The README says how Go is taken,** with the linter `exhaustive` for the errors of a neighbour. `test:application` sets up an application in Go with it, compiles it, and sees that whoever takes the library alone gets of OpenTelemetry the interface, no SDK and no gRPC.
+- [x] **`mise run measure` shows how long a call between two components takes in Go,** beside that in Rust.
+- [x] **The table [below](#where-proto-gets-in-the-way) says how it is in Go.** Only one of its lines is different there, the rest is about the contract.
+- [x] **An agent has tried it.** It had nothing but the README, the skills and a contract that nobody carried out, and its component in Go passed every check, and the tests that it had not seen. The nine places where the documents had said too little to it are mended.
 
 **Done when** an agent that has nothing but the README, the skills and a contract makes a component in Go that passes every check.
 
@@ -261,7 +261,7 @@ _Decide:_ whether the contracts are written in Smithy, and one program of ours m
 | --- | --- | --- | --- |
 | Several fields have the same limits, such as the number of a book | The limits again at each field. protovalidate can give a rule a name; not tried yet, nor what the descriptions make of it | One type with its limits, used by its name | the example, an application |
 | One of these values, and no other | A value zero that means nothing, and at each field a rule that refuses it | An enum has only the values that mean something | the example, an application |
-| The field is always there | `(buf.validate.field).required = true` at almost every field of an answer, longer than the field itself. The code in Rust has an `Option` all the same, so the logic says what to do when it is not there, and that never happens. `features.field_presence = LEGACY_REQUIRED` gives plain types, and does not help: with buffa 0.9.2 a field that was not sent is then empty or zero, and no check finds it | `@required`, and code in which the field is always there | the example, an application |
+| The field is always there | `(buf.validate.field).required = true` at almost every field of an answer, longer than the field itself. The code in Rust has an `Option` all the same, so the logic says what to do when it is not there, and that never happens. `features.field_presence = LEGACY_REQUIRED` gives plain types, and does not help: with buffa 0.9.2 a field that was not sent is then empty or zero, and no check finds it. In Go only what is made is longer, `proto.String("…")` at each field; what has come is read as it is, `GetTitle()` | `@required`, and code in which the field is always there | the example, an application |
 | A list in an option, such as the errors of a method | The whole option again for each item | A list | the example, an application |
 | A method tells events: it takes a mark and a limit, and gives the events and the next mark | The names of the fields, `after`, `limit`, `events`, `mark`, `event_id` and `happened_at`, stand in a comment of the option, and our program looks whether they are there | `@paginated` names the fields of the mark, of the limit and of the list, and is refused when they do not fit | the example |
 | One method tells how the work of another one stands | The name of the method as a text. proto does not look whether it is there, so our program does | A trait that takes an operation and is refused without it, `@idRef`. Its own `@waitable` says the same of work that goes on | the example |

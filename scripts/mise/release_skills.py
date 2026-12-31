@@ -80,39 +80,48 @@ def lead(text: str, along: dict[str, str], address: str) -> str:
 
 
 def elsewhere(source: Path) -> Iterator[str]:
-    """Give each link to what does not come along, such as another skill."""
+    """Give each link to what does not come along, such as another skill.
+
+    One to a section of a file beside the skill leads nowhere either: the whole file is read.
+    """
     for number, line in enumerate(source.read_text().splitlines(), start=1):
-        if re.search(r"\]\((?!\.\./\.\./|https?:|#)", line):
-            yield f"{source}:{number} links to what an application does not have: {line}"
+        for name in re.findall(r"\]\((?!\.\./\.\./|https?:|#)([^)]*)", line):
+            if "/" in name or not (source.parent / name).is_file():
+                yield f"{source}:{number} links to what an application does not have: {line}"
 
 
 def write_skill(skill: Path, into: Path, address: str) -> Iterator[str]:
     """Write one with all that comes along, and give each link that leads nowhere."""
-    source = skill / "SKILL.md"
-    text = source.read_text()
+    # Beside the skill lies what an agent reads only for one language.
+    texts = {source.name: source.read_text() for source in sorted(skill.glob("*.md"))}
     # What a link names here, and what it names there.
-    along: dict[str, str] = {}
+    along = {name: name for name in texts}
     sections: dict[str, set[str]] = {}
-    for name, anchor in re.findall(r"\]\(\.\./\.\./([^)#]+)(#[^)]+)?\)", text):
-        if not (found := files(name)):
-            yield f"{source} links to {name}, which is not there"
-        elif name.endswith(".md"):
-            sections.setdefault(name, set()).add(anchor)
-        else:
-            along[name] = name
-            for file in found:
-                yield from bring(file, along)
-            # A link to a line of a file leads to that of the file that has come.
-            along[f"{name}{anchor}"] = f"{along[name]}{anchor}"
-    written = {"SKILL.md": text.replace("](../../", "](")}
+    for source, text in texts.items():
+        for name, anchor in re.findall(r"\]\(\.\./\.\./([^)#]+)(#[^)]+)?\)", text):
+            if not (found := files(name)):
+                yield f"{skill / source} links to {name}, which is not there"
+            elif name.endswith(".md"):
+                sections.setdefault(name, set()).add(anchor)
+            else:
+                along[name] = name
+                for file in found:
+                    yield from bring(file, along)
+                # A link to a line of a file leads to that of the file that has come.
+                along[f"{name}{anchor}"] = f"{along[name]}{anchor}"
+    written = {name: text.replace("](../../", "](") for name, text in texts.items()}
     for document, anchors in sections.items():
         part, inside = cut(document, anchors)
         along |= {f"{document}{anchor}": f"{document}{anchor}" for anchor in inside}
         for anchor in sorted(anchors - inside):
-            yield f"{source} links to {document}{anchor}, a section that is not there"
+            yield f"{skill} links to {document}{anchor}, a section that is not there"
         title = f"# A part of [{document}]({address}/{document}) of unisono"
         written[document] = f"{title}\n\n{part.replace('](#', f']({document}#')}"
+    lay_down(into, written, along, address)
 
+
+def lay_down(into: Path, written: dict[str, str], along: dict[str, str], address: str) -> None:
+    """Put what has been written into the folder, beside the files that come as they are."""
     for name, called in along.items():
         if called.endswith(".txt"):
             (into / called).parent.mkdir(parents=True, exist_ok=True)
@@ -133,4 +142,5 @@ def write_skills(out: Path, version: str) -> Iterator[str]:
         into.mkdir(parents=True)
         address = f"https://github.com/amsokol/unisono/blob/v{version}"
         yield from write_skill(skill, into, address)
-        yield from elsewhere(skill / "SKILL.md")
+        for source in sorted(skill.glob("*.md")):
+            yield from elsewhere(source)

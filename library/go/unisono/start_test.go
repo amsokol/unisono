@@ -17,7 +17,6 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
-	"github.com/amsokol/unisono/example/books/go/books"
 	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
@@ -344,7 +343,7 @@ func TestAComponentWhoseContractTheProgramWasNotGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = program.Component(books.NewShelf().Books)
+	_, err = program.Component(logic{}.books)
 	refused(t, err, "the program does not know the contract of library.books.v1.BooksService/FindBooks")
 }
 
@@ -355,14 +354,14 @@ func TestAComponentOfAnotherProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = lends.Open(component(t, library(t), books.NewShelf().Books))
+	_, err = lends.Open(component(t, library(t), logic{}.books))
 	refused(t, err, "the program does not know the contract of library.books.v1.BooksService/FindBooks")
 }
 
 func TestTwoMethodsThatWouldBeOne(t *testing.T) {
 	t.Parallel()
-	program, shelf := library(t), books.NewShelf()
-	readers, copies := component(t, program, shelf.Books), component(t, program, shelf.Copies)
+	program := library(t)
+	readers, copies := component(t, program, logic{}.books), component(t, program, standIn{}.component)
 	_, err := program.Open(readers, copies, readers)
 	refused(t, err, "two components have the method /library.books.v1.BooksService/FindBooks")
 
@@ -371,7 +370,7 @@ func TestTwoMethodsThatWouldBeOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = twice.Open(component(t, twice, shelf.Books))
+	_, err = twice.Open(component(t, twice, logic{}.books))
 	refused(t, err, "two methods would be one tool of MCP: FindBooks")
 }
 
@@ -391,7 +390,7 @@ func TestMCPAtAnAddressThatIsNoneOrThatAMethodHas(t *testing.T) {
 	}
 	ofAMethod := "/library.books.v1.BooksService/GetBook"
 	there := library(t, unisono.WithMCPAt(ofAMethod))
-	_, err := there.Open(component(t, there, books.NewShelf().Books))
+	_, err := there.Open(component(t, there, logic{}.books))
 	refused(t, err, `MCP needs an address of its own below that of the program, such as /mcp, and this is "`+ofAMethod+`"`)
 }
 

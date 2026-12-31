@@ -29,7 +29,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
-	"github.com/amsokol/unisono/example/books/go/books"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 	"github.com/amsokol/unisono/mcp/go/connectmcp"
@@ -103,12 +102,26 @@ func TestMain(m *testing.M) {
 	os.Exit(ended)
 }
 
-// logic gives a book, or does what its number says.
+// logic finds books, and gives one or does what its number says.
 type logic struct {
 	booksv1.UnimplementedBooksServiceHandler
 }
 
 func (l logic) books(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, l) }
+
+func (logic) FindBooks(_ context.Context, request *booksv1.FindBooksRequest) (*booksv1.FindBooksResponse, error) {
+	var found []*booksv1.Book
+	for author, genre := range map[string]booksv1.Genre{
+		"Bram Stoker": booksv1.Genre_GENRE_NOVEL, "William Blake": booksv1.Genre_GENRE_POETRY,
+	} {
+		if !request.HasGenre() || request.GetGenre() == genre {
+			found = append(found, booksv1.Book_builder{
+				Id: proto.String("a-book"), Title: proto.String("A title"), Author: &author, Genre: &genre, Copies: proto.Int32(1),
+			}.Build())
+		}
+	}
+	return booksv1.FindBooksResponse_builder{Books: found}.Build(), nil
+}
 
 func (logic) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
 	id, title := request.GetId(), "A title"
@@ -317,8 +330,7 @@ func (s standIn) component(server *connect.Server) { booksv1.RegisterCopiesServi
 func TestAComponentCallsAnotherWhereverItIs(t *testing.T) {
 	t.Parallel()
 	program := library(t)
-	ways := everyWay(t, program, component(t, program, books.NewShelf().Copies))
-	ways["with a stand-in"] = program.Nearby(component(t, program, standIn{}.component))
+	ways := everyWay(t, program, component(t, program, standIn{}.component))
 	for way, neighbour := range ways {
 		address := open(t, program, component(t, program, desk{copies: booksv1.NewCopiesServiceClient(neighbour)}.component))
 		for protocol, client := range everyProtocol(t, address) {
@@ -326,13 +338,8 @@ func TestAComponentCallsAnotherWhereverItIs(t *testing.T) {
 			lend := func(id string) (*loansv1.LendBookResponse, error) {
 				return loans.LendBook(t.Context(), loansv1.LendBookRequest_builder{BookId: &id}.Build())
 			}
-			// There are many copies of the one, and of the other none at all.
-			id, title := "pride-and-prejudice", "Pride and Prejudice"
-			if way == "with a stand-in" {
-				id, title = "dracula", "Dracula"
-			}
-			lent, err := lend(id)
-			if err != nil || lent.GetLoan().GetTitle() != title {
+			lent, err := lend("dracula")
+			if err != nil || lent.GetLoan().GetTitle() != "Dracula" {
 				t.Errorf("%s, %s: %v, %v", way, protocol, lent, err)
 			}
 			_, err = lend("no-such-book")
@@ -730,8 +737,7 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 func TestWhatIsNotThereIsRefusedInTheWayOfTheProtocol(t *testing.T) {
 	t.Parallel()
 	program := library(t)
-	shelf := books.NewShelf()
-	routes, err := program.Open(component(t, program, shelf.Books))
+	routes, err := program.Open(component(t, program, logic{}.books))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -764,7 +770,7 @@ func TestWhatIsNotThereIsRefusedInTheWayOfTheProtocol(t *testing.T) {
 func TestANameThatAnEnumDoesNotHaveIsNotPassedOver(t *testing.T) {
 	t.Parallel()
 	program := library(t)
-	address := open(t, program, component(t, program, books.NewShelf().Books)) + "/library.books.v1.BooksService/FindBooks"
+	address := open(t, program, component(t, program, logic{}.books)) + "/library.books.v1.BooksService/FindBooks"
 	for how, ask := range map[string]func(message string) (*http.Request, error){
 		"POST": func(message string) (*http.Request, error) {
 			return http.NewRequestWithContext(t.Context(), http.MethodPost, address, strings.NewReader(message))
@@ -810,7 +816,7 @@ func TestANameThatAnEnumDoesNotHaveIsNotPassedOver(t *testing.T) {
 func TestAnApplicationMayTakeAllOtherAddresses(t *testing.T) {
 	t.Parallel()
 	program := library(t)
-	routes, err := program.Open(component(t, program, books.NewShelf().Books))
+	routes, err := program.Open(component(t, program, logic{}.books))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -905,7 +911,7 @@ func (m meets) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*b
 func TestANeighbourBehindAGateway(t *testing.T) {
 	t.Parallel()
 	program := library(t)
-	routes, err := program.Open(component(t, program, books.NewShelf().Books))
+	routes, err := program.Open(component(t, program, logic{}.books))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -928,7 +934,7 @@ func TestANeighbourBehindAGateway(t *testing.T) {
 func TestMCPIsAnsweredWhereTheProgramSays(t *testing.T) {
 	t.Parallel()
 	program := library(t, unisono.WithMCPAt("/mcp/library"))
-	address := open(t, program, component(t, program, books.NewShelf().Books))
+	address := open(t, program, component(t, program, logic{}.books))
 	neighbour, err := program.At(address, unisono.OverMCP("/mcp/library"))
 	if err != nil {
 		t.Fatal(err)

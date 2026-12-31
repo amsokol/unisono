@@ -17,7 +17,7 @@ type made struct {
 
 // What is written for a service, as far as the borders are concerned: its interface by connect-rust,
 // with a comment that looks like logic, and its name by our own plugin.
-func service(name string) string {
+func contractInRust(name string) string {
 	return fmt.Sprintf(`/// impl %[1]s for MyLogic {}
 pub trait %[1]s: ::std::marker::Send + 'static {}
 pub trait %[1]sExt: %[1]s {
@@ -51,10 +51,10 @@ func library() map[string]made {
 		"books-contract": {on("unisono"), map[string]string{
 			"src/lib.rs":                            "mod proto {\n    pub mod books {\n        include!(\"../../../written/books.mod.rs\");\n    }\n}",
 			"../../written/books.mod.rs":            `include!("books.__connect.rs");`,
-			"../../written/books.__connect.rs":      service("BooksService") + service("CopiesService") + service("OrdersService"),
-			"../../written/nobody.takes.this.in.rs": service("Nobody"),
+			"../../written/books.__connect.rs":      contractInRust("BooksService") + contractInRust("CopiesService") + contractInRust("OrdersService"),
+			"../../written/nobody.takes.this.in.rs": contractInRust("Nobody"),
 		}},
-		"loans-contract": {on("unisono"), logic(service("LoansService"))},
+		"loans-contract": {on("unisono"), logic(contractInRust("LoansService"))},
 		"shelf":          {on("books-contract"), map[string]string{"src/lib.rs": "mod copies;\nimpl BooksService for Shelf {}", "src/copies.rs": "impl<Kept: Keeps> books_contract::CopiesService\n    for Shelf<Kept> {}"}},
 		"desk":           {on("books-contract", "loans-contract"), logic("use books_contract::CopiesServiceClient;\nimpl LoansService for Desk {}")},
 		"server":         {on("shelf", "desk"), map[string]string{"src/main.rs": "fn main() {}"}},
@@ -135,7 +135,7 @@ func TestOnlyAProgramTakesTheLogicOfAComponent(t *testing.T) {
 		},
 		"a new component of which nobody has written anything": {
 			change: func(crates map[string]made) {
-				crates["fines-contract"] = made{on("unisono"), logic(service("FinesService"))}
+				crates["fines-contract"] = made{on("unisono"), logic(contractInRust("FinesService"))}
 				crates["fines"] = made{on("fines-contract", "desk"), logic("impl FinesService for Fines {}")}
 			},
 			says: []string{"fines takes desk, which has the logic of LoansService", "loans-contract"},
@@ -200,7 +200,7 @@ func TestOnlyAProgramTakesTheLogicOfAComponent(t *testing.T) {
 		},
 		"the contract stands beside the logic": {
 			change: func(crates map[string]made) {
-				files := map[string]string{"src/lib.rs": "mod written;\nimpl FinesService for Fines {}", "src/written.rs": service("FinesService")}
+				files := map[string]string{"src/lib.rs": "mod written;\nimpl FinesService for Fines {}", "src/written.rs": contractInRust("FinesService")}
 				crates["fines"] = made{on("unisono"), files}
 				crates["desk"] = made{on("loans-contract", "fines"), crates["desk"].files}
 			},
@@ -208,7 +208,7 @@ func TestOnlyAProgramTakesTheLogicOfAComponent(t *testing.T) {
 		},
 		"two versions of a contract behind one logic": {
 			change: func(crates map[string]made) {
-				crates["books-contract-2"] = made{on("unisono"), logic(service("BooksService"))}
+				crates["books-contract-2"] = made{on("unisono"), logic(contractInRust("BooksService"))}
 				text := "use books_contract_2::BooksService as Second;\nimpl Second for Newer {}"
 				crates["newer"] = made{on("books-contract-2"), logic(text)}
 				crates["desk"] = made{on("loans-contract", "newer"), crates["desk"].files}
@@ -291,7 +291,7 @@ struct Closed<A, B> {
 				delete(crates, "desk")
 				crates["server"] = made{on("books-contract"), crates["server"].files}
 			},
-			says: []string{"no crate has the logic of a service"},
+			says: []string{"nothing here has the logic of a service yet"},
 		},
 		"no program is there": {
 			change: func(crates map[string]made) { delete(crates, "server") },
@@ -311,7 +311,7 @@ struct Closed<A, B> {
 		"the program that is named is not there": {
 			change:    func(map[string]made) {},
 			arguments: []string{"--program", "servr"},
-			says:      []string{"there is no crate servr"},
+			says:      []string{"no crate and no package servr"},
 		},
 	} {
 		t.Run(what, func(t *testing.T) {

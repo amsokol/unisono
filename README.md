@@ -13,7 +13,7 @@ flowchart LR
     end
 ```
 
-**Status: early.** It works for Rust. For Go there are so far MCP, the code that is made of a contract, and a program of components with its extensions, with sign-in, with limits of the time, the calls at once and their size, and with one chain of calls; the rest comes stage by stage: [ROADMAP.md](ROADMAP.md#go-all-that-rust-has).
+**Status: early.** It works for Rust and for Go. What is not tried yet is components of both languages side by side: [ROADMAP.md](ROADMAP.md#go-11-two-languages).
 
 ## Why it is made
 
@@ -77,16 +77,27 @@ let loans = program.component(Desk::new(&program.nearby(&copies)).loans())?;
 let open = program.open(&[books, loans])?;
 ```
 
-When the books live in another program, one line is different: `program.at("http://books.internal:8080".parse()?)?` in place of `program.nearby(&copies)`.
+The same in Go, each line without its `if err != nil`:
+
+```go
+program, err := unisono.NewProgram("library", "1.0.0", contracts, extensions)
+books, err := program.Component(shelf.Books)
+copies, err := program.Component(shelf.Copies)
+loans, err := program.Component(NewDesk(program.Nearby(copies)).Loans)
+routes, err := program.Open(books, loans)
+```
+
+When the books live in another program, one line is different: `program.at("http://books.internal:8080".parse()?)?` in place of `program.nearby(&copies)`. In Go the way there is a line of its own, `copies, err := program.At("http://books.internal:8080")`, and the desk takes it, `NewDesk(copies)`.
 
 All of it is in [example/](example): a library with two components and an extension of its own. To see it work, install [mise](https://mise.jdx.dev/getting-started.html) and run:
 
 ```bash
 mise install
 cargo test --package library
+mise run test:outside
 ```
 
-The tests start the programs in every form and call them from outside, over every protocol.
+The tests start the programs in every form and call them from outside, over every protocol. The last line does it with the programs in Go.
 
 ## How to take it
 
@@ -119,7 +130,11 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   [tasks.gen]
   description = "Write the descriptions and the code of the contracts"
   depends = ["protos"]
-  run = "buf generate"
+  # Each contract has a file that says what is made of it, and where it lies.
+  run = [
+    "buf generate --template books/api/buf.gen.yaml",
+    "buf generate --template loans/api/buf.gen.yaml",
+  ]
 
   [tasks."lint:breaking"]
   description = "Fail when a contract breaks whoever calls it as it was in the last release"
@@ -160,10 +175,14 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
     - plugin: buf-plugin-unisono
   ```
 
-- **The border between components** is held by `unisono borders`, the task `lint:borders` above, for components in Rust. Cargo lets any crate take any other. This command refuses whoever takes one with the logic of a component and is no program, also when a crate in between hands it on, and also when it is only for tests. Nobody has to write down a new component: a crate has logic when its code says `impl LoansService for …` of a service in a contract, and a program is a crate with a binary, which has no logic of its own when it takes that of others. It sees no code that a macro or a build script writes, so it tells which logic and which programs it has found. What to know of it:
-  - A library that puts a program together, and has no binary, is refused until the task names it: `unisono borders --program <crate>`.
-  - Where no crate has logic, or no program takes it, there is nothing to hold, and it fails. An application that has only contracts so far takes the task with its first component and its program.
-  - A crate with stand-ins for the tests of several components is refused too when it says `impl CopiesService for …`: nobody can tell it from the neighbour. The function `stand_in` needs no such line, and a stand-in that does lies in the tests that need it.
+- **The border between components** is held by `unisono borders`, the task `lint:borders` above, for components in Rust and in Go. Cargo lets any crate take any other, and Go any package. This command refuses whoever takes one with the logic of a component and is no program, also when one in between hands it on, and also when it is only for tests. Nobody has to write down a new component: a crate has logic when its code says `impl LoansService for …` of a service in a contract, and a package when it has a type with the methods of `LoansServiceHandler`. A program is a crate with a binary or a package `main`, and it has no logic of its own when it takes that of others. The command tells which logic and which programs it has found. What to know of it:
+  - A library that puts a program together, and has no binary, is refused until the task names it: `unisono borders --program <crate or package>`.
+  - Where nothing has logic, or no program takes it, there is nothing to hold, and it fails. An application that has only contracts so far takes the task with its first component and its program.
+  - Stand-ins for the tests of several components, in a crate or a package of their own, are refused too: nobody can tell them from the neighbour. In Rust the function `stand_in` is no logic, in Go a mock is none that a program has written, and any other stand-in lies in the tests that need it.
+  - In Go a type of your own around a client, with every method of the service, looks like logic too. It lies in the component that needs it, or has the client embedded and only those methods that it changes.
+  - In Go what lies in the folders below a component belongs to it, such as its store and what helps its tests. A package there with a service of its own is a component of its own, unless the one above takes it. What has no service is refused to nobody: what others must not take lies below `internal/`, which Go itself holds.
+  - It looks at the `Cargo.toml` and the `go.mod` or `go.work` of the folder where it runs, or above it. An application that has its languages in folders of their own runs it in each.
+  - It does not see what a macro or a build script in Rust writes, nor what in Go is built only for another system or with a tag, or is put together inside of a function.
 
 - **The crates** `unisono`, `unisono-otel`, `unisono-sign-in` and `connectrpc-mcp` come by the tag:
 
@@ -174,7 +193,23 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
   The crate of a contract needs others too, the same for every contract, in the versions and with the features that the framework has: take them from the [Cargo.toml](example/books/api/Cargo.toml) of the books and the [one at the root](Cargo.toml).
 
-- **MCP for connect-go:** `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
+- **The packages for Go** are one module: `library/go/unisono`, `extensions/sign-in/go/signin` and `extensions/otel/go/telemetry`. A program gets only what it takes of it: without `telemetry` nothing comes along that sends to a collector. The plugins that protobuf and Connect have for Go are tools of the module, in the versions that the framework has, and run as `[go, tool, protoc-gen-go]`:
+
+  ```bash
+  go get github.com/amsokol/unisono@v<version>
+  go mod edit -tool=google.golang.org/protobuf/cmd/protoc-gen-go -tool=connectrpc.com/connect/v2/cmd/protoc-gen-connect-go
+  go list -mod=mod tool
+  ```
+
+  When a neighbour names one error more, a `match` in Rust does not compile any more, but a `switch` in Go does. [golangci-lint](https://golangci-lint.run/) finds it, with this in its settings, the `.golangci.yaml`:
+
+  ```yaml
+  version: "2"
+  linters:
+    enable: [exhaustive]
+  ```
+
+- **MCP for connect-go,** without the rest of the framework: `go get github.com/amsokol/unisono/mcp/go/connectmcp@v<version>`. It checks no limits of protovalidate: an interceptor of your server does that, for every protocol.
 
 - **Skills for the agents that write the application** say how a contract, a component and an extension are written, and what is easily done wrong. They come in the archive too, in the form of [Agent Skills](https://agentskills.io), each with all that it links to, so that an agent needs no network for them, and `mise run skills` puts them where Claude Code looks for them, `.claude/skills`. `unisono skills <folder>` takes another folder of the application. What begins with `unisono-` in there belongs to the framework: a skill that a new version has no more is taken out. Run it again with each new version, and commit what it brings, so that every agent has them from the start.
 
@@ -186,7 +221,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
   It is there against mistakes, not against intent: a command of the shell that reads a whole tree, such as `grep -r`, still finds what is in there. A review sees each change of it with `git diff`.
 
-What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, and all that `buf lint` looks at in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written, but all else works.
+What makes the code of a contract, buf and the plugins of others, is in the [mise.toml](mise.toml) here, how they are run in the [buf.gen.yaml](example/books/api/buf.gen.yaml) of the books, which every contract has beside it, and all that `buf lint` looks at in the [buf.yaml](buf.yaml). The plugins of buffa and connect-rust are not made for Windows on ARM: there the code of a contract is not written for Rust, but all else works.
 
 ## How to call a component over the network
 

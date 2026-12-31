@@ -18,11 +18,12 @@ import (
 const usage = `unisono skills [<folder>]  puts the skills of this version into the folder, where agents find them,
                            and takes out those of another version. It lies below the one where
                            the command is run, and without it, it is .claude/skills.
-unisono borders [--program <crate>]…
-                           fails when a crate takes the logic of a component and is no program. A
-                           program is a crate with a binary, or one that is named here because it
-                           puts a program together, and it has no logic of its own then. It asks
-                           cargo which crates there are.
+unisono borders [--program <crate or import path>]…
+                           fails when a crate, or a package of Go, takes the logic of a component
+                           and is no program. A program is a crate with a binary, a package main,
+                           or one that is named here because it puts a program together, and it has
+                           no logic of its own then. It looks at the languages whose Cargo.toml,
+                           go.mod or go.work is there, and asks cargo and go what there is.
 unisono --version          says the version.`
 
 // The skills of the framework begin with it, and those of an application do not.
