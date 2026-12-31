@@ -19,7 +19,7 @@ import (
 // Each step has to end when its context does, because Go stops no goroutine. Whoever calls waits for Follow and
 // InterceptHead, whatever the time. What stands around the work is left behind, and keeps the place of the call.
 type Extension interface {
-	// Options are those that it carries out, as the code of the options has them: `signinv1.E_Callers`.
+	// Options are those that it carries out, as the code of the options has them: `authv1.E_Callers`.
 	Options() []protoreflect.ExtensionType
 	// Check looks at each method at the start, and can refuse it with what is wrong.
 	Check(method *Method) error

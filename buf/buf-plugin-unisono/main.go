@@ -48,7 +48,7 @@ func checkCallers(
 ) error {
 	if options.Number(method, options.Callers) == 0 {
 		answer.AddAnnotation(
-			check.WithMessagef("Method %q does not say who may call it: set (unisono.signin.v1.callers).", method.Name()),
+			check.WithMessagef("Method %q does not say who may call it: set (unisono.auth.v1.callers).", method.Name()),
 			check.WithDescriptor(method),
 		)
 	}

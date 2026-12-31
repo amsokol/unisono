@@ -23,7 +23,7 @@ struct Others;
 
 impl Extension for Others {
     fn options(&self) -> &'static [&'static str] {
-        &["library.journal.v1.journaled", "unisono.signin.v1.callers"]
+        &["library.journal.v1.journaled", "unisono.auth.v1.callers"]
     }
 }
 

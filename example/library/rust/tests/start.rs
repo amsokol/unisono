@@ -11,14 +11,14 @@ mod start {
     use journal::Journal;
     use serde_json::Value;
     use unisono::{Contract, Extension, InputCheck, Program, StartError};
-    use unisono_sign_in::{Settings, SignIn};
+    use unisono_auth::{Auth, Settings};
 
     const CONTRACTS: [Contract; 2] = [books_api::CONTRACT, loans_api::CONTRACT];
 
-    fn sign_in() -> Arc<dyn Extension> {
+    fn auth() -> Arc<dyn Extension> {
         let mcp = Uri::from_static("http://library.test/mcp");
         let settings = Settings::new("http://issuer.test", "library", mcp);
-        Arc::new(SignIn::new(&settings).unwrap())
+        Arc::new(Auth::new(&settings).unwrap())
     }
 
     async fn journal() -> Arc<dyn Extension> {
@@ -41,18 +41,18 @@ mod start {
 
     #[tokio::test]
     async fn an_option_that_no_extension_carries_out() {
-        program(&CONTRACTS, vec![journal().await, sign_in()])
+        program(&CONTRACTS, vec![journal().await, auth()])
             .expect("the control: nothing is missing");
-        let without_journal = program(&CONTRACTS, vec![sign_in()]);
+        let without_journal = program(&CONTRACTS, vec![auth()]);
         assert_eq!(
             why(without_journal),
             "/library.books.v1.CopiesService/TakeCopy has the option library.journal.v1.journaled, \
              and no extension of the program carries it out"
         );
-        let without_sign_in = why(program(&CONTRACTS, vec![journal().await]));
-        let option = "has the option unisono.signin.v1.callers";
-        assert!(without_sign_in.contains(option), "{without_sign_in}");
-        let others = vec![journal().await, sign_in()];
+        let without_auth = why(program(&CONTRACTS, vec![journal().await]));
+        let option = "has the option unisono.auth.v1.callers";
+        assert!(without_auth.contains(option), "{without_auth}");
+        let others = vec![journal().await, auth()];
         let without_check = Program::new("library", "0.0.0", &CONTRACTS, others);
         assert_eq!(
             why(without_check),
@@ -112,7 +112,7 @@ mod start {
                 descriptors: files.encode_to_vec().leak(),
                 ..CONTRACTS[0]
             };
-            let started = program(&[more], vec![journal().await, sign_in()]);
+            let started = program(&[more], vec![journal().await, auth()]);
             let expected = format!(
                 "{name} has the option 50999, and no extension of the program carries it out"
             );
@@ -132,9 +132,9 @@ mod start {
             ..CONTRACTS[0]
         };
         assert_eq!(
-            why(program(&[silent], vec![journal().await, sign_in()])),
+            why(program(&[silent], vec![journal().await, auth()])),
             "/library.books.v1.CopiesService/TakeCopy: it does not say who may call it: \
-             (unisono.signin.v1.callers)"
+             (unisono.auth.v1.callers)"
         );
     }
 
@@ -149,7 +149,7 @@ mod start {
         ] {
             let mixed = why(program(
                 &[Contract { tools, ..books }],
-                vec![journal().await, sign_in()],
+                vec![journal().await, auth()],
             ));
             assert!(
                 mixed.starts_with("A contract cannot be read: its tools"),
@@ -171,7 +171,7 @@ mod start {
             ..books
         };
         assert_eq!(
-            why(program(&[silent], vec![journal().await, sign_in()])),
+            why(program(&[silent], vec![journal().await, auth()])),
             "A contract cannot be read: its events are not the methods that it marks: \
              /library.books.v1.OrdersService/ListOrderDecisions"
         );
@@ -179,7 +179,7 @@ mod start {
 
     #[tokio::test]
     async fn a_component_whose_contract_the_program_was_not_given() {
-        let extensions = vec![journal().await, sign_in()];
+        let extensions = vec![journal().await, auth()];
         let program = program(&[loans_api::CONTRACT], extensions).unwrap();
         let unknown = why(program.component(Shelf::new().books()));
         let expected = "The program does not know the contract of library.books.v1.BooksService/";
@@ -188,7 +188,7 @@ mod start {
 
     #[tokio::test]
     async fn two_methods_that_would_be_one_tool() {
-        let program = program(&CONTRACTS, vec![journal().await, sign_in()]).unwrap();
+        let program = program(&CONTRACTS, vec![journal().await, auth()]).unwrap();
         let books = program.component(Shelf::new().books()).unwrap();
         let twice = why(program.open(&[books.clone(), books]));
         let expected = "Two methods would be one tool of MCP: FindBooks";
@@ -197,7 +197,7 @@ mod start {
 
     #[tokio::test]
     async fn mcp_at_an_address_that_is_none_or_that_a_method_has() {
-        let program = program(&CONTRACTS, vec![journal().await, sign_in()]).unwrap();
+        let program = program(&CONTRACTS, vec![journal().await, auth()]).unwrap();
         let neighbour = program.at(Uri::from_static("http://books.test")).unwrap();
         for wrong in [
             "",
@@ -233,7 +233,7 @@ mod start {
     #[tokio::test]
     async fn times_for_a_call_that_contradict_each_other() {
         let set = async |usually, at_most| {
-            let program = program(&CONTRACTS, vec![journal().await, sign_in()]).unwrap();
+            let program = program(&CONTRACTS, vec![journal().await, auth()]).unwrap();
             program
                 .with_time_for_a_call(Duration::from_secs(usually), Duration::from_millis(at_most))
         };

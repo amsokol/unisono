@@ -30,13 +30,13 @@ mod telemetry {
         End, Extension, Follow, InputCheck, Neighbour, Program,
         log::{self, LevelFilter, Log},
     };
-    use unisono_otel::{
+    use unisono_auth::{
+        Auth, OwnToken,
+        test_support::{Issuer, Key},
+    };
+    use unisono_telemetry::{
         Settings, Telemetry, current,
         test_support::{Collector, Line, Step},
-    };
-    use unisono_sign_in::{
-        OwnToken, SignIn,
-        test_support::{Issuer, Key},
     };
 
     const FIND_BOOKS: &str = "library.books.v1.BooksService/FindBooks";
@@ -153,7 +153,7 @@ mod telemetry {
 
     impl Extension for Anything {
         fn options(&self) -> &'static [&'static str] {
-            &["library.journal.v1.journaled", "unisono.signin.v1.callers"]
+            &["library.journal.v1.journaled", "unisono.auth.v1.callers"]
         }
     }
 
@@ -409,12 +409,12 @@ mod telemetry {
     /// The same with keys that are read at this address, and not where the issuer says.
     async fn program_that_reads(keys: Option<String>, issuer: &Issuer, own: OwnToken) -> String {
         let at = "http://library.test/mcp".parse().unwrap();
-        let mut settings = unisono_sign_in::Settings::new(&issuer.url, "library", at);
+        let mut settings = unisono_auth::Settings::new(&issuer.url, "library", at);
         settings.keys = keys;
         let extensions: Vec<Arc<dyn Extension>> = vec![
             Arc::new(SENT.1.calls()),
             Arc::new(log::Calls::new()),
-            Arc::new(SignIn::new(&settings).unwrap()),
+            Arc::new(Auth::new(&settings).unwrap()),
             Arc::new(Journals),
             Arc::new(InputCheck),
         ];

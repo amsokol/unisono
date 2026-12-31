@@ -18,9 +18,9 @@ import (
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/journal/go/journal"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signintest"
-	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
+	"github.com/amsokol/unisono/extensions/auth/go/auth"
+	"github.com/amsokol/unisono/extensions/auth/go/authtest"
+	authv1 "github.com/amsokol/unisono/library/go/generated/unisono/auth/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -51,9 +51,9 @@ func (shelf) TakeCopy(_ context.Context, request *booksv1.TakeCopyRequest) (*boo
 }
 
 // open gives a program with a journal in this file, and the ways to it.
-func open(t *testing.T, file string, issuer *signintest.Issuer) map[string]*connect.Client {
+func open(t *testing.T, file string, issuer *authtest.Issuer) map[string]*connect.Client {
 	t.Helper()
-	signIn, err := signin.New(signin.Settings{Issuer: issuer.URL, Audience: "library", MCPAddress: "http://library.test/mcp"})
+	signIn, err := auth.New(auth.Settings{Issuer: issuer.URL, Audience: "library", MCPAddress: "http://library.test/mcp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestTheJournalHasALineForACallThatGoesNoFurther(t *testing.T) {
 type lets struct{ unisono.BaseExtension }
 
 func (lets) Options() []protoreflect.ExtensionType {
-	return []protoreflect.ExtensionType{signinv1.E_Callers}
+	return []protoreflect.ExtensionType{authv1.E_Callers}
 }
 
 // It has a line for what the contract wants there and for nothing else, also when the program begins anew.
@@ -150,7 +150,7 @@ func TestTheJournalHasALineForEachEvent(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "journal.jsonl")
 	const number = "0af7651916cd43dd8448eb211c80319c"
-	issuer, key := signintest.Start(t, "library", "a-program"), signintest.NewKey("one")
+	issuer, key := authtest.Start(t, "library", "a-program"), authtest.NewKey("one")
 	issuer.Publish(key.Published())
 	token := "Bearer " + key.Sign(issuer.Claims())
 	var expected []map[string]string
@@ -168,7 +168,7 @@ func TestTheJournalHasALineForEachEvent(t *testing.T) {
 				// What breaks the contract goes no further than the check, which stands before the journal.
 				if how != "" {
 					expected = append(expected, map[string]string{
-						"event": "COPY_TAKEN", "caller": signintest.Person, "how": how, "call": number,
+						"event": "COPY_TAKEN", "caller": authtest.Person, "how": how, "call": number,
 					})
 				}
 			}

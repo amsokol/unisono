@@ -4,8 +4,8 @@ package library.orders.v1;
 
 import "google/protobuf/timestamp.proto";
 import option "buf/validate/validate.proto";
+import option "unisono/auth/v1/auth.proto";
 import option "unisono/mcp/v1/tool.proto";
-import option "unisono/signin/v1/sign_in.proto";
 
 service OrdersService {
   // Tells which orders have been decided.
@@ -14,7 +14,7 @@ service OrdersService {
       name: "order.decided"
       delivery: [DELIVERY_POLL]
     };
-    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
   }
 }
 

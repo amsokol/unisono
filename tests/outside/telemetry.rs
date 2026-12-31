@@ -10,7 +10,7 @@ use loans_api::{LendBookRequest, LoansServiceClient};
 use reqwest::{Method, header::ACCEPT};
 use serde_json::{Value, json};
 use tokio::time::sleep;
-use unisono_otel::test_support::{Behaviour, Collector, Line};
+use unisono_telemetry::test_support::{Behaviour, Collector, Line};
 
 use crate::{
     FIND_BOOKS, GET_BOOK, LEND_BOOK, LIST_LOANS, NOVEL, TAKE_COPY,

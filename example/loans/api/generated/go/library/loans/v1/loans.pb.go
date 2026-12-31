@@ -463,7 +463,7 @@ const file_library_loans_v1_loans_proto_rawDesc = "" +
 	"\bLendBook\x12!.library.loans.v1.LendBookRequest\x1a\".library.loans.v1.LendBookResponse\"'\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_THERE\x90\xbd\x18\x01\xc2\xc1\x18\tBOOK_LENT\x12a\n" +
 	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\v\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01B\xd6\x01\n" +
 	"\x14com.library.loans.v1B\n" +
-	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.protoz\x1funisono/signin/v1/sign_in.proto"
+	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
 var file_library_loans_v1_loans_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_library_loans_v1_loans_proto_goTypes = []any{

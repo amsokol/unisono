@@ -200,7 +200,7 @@ def try_application(framework: Path, version: str) -> None:
         must("mise", "run", "protos")
         must("mise", "run", "skills")
         for file in [
-            ".cache/proto/unisono/signin/v1/sign_in.proto",
+            ".cache/proto/unisono/auth/v1/auth.proto",
             ".claude/skills/unisono-contract/SKILL.md",
         ]:
             if not (folder / file).is_file():

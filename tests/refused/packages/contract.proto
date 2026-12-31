@@ -2,12 +2,12 @@ edition = "2024";
 
 package library.members.v1;
 
-import option "unisono/signin/v1/sign_in.proto";
+import option "unisono/auth/v1/auth.proto";
 
 service MembersService {
   // Gives the rules for members.
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
-    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
   }
 }
 

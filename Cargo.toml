@@ -6,8 +6,8 @@ members = [
     "example/library/rust",
     "example/loans/api",
     "example/loans/rust",
-    "extensions/otel/rust",
-    "extensions/sign-in/rust",
+    "extensions/auth/rust",
+    "extensions/telemetry/rust",
     "library/rust",
     "mcp/rust",
     "tests/packaging/rust",
@@ -31,8 +31,8 @@ journal = { path = "example/journal/rust" }
 loans = { path = "example/loans/rust" }
 loans-api = { path = "example/loans/api" }
 unisono = { path = "library/rust" }
-unisono-otel = { path = "extensions/otel/rust" }
-unisono-sign-in = { path = "extensions/sign-in/rust" }
+unisono-auth = { path = "extensions/auth/rust" }
+unisono-telemetry = { path = "extensions/telemetry/rust" }
 
 aws-lc-rs = "1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "tokio"] }

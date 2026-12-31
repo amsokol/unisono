@@ -6,7 +6,7 @@ use clap::Parser;
 use library::{Arguments, Books, Failed, program, run, serve};
 use loans::Desk;
 use unisono::told_to_stop;
-use unisono_otel::Telemetry;
+use unisono_telemetry::Telemetry;
 
 #[derive(Parser)]
 struct Loans {

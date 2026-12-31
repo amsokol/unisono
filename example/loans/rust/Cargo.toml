@@ -15,7 +15,7 @@ workspace = true
 books-api.workspace = true
 loans-api.workspace = true
 unisono.workspace = true
-unisono-sign-in.workspace = true
+unisono-auth.workspace = true
 
 buffa-types.workspace = true
 connectrpc.workspace = true
@@ -24,7 +24,7 @@ jiff.workspace = true
 [dev-dependencies]
 journal.workspace = true
 unisono = { workspace = true, features = ["test_support"] }
-unisono-sign-in = { workspace = true, features = ["test_support"] }
+unisono-auth = { workspace = true, features = ["test_support"] }
 
 http.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

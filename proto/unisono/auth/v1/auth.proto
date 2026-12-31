@@ -1,0 +1,20 @@
+edition = "2024";
+
+// Authentication: who may call a method, everybody or only who has signed in. The extension `auth`
+// carries it out: it checks a token of OAuth 2 that an issuer of OpenID Connect has given out.
+package unisono.auth.v1;
+
+import "google/protobuf/descriptor.proto";
+
+enum Callers {
+  CALLERS_UNSPECIFIED = 0;
+  // Everybody, signed in or not. A token that is not good is refused all the same.
+  CALLERS_ANYONE = 1;
+  // Only who has signed in.
+  CALLERS_SIGNED_IN = 2;
+}
+
+extend google.protobuf.MethodOptions {
+  // Every method says it.
+  Callers callers = 50110;
+}

@@ -28,7 +28,7 @@ def try_archive(archive: Path, version: str, tag: str) -> None:
         work = Path(folder)
         shutil.unpack_archive(archive, work, filter="data")
         for file, what in [
-            ("proto/unisono/signin/v1/sign_in.proto", "protos"),
+            ("proto/unisono/auth/v1/auth.proto", "protos"),
             ("skills/unisono-component/example/loans/rust/src/lib.rs.txt", "skills"),
             ("licenses/google.golang.org/protobuf/LICENSE", "licenses of others"),
         ]:

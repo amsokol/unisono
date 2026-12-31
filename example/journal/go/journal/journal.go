@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
+	"github.com/amsokol/unisono/extensions/auth/go/auth"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -76,7 +76,7 @@ func (j *Journal) note(ctx context.Context, call *unisono.Call, err error) {
 	if err != nil {
 		line.How = connect.CodeOf(err).String()
 	}
-	if caller, err := signin.CallerOf(ctx); err == nil {
+	if caller, err := auth.CallerOf(ctx); err == nil {
 		line.Caller = &caller.ID
 	}
 	if trace, has := unisono.TraceOf(ctx); has {

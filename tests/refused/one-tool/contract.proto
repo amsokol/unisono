@@ -2,14 +2,14 @@ edition = "2024";
 
 package library.members.v1;
 
+import option "unisono/auth/v1/auth.proto";
 import option "unisono/mcp/v1/tool.proto";
-import option "unisono/signin/v1/sign_in.proto";
 
 service MembersService {
   // Gives the rules for members.
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
     option (unisono.mcp.v1.tool) = true;
-    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
   }
 }
 
@@ -17,7 +17,7 @@ service GuestsService {
   // Gives the rules for guests.
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
     option (unisono.mcp.v1.tool) = true;
-    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
   }
 }
 

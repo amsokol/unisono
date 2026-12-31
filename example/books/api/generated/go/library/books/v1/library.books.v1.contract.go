@@ -17,7 +17,7 @@ func UnisonoContract() contract.Contract {
 			{Of: "google.protobuf.FieldOptions", Number: 1159, Name: "buf.validate.field"},
 			{Of: "google.protobuf.FieldOptions", Number: 1160, Name: "buf.validate.predefined"},
 			{Of: "google.protobuf.MessageOptions", Number: 1159, Name: "buf.validate.message"},
-			{Of: "google.protobuf.MethodOptions", Number: 50110, Name: "unisono.signin.v1.callers"},
+			{Of: "google.protobuf.MethodOptions", Number: 50110, Name: "unisono.auth.v1.callers"},
 			{Of: "google.protobuf.MethodOptions", Number: 50120, Name: "unisono.problem.v1.problems"},
 			{Of: "google.protobuf.MethodOptions", Number: 50130, Name: "unisono.mcp.v1.tool"},
 			{Of: "google.protobuf.MethodOptions", Number: 50131, Name: "unisono.mcp.v1.goes_on_in"},

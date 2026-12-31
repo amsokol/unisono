@@ -12,7 +12,7 @@ use buffa_types::google::protobuf;
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
 use jiff::Timestamp;
 use unisono::problem::Problem;
-use unisono_sign_in::Caller;
+use unisono_auth::Caller;
 
 /// How many decisions are told at once when whoever calls does not say it. The contract tells of it.
 const USUALLY: i32 = 100;

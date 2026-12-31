@@ -1,0 +1,3 @@
+kind: Breaking
+body: 'The crate unisono-otel is unisono-telemetry, and the packages for Go lie in extensions/telemetry/go/telemetry and extensions/telemetry/go/telemetrytest. So an extension has one name in both languages. The lines of its own log in Rust have the part unisono_telemetry, and at the collector the scope of the steps, in Go also that of all lines of the log, is the new name. What to do: change the name of the crate and the paths of the packages. No compiler finds unisono_otel where it stands in with_at_most, or in what looks through the log or the steps.'
+time: 2026-12-31T09:18:46.716227049+01:00

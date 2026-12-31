@@ -51,7 +51,7 @@ deny = [
     { crate = "webpki-root-certs" },
     { crate = "webpki-roots" },
     # Whoever does not take the package for OpenTelemetry gets nothing of it.
-    { crate = "unisono-otel", wrappers = ["library"] },
+    { crate = "unisono-telemetry", wrappers = ["library"] },
     { crate = "opentelemetry", wrappers = [
         "opentelemetry-appender-tracing",
         "opentelemetry-http",
@@ -59,7 +59,7 @@ deny = [
         "opentelemetry-proto",
         "opentelemetry_sdk",
         "tracing-opentelemetry",
-        "unisono-otel",
+        "unisono-telemetry",
     ] },
 ]
 # Old versions that crates of others still ask for.

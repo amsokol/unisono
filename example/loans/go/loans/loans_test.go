@@ -14,8 +14,8 @@ import (
 	"github.com/amsokol/unisono/example/journal/go/journal"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	"github.com/amsokol/unisono/example/loans/go/loans"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signintest"
+	"github.com/amsokol/unisono/extensions/auth/go/auth"
+	"github.com/amsokol/unisono/extensions/auth/go/authtest"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -36,9 +36,9 @@ func (b books) copies(server *connect.Server) { booksv1.RegisterCopiesServiceHan
 // call has one of its own, because its headers go along with it.
 func lending(t *testing.T, books books) (by func(reader string) context.Context, _ loansv1.LoansServiceClient) {
 	t.Helper()
-	issuer, key := signintest.Start(t, "test", "a-program"), signintest.NewKey("one")
+	issuer, key := authtest.Start(t, "test", "a-program"), authtest.NewKey("one")
 	issuer.Publish(key.Published())
-	signIn, err := signin.New(signin.Settings{Issuer: issuer.URL, Audience: "test", MCPAddress: "http://library.test/mcp"})
+	signIn, err := auth.New(auth.Settings{Issuer: issuer.URL, Audience: "test", MCPAddress: "http://library.test/mcp"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,14 +2,14 @@ edition = "2024";
 
 package library.members.v1;
 
-import option "unisono/signin/v1/sign_in.proto";
+import option "unisono/auth/v1/auth.proto";
 
 service MembersService {
   // Gives a member. It does not say who may call it.
   rpc GetMember(GetMemberRequest) returns (GetMemberResponse);
   // Forgets a member. This one says it.
   rpc ForgetMember(ForgetMemberRequest) returns (ForgetMemberResponse) {
-    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
   }
 }
 

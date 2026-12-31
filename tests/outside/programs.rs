@@ -23,8 +23,8 @@ use tokio::{
     time::sleep,
 };
 use unisono::problem;
-use unisono_otel::test_support::Collector;
-use unisono_sign_in::test_support::{Issuer, Key};
+use unisono_auth::test_support::{Issuer, Key};
+use unisono_telemetry::test_support::Collector;
 
 /// For whom the tokens of the tests are meant.
 const AUDIENCE: &str = "library";

@@ -32,5 +32,13 @@ breaking:
     - PACKAGE
     # Our own: the errors, the limits, the tools, the events, who may call.
     - UNISONO_BREAKING
+  # Until 0.9.0 is out, and no longer: the option `callers` moves from unisono.signin.v1 to unisono.auth.v1.
+  ignore_only:
+    FIELD_SAME_NAME:
+      - proto/unisono/auth/v1/auth.proto
+    FIELD_SAME_TYPE:
+      - proto/unisono/auth/v1/auth.proto
+    PACKAGE_NO_DELETE:
+      - proto/unisono/signin/v1/sign_in.proto
 plugins:
   - plugin: target/plugins/buf-plugin-unisono

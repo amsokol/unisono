@@ -1,0 +1,10 @@
+# What is made of the option that the extension carries out: `mise run gen`.
+version: v2
+inputs:
+  - directory: .
+    paths: [proto/unisono/auth]
+plugins:
+  - local: protoc-gen-buffa
+    out: extensions/auth/rust/src/generated
+    strategy: all
+    opt: [file_per_package=true, json=true, views=true]

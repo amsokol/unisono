@@ -16,7 +16,7 @@ use tokio::{
 };
 use tracing::error;
 use unisono::{Extension, Method, log::Trace};
-use unisono_sign_in::Caller;
+use unisono_auth::Caller;
 
 #[allow(
     warnings,

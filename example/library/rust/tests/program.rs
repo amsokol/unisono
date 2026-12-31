@@ -44,8 +44,8 @@ mod program {
         CancellationToken, Component, End, Extension, Follow, InputCheck, Method, Neighbour, Open,
         Outgoing, Program, StartError, log, problem::Problem, test_support::stand_in,
     };
-    use unisono_sign_in::{
-        Caller, OwnToken, Settings, SignIn,
+    use unisono_auth::{
+        Auth, Caller, OwnToken, Settings,
         test_support::{Issuer, Key, PERSON},
     };
 
@@ -415,7 +415,7 @@ mod program {
     #[async_trait]
     impl Extension for Sees {
         fn options(&self) -> &'static [&'static str] {
-            &["library.journal.v1.journaled", "unisono.signin.v1.callers"]
+            &["library.journal.v1.journaled", "unisono.auth.v1.callers"]
         }
 
         async fn refused(&self, _: &RequestHead<'_>, error: &ConnectError) {
@@ -833,7 +833,7 @@ mod program {
         let extensions = || -> Vec<Arc<dyn Extension>> {
             vec![
                 Arc::new(Steps("outside", Arc::clone(&steps))),
-                Arc::new(SignIn::new(&settings).unwrap()),
+                Arc::new(Auth::new(&settings).unwrap()),
                 Arc::new(Steps("inside", Arc::clone(&steps))),
             ]
         };
@@ -918,7 +918,7 @@ mod program {
         let extensions = || -> Vec<Arc<dyn Extension>> {
             vec![
                 Arc::new(follows.clone()),
-                Arc::new(SignIn::new(&settings).unwrap()),
+                Arc::new(Auth::new(&settings).unwrap()),
             ]
         };
         let last = Running::start_with(extensions()).await;
@@ -990,7 +990,7 @@ mod program {
         let mcp = Uri::from_static("http://library.test/mcp");
         let settings = Settings::new(&issuer.url, "test", mcp);
         let extensions =
-            || -> Vec<Arc<dyn Extension>> { vec![Arc::new(SignIn::new(&settings).unwrap())] };
+            || -> Vec<Arc<dyn Extension>> { vec![Arc::new(Auth::new(&settings).unwrap())] };
         let there = Running::start_with(extensions()).await;
         for (how, own) in own {
             let mut contracts = extensions();
@@ -1050,7 +1050,7 @@ mod program {
         );
         let sees = InWhoseName::default();
         let extensions: Vec<Arc<dyn Extension>> = vec![
-            Arc::new(SignIn::new(&settings).unwrap()),
+            Arc::new(Auth::new(&settings).unwrap()),
             Arc::new(sees.clone()),
         ];
         let running = Running::start_as(extensions, |program| {
@@ -1836,8 +1836,8 @@ mod program {
             let address = falls_silent_after(part).await;
             let port = address.port_u16().unwrap();
             let follows = Follows::default();
-            let sign_in = SignIn::new(&settings).unwrap();
-            let program = hurries(vec![Arc::new(follows.clone()), Arc::new(sign_in)]);
+            let auth = Auth::new(&settings).unwrap();
+            let program = hurries(vec![Arc::new(follows.clone()), Arc::new(auth)]);
             let mut neighbour = program.at(address).unwrap();
             if over_mcp {
                 neighbour = neighbour.over_mcp("/mcp").unwrap();
@@ -1906,7 +1906,7 @@ mod program {
         });
         is_late(end.await, LONGEST, "a change");
         let (_issuer, own, settings) = token_of_a_program().await;
-        let signs_in = hurries(vec![Arc::new(SignIn::new(&settings).unwrap())]);
+        let signs_in = hurries(vec![Arc::new(Auth::new(&settings).unwrap())]);
         let asks = nearby(&signs_in).client(BooksServiceClient::new);
         let end = beside(async move { own.during(asks.get_book(for_ever())).await });
         is_late(end.await, LONGEST, "with a token of its own");

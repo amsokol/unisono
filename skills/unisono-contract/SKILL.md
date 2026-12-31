@@ -16,7 +16,7 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 
 ## What a method says
 
-- **Who may call it:** `(unisono.signin.v1.callers)`, always.
+- **Who may call it:** `(unisono.auth.v1.callers)`, always.
 - **For whom it is,** when not everybody who is signed in may call it: with the option that the application has for rights. Its extension refuses the others, and can leave the tool out of the list that their agents get. unisono has no such option of its own.
 - **That it only reads:** `idempotency_level = NO_SIDE_EFFECTS`, and only when it changes nothing at all. Such a method is dropped in the middle when its caller hangs up.
 - **What it is for:** the comment says what it does, when to use it, and which method gives what it asks for. An agent chooses by it.

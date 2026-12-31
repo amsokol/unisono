@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
+	"github.com/amsokol/unisono/extensions/auth/go/auth"
 )
 
 // usually is how many decisions are told at once when whoever calls does not say it. The contract tells of it.
@@ -51,7 +51,7 @@ func (o *Orders) Orders(server *connect.Server) { booksv1.RegisterOrdersServiceH
 
 // OrderBook takes a wish of whoever calls.
 func (o *Orders) OrderBook(ctx context.Context, request *booksv1.OrderBookRequest) (*booksv1.OrderBookResponse, error) {
-	reader, err := signin.CallerOf(ctx)
+	reader, err := auth.CallerOf(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (o *Orders) OrderBook(ctx context.Context, request *booksv1.OrderBookReques
 
 // GetOrder gives an order of whoever calls.
 func (o *Orders) GetOrder(ctx context.Context, request *booksv1.GetOrderRequest) (*booksv1.GetOrderResponse, error) {
-	reader, err := signin.CallerOf(ctx)
+	reader, err := auth.CallerOf(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (o *Orders) GetOrder(ctx context.Context, request *booksv1.GetOrderRequest)
 
 // ListOrderDecisions gives what has been decided about the orders of whoever calls since the mark that they have.
 func (o *Orders) ListOrderDecisions(ctx context.Context, request *booksv1.ListOrderDecisionsRequest) (*booksv1.ListOrderDecisionsResponse, error) {
-	reader, err := signin.CallerOf(ctx)
+	reader, err := auth.CallerOf(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (o *Orders) ListOrderDecisions(ctx context.Context, request *booksv1.ListOr
 
 // DecideOrder decides about an order of somebody else.
 func (o *Orders) DecideOrder(ctx context.Context, request *booksv1.DecideOrderRequest) (*booksv1.DecideOrderResponse, error) {
-	reader, err := signin.CallerOf(ctx)
+	reader, err := auth.CallerOf(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (o *Orders) DecideOrder(ctx context.Context, request *booksv1.DecideOrderRe
 
 // of gives the order with this number, when this reader has made it, or nil. That somebody else has one with this
 // number is nobody's business.
-func (o *Orders) of(reader *signin.Caller, number string) *booksv1.Order {
+func (o *Orders) of(reader *auth.Caller, number string) *booksv1.Order {
 	for _, one := range o.orders {
 		if one.by == reader.ID && one.order.GetOrderId() == number {
 			return one.order

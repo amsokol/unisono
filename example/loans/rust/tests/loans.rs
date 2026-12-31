@@ -14,8 +14,8 @@ use loans_api::{LendBookRequest, ListLoansRequest, LoansServiceClient, loans_ser
 use unisono::{
     Extension, InputCheck, Neighbour, Program, problem::Problem as _, test_support::stand_in,
 };
-use unisono_sign_in::{
-    Settings, SignIn,
+use unisono_auth::{
+    Auth, Settings,
     test_support::{Issuer, Key},
 };
 
@@ -29,7 +29,7 @@ async fn loans(
     let mcp = Uri::from_static("http://library.test/mcp");
     let journal = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("loans-{name}.jsonl"));
     let extensions: Vec<Arc<dyn Extension>> = vec![
-        Arc::new(SignIn::new(&Settings::new(&issuer.url, "test", mcp)).unwrap()),
+        Arc::new(Auth::new(&Settings::new(&issuer.url, "test", mcp)).unwrap()),
         Arc::new(Journal::open(&journal).await.unwrap()),
         Arc::new(InputCheck),
     ];

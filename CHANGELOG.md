@@ -25,6 +25,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Breaking
+
+- The sign-in has one name everywhere, auth. The option (unisono.signin.v1.callers) is (unisono.auth.v1.callers) now, with the same number and the same values. The crate unisono-sign-in is unisono-auth and its type SignIn is Auth. In Go the packages signin and signintest are auth and authtest, SignIn is Auth there too, and the code of the option is library/go/generated/unisono/auth/v1. Its lines in the log have the part unisono_auth, in Go unisono/auth, and at a collector its steps have the new name as their scope. Programs of both versions understand each other's calls. What to do: in every contract import "unisono/auth/v1/auth.proto" in place of "unisono/signin/v1/sign_in.proto", write unisono.auth.v1 for unisono.signin.v1, let `buf format -w` put the imports in order, and write the generated files again. Change the names in the code, in Go with the paths extensions/auth/go/auth and extensions/auth/go/authtest. No compiler finds the old part of the log where it stands in with_at_most or AtMost, or in what looks through the log. The task lint:breaking of the README holds the contracts against your last release, which still has the old names, so until your next one it needs a line behind copytree: `for file in pathlib.Path(before).rglob("*.proto"): file.write_text(file.read_text().replace("unisono/signin/v1/sign_in.proto", "unisono/auth/v1/auth.proto").replace("unisono.signin.v1", "unisono.auth.v1"))`, and pathlib in its import.
+- The crate unisono-otel is unisono-telemetry, and the packages for Go lie in extensions/telemetry/go/telemetry and extensions/telemetry/go/telemetrytest. So an extension has one name in both languages. The lines of its own log in Rust have the part unisono_telemetry, and at the collector the scope of the steps, in Go also that of all lines of the log, is the new name. What to do: change the name of the crate and the paths of the packages. No compiler finds unisono_otel where it stands in with_at_most, or in what looks through the log or the steps.
+
 ## 0.8.0 - 2026-12-31
 
 ### Breaking

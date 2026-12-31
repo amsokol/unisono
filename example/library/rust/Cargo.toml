@@ -18,8 +18,8 @@ journal.workspace = true
 loans.workspace = true
 loans-api.workspace = true
 unisono.workspace = true
-unisono-otel.workspace = true
-unisono-sign-in.workspace = true
+unisono-auth.workspace = true
+unisono-telemetry.workspace = true
 
 axum.workspace = true
 clap.workspace = true
@@ -30,8 +30,8 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 
 [dev-dependencies]
 unisono = { workspace = true, features = ["test_support"] }
-unisono-otel = { workspace = true, features = ["test_support"] }
-unisono-sign-in = { workspace = true, features = ["test_support"] }
+unisono-auth = { workspace = true, features = ["test_support"] }
+unisono-telemetry = { workspace = true, features = ["test_support"] }
 
 base64.workspace = true
 buffa.workspace = true

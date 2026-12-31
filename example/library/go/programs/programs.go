@@ -16,8 +16,8 @@ import (
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/journal/go/journal"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
-	"github.com/amsokol/unisono/extensions/otel/go/telemetry"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
+	"github.com/amsokol/unisono/extensions/auth/go/auth"
+	"github.com/amsokol/unisono/extensions/telemetry/go/telemetry"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -25,8 +25,8 @@ import (
 type Arguments struct {
 	// Listen is the address at which the program answers.
 	Listen string
-	// SignIn says which tokens are good.
-	SignIn signin.Settings
+	// Auth says which tokens are good.
+	Auth auth.Settings
 	// Journal is the file of the journal.
 	Journal string
 	// Telemetry is the collector of OpenTelemetry that gets the steps of the calls and the log. When it is empty they go
@@ -44,10 +44,10 @@ const version = "0.0.0"
 func Run(name string, work Work) int {
 	var arguments Arguments
 	flag.StringVar(&arguments.Listen, "listen", "", "the `address` at which the program answers")
-	flag.StringVar(&arguments.SignIn.MCPAddress, "mcp-address", "",
+	flag.StringVar(&arguments.Auth.MCPAddress, "mcp-address", "",
 		"the `address` under which agents reach MCP, such as https://library.example/mcp")
-	flag.StringVar(&arguments.SignIn.Issuer, "issuer", "", "`who` issues the tokens, as the tokens name it")
-	flag.StringVar(&arguments.SignIn.Audience, "audience", "", "for `whom` a token has to be meant")
+	flag.StringVar(&arguments.Auth.Issuer, "issuer", "", "`who` issues the tokens, as the tokens name it")
+	flag.StringVar(&arguments.Auth.Audience, "audience", "", "for `whom` a token has to be meant")
 	flag.StringVar(&arguments.Journal, "journal", "", "the `file` of the journal")
 	flag.StringVar(&arguments.Telemetry, "telemetry", "",
 		"the `collector` of OpenTelemetry that gets the steps of the calls and the log, such as http://localhost:4318")
@@ -84,7 +84,7 @@ func run(ctx context.Context, name string, arguments *Arguments, extensions []un
 	if arguments.Listen == "" {
 		return errors.New("the address at which the program answers is not said: --listen")
 	}
-	signIn, err := signin.New(arguments.SignIn)
+	signIn, err := auth.New(arguments.Auth)
 	if err != nil {
 		return err
 	}

@@ -8,7 +8,7 @@ use clap::Parser as _;
 use library::{Arguments, Failed, program, run, serve};
 use loans::Desk;
 use unisono::told_to_stop;
-use unisono_otel::Telemetry;
+use unisono_telemetry::Telemetry;
 
 #[tokio::main]
 async fn main() -> ExitCode {

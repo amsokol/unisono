@@ -1146,7 +1146,7 @@ const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\x12ListOrderDecisions\x12+.library.books.v1.ListOrderDecisionsRequest\x1a,.library.books.v1.ListOrderDecisionsResponse\"0\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\xaa\xbd\x18\x12\n" +
 	"\rorder.decided\x12\x01\x01\x12\xa4\x01\n" +
 	"\vDecideOrder\x12$.library.books.v1.DecideOrderRequest\x1a%.library.books.v1.DecideOrderResponse\"H\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND¼\x18\tOWN_ORDER¼\x18\x0fALREADY_DECIDED\xc2\xc1\x18\rORDER_DECIDEDB\xd7\x01\n" +
-	"\x14com.library.books.v1B\vOrdersProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.protoz\x1funisono/signin/v1/sign_in.proto"
+	"\x14com.library.books.v1B\vOrdersProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
 var file_library_books_v1_orders_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_library_books_v1_orders_proto_msgTypes = make([]protoimpl.MessageInfo, 10)

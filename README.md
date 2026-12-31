@@ -40,7 +40,7 @@ That agents do better work with it than without it is what it is made for, and i
 It is built on [Connect RPC](https://connectrpc.com/) and adds only what is missing there:
 
 - **MCP as one more protocol.** A service answers over Connect, gRPC, gRPC-Web and MCP, all at one address. An agent gets as tools those methods that the contract marks for it, one that knows the tasks of MCP hears by itself how work ends that takes longer than a call, and one that knows its events hears what has happened. It is a package that works with Connect alone, without the rest of the framework: [for connect-rust](mcp/rust) and [for connect-go](mcp/go/connectmcp).
-- **Options for contracts,** such as `(unisono.signin.v1.callers)`, and extensions that carry them out. [Sign-in](proto/unisono/signin/v1/sign_in.proto) by OAuth 2 and OpenID Connect comes with the framework. Your own ones are made the same way, and the framework need not know of them.
+- **Options for contracts,** such as `(unisono.auth.v1.callers)`, and extensions that carry them out. [`auth`](proto/unisono/auth/v1/auth.proto), the sign-in by OAuth 2 and OpenID Connect, comes with the framework. Your own ones are made the same way, and the framework need not know of them.
 - **Calls between components.** The generated client of Connect goes through memory in one program and over the network between two, in the name of the same caller.
 - **One chain.** With one more package every call can be seen on its way through all programs, with the lines of the log that belong to it, by [OpenTelemetry](ARCHITECTURE.md#the-chain-of-calls).
 - **Descriptions.** From the same contract come a document of OpenAPI and a list of tools and events for MCP.
@@ -60,7 +60,7 @@ A method of a contract, with an option of an extension of the application's own:
 ```proto
 // Lends a book to whoever calls.
 rpc LendBook(LendBookRequest) returns (LendBookResponse) {
-  option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+  option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
   option (unisono.mcp.v1.tool) = true;
   option (unisono.problem.v1.problems) = "BOOK_NOT_THERE";
   option (library.journal.v1.journaled) = "BOOK_LENT";
@@ -184,7 +184,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   - It looks at the `Cargo.toml` and the `go.mod` or `go.work` of the folder where it runs, or above it. An application that has its languages in folders of their own runs it in each.
   - It does not see what a macro or a build script in Rust writes, nor what in Go is built only for another system or with a tag, or is put together inside of a function.
 
-- **The crates** `unisono`, `unisono-otel`, `unisono-sign-in` and `connectrpc-mcp` come by the tag:
+- **The crates** `unisono`, `unisono-auth`, `unisono-telemetry` and `connectrpc-mcp` come by the tag:
 
   ```toml
   [dependencies]
@@ -193,7 +193,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
   The crate of a contract needs others too, the same for every contract, in the versions and with the features that the framework has: take them from the [Cargo.toml](example/books/api/Cargo.toml) of the books and the [one at the root](Cargo.toml).
 
-- **The packages for Go** are one module: `library/go/unisono`, `extensions/sign-in/go/signin` and `extensions/otel/go/telemetry`. A program gets only what it takes of it: without `telemetry` nothing comes along that sends to a collector. The plugins that protobuf and Connect have for Go are tools of the module, in the versions that the framework has, and run as `[go, tool, protoc-gen-go]`:
+- **The packages for Go** are one module: `library/go/unisono`, `extensions/auth/go/auth` and `extensions/telemetry/go/telemetry`. A program gets only what it takes of it: without `telemetry` nothing comes along that sends to a collector. The plugins that protobuf and Connect have for Go are tools of the module, in the versions that the framework has, and run as `[go, tool, protoc-gen-go]`:
 
   ```bash
   go get github.com/amsokol/unisono@v<version>

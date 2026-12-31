@@ -35,7 +35,7 @@ type Method struct {
 	output  protoreflect.FullName
 }
 
-// Options are what the contract says of it: `proto.GetExtension(method.Options(), signinv1.E_Callers)`.
+// Options are what the contract says of it: `proto.GetExtension(method.Options(), authv1.E_Callers)`.
 // Nobody may change them.
 func (m *Method) Options() *descriptorpb.MethodOptions { return m.options }
 

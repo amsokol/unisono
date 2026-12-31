@@ -10,8 +10,8 @@ use unisono::{
     Extension, InputCheck, Program, StartError,
     log::{self, Log},
 };
-use unisono_otel::Telemetry;
-use unisono_sign_in::{Settings, SettingsError, SignIn};
+use unisono_auth::{Auth, Settings, SettingsError};
+use unisono_telemetry::Telemetry;
 
 /// What every program has to know.
 #[derive(Debug, Parser)]
@@ -48,13 +48,13 @@ pub enum Failed {
     Address(io::Error),
     /// The settings for the sign-in cannot be used.
     #[error(transparent)]
-    SignIn(#[from] SettingsError),
+    Auth(#[from] SettingsError),
     /// The parts of the program do not fit.
     #[error(transparent)]
     Start(#[from] StartError),
     /// Nothing can be sent to the collector.
     #[error(transparent)]
-    Telemetry(#[from] unisono_otel::StartError),
+    Telemetry(#[from] unisono_telemetry::StartError),
 }
 
 /// Runs a program from the first line of its log to the last, and gives what it says to the system
@@ -66,7 +66,7 @@ pub async fn run<Work: Future<Output = Result<(), Failed>>>(
 ) -> ExitCode {
     let collector = arguments.telemetry.clone();
     let settings =
-        collector.map(|at| unisono_otel::Settings::new(at, name, env!("CARGO_PKG_VERSION")));
+        collector.map(|at| unisono_telemetry::Settings::new(at, name, env!("CARGO_PKG_VERSION")));
     let telemetry = settings.as_ref().map(Telemetry::start).transpose();
     let how = match telemetry {
         Ok(telemetry) => {
@@ -100,19 +100,19 @@ pub async fn program(
     telemetry: Option<Telemetry>,
 ) -> Result<(Program, axum::Router), Failed> {
     let journal = Journal::open(&arguments.journal).await;
-    let sign_in = SignIn::new(&Settings::new(
+    let auth = Auth::new(&Settings::new(
         &arguments.issuer,
         &arguments.audience,
         arguments.mcp_address.clone(),
     ))?;
-    let where_to_sign_in = sign_in.metadata();
+    let where_to_sign_in = auth.metadata();
     let mut extensions: Vec<Arc<dyn Extension>> = Vec::new();
     // Before the lines of the calls, so that each belongs to its step.
     if let Some(telemetry) = telemetry {
         extensions.push(Arc::new(telemetry.calls()));
     }
     extensions.push(Arc::new(log::Calls::new()));
-    extensions.push(Arc::new(sign_in));
+    extensions.push(Arc::new(auth));
     extensions.push(Arc::new(journal.map_err(Failed::Journal)?));
     extensions.push(Arc::new(InputCheck));
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];

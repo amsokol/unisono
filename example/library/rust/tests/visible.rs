@@ -24,8 +24,8 @@ mod visible {
         End, Extension, Follow, InputCheck, Method, Neighbour, Open, Program,
         test_support::stand_in,
     };
-    use unisono_sign_in::{
-        Caller, Settings, SignIn,
+    use unisono_auth::{
+        Auth, Caller, Settings,
         test_support::{Issuer, Key, PERSON},
     };
 
@@ -51,7 +51,7 @@ mod visible {
 
     /// The least that the contract needs behind these extensions.
     fn with_the_rest(mut extensions: Vec<Arc<dyn Extension>>) -> Vec<Arc<dyn Extension>> {
-        let left: &[&str] = &["library.journal.v1.journaled", "unisono.signin.v1.callers"];
+        let left: &[&str] = &["library.journal.v1.journaled", "unisono.auth.v1.callers"];
         extensions.push(Arc::new(Ignores(left)));
         extensions.push(Arc::new(InputCheck));
         extensions
@@ -233,12 +233,12 @@ mod visible {
     }
 
     /// The sign-in of a program for the people of this issuer.
-    async fn signs_in() -> (Issuer, Key, SignIn) {
+    async fn signs_in() -> (Issuer, Key, Auth) {
         let (issuer, key) = (Issuer::start("test", "a-program").await, Key::new("one"));
         issuer.publish(Some(vec![key.published()]));
         let mcp = Uri::from_static("http://library.test/mcp");
-        let sign_in = SignIn::new(&Settings::new(&issuer.url, "test", mcp)).unwrap();
-        (issuer, key, sign_in)
+        let auth = Auth::new(&Settings::new(&issuer.url, "test", mcp)).unwrap();
+        (issuer, key, auth)
     }
 
     /// To see a method and to call it are two rights: whoever collects the tools of all programs sees them,
@@ -247,8 +247,8 @@ mod visible {
     async fn two_people_see_different_tools() {
         const EVENT: &str = "order.decided";
         const ORDERED: &str = "ListOrderDecisions";
-        let (issuer, key, sign_in) = signs_in().await;
-        let extensions = with_the_rest(vec![Arc::new(sign_in), Arc::new(Rights)]);
+        let (issuer, key, auth) = signs_in().await;
+        let extensions = with_the_rest(vec![Arc::new(auth), Arc::new(Rights)]);
         let running = Running::start(extensions, all()).await;
         for (who, calls, sees, expected) in [
             (
@@ -515,10 +515,10 @@ mod visible {
     /// The program of the neighbour lets in only whoever is signed in, and sees them, and not this program.
     #[tokio::test]
     async fn a_neighbour_is_asked_in_the_name_of_whoever_asks() {
-        let (issuer, key, sign_in) = signs_in().await;
+        let (issuer, key, auth) = signs_in().await;
         let settings = Settings::new(&issuer.url, "test", Uri::from_static("http://a.test/mcp"));
         let sees = SeesWhoAsks::default();
-        let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(sign_in), Arc::new(sees.clone())];
+        let extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(auth), Arc::new(sees.clone())];
         let there = stand_in::<FindBooks>(|_| {
             let book = Book::default().with_id("a").with_title("GetOrder");
             let book = book.with_author("a").with_copies(0);
@@ -531,7 +531,7 @@ mod visible {
 
         let asks = AsksANeighbour::default();
         let extensions: Vec<Arc<dyn Extension>> = vec![
-            Arc::new(SignIn::new(&settings).unwrap()),
+            Arc::new(Auth::new(&settings).unwrap()),
             Arc::new(asks.clone()),
         ];
         let contracts = [books_api::CONTRACT];

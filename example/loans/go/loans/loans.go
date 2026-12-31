@@ -13,7 +13,7 @@ import (
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
-	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
+	"github.com/amsokol/unisono/extensions/auth/go/auth"
 )
 
 // usually is for how many days a book is lent when whoever calls does not say it. The contract tells of it.
@@ -38,7 +38,7 @@ func (d *Desk) Loans(server *connect.Server) { loansv1.RegisterLoansServiceHandl
 
 // LendBook lends a book to whoever calls.
 func (d *Desk) LendBook(ctx context.Context, request *loansv1.LendBookRequest) (*loansv1.LendBookResponse, error) {
-	reader, err := signin.CallerOf(ctx)
+	reader, err := auth.CallerOf(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (d *Desk) LendBook(ctx context.Context, request *loansv1.LendBookRequest) (
 
 // ListLoans gives the books that whoever calls has now.
 func (d *Desk) ListLoans(ctx context.Context, _ *loansv1.ListLoansRequest) (*loansv1.ListLoansResponse, error) {
-	reader, err := signin.CallerOf(ctx)
+	reader, err := auth.CallerOf(ctx)
 	if err != nil {
 		return nil, err
 	}

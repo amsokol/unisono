@@ -6,11 +6,11 @@ import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/wrappers.proto";
 import option "buf/validate/validate.proto";
-import option "unisono/signin/v1/sign_in.proto";
+import option "unisono/auth/v1/auth.proto";
 
 service MembersService {
   rpc AddMember(AddMemberRequest) returns (AddMemberResponse) {
-    option (unisono.signin.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
   }
 }
 

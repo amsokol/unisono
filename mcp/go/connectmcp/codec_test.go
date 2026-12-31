@@ -20,7 +20,7 @@ import (
 	_ "google.golang.org/protobuf/types/known/typepb"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
-	_ "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
+	_ "github.com/amsokol/unisono/library/go/generated/unisono/auth/v1"
 	"github.com/amsokol/unisono/mcp/go/connectmcp"
 )
 
@@ -99,8 +99,8 @@ func TestANameThatAnEnumDoesNotHaveIsRefused(t *testing.T) {
 		// This one has a field with the name `value`, and in it an Any.
 		{&status.Status{}, `{"details":[{"@type":"type.googleapis.com/google.protobuf.Option","value":{` + ofABook + `,"genre":"GENRE_OTHER"}}]}`, "genre", "GENRE_OTHER"},
 		// The options of a contract are extensions.
-		{&descriptorpb.MethodOptions{}, `{"[unisono.signin.v1.callers]":"CALLERS_OTHER"}`, "callers", "CALLERS_OTHER"},
-		{&descriptorpb.MethodOptions{}, `{"[unisono.signin.v1.callers]":"CALLERS_ANYONE","[unisono.signin.v1.other]":"CALLERS_OTHER"}`, "", ""},
+		{&descriptorpb.MethodOptions{}, `{"[unisono.auth.v1.callers]":"CALLERS_OTHER"}`, "callers", "CALLERS_OTHER"},
+		{&descriptorpb.MethodOptions{}, `{"[unisono.auth.v1.callers]":"CALLERS_ANYONE","[unisono.auth.v1.other]":"CALLERS_OTHER"}`, "", ""},
 		// Whatever stands in a field that is not known, it is passed over, as Connect does.
 		{&booksv1.Book{}, `{"shelf":1e400,"id":"dracula"}`, "", ""},
 		{&booksv1.Book{}, `{"shelf":[{"a":1,"a":2},[],"\ud83d\ude00"],"shelf":null,"id":"dracula"}`, "", ""},

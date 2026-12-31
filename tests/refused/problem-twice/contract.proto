@@ -2,13 +2,13 @@ edition = "2024";
 
 package library.members.v1;
 
+import option "unisono/auth/v1/auth.proto";
 import option "unisono/problem/v1/problem.proto";
-import option "unisono/signin/v1/sign_in.proto";
 
 service MembersService {
   // Makes whoever calls a member.
   rpc Join(JoinRequest) returns (JoinResponse) {
-    option (unisono.signin.v1.callers) = CALLERS_ANYONE;
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
     option (unisono.problem.v1.problems) = "IS_MEMBER";
     option (unisono.problem.v1.problems) = "IS_MEMBER";
   }

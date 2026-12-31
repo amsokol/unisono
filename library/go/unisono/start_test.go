@@ -19,7 +19,7 @@ import (
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
-	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
+	authv1 "github.com/amsokol/unisono/library/go/generated/unisono/auth/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -38,7 +38,7 @@ func (t takes) Options() []protoreflect.ExtensionType { return t.options }
 
 var (
 	limits  = unisono.InputCheck()
-	signIn  = takes{options: []protoreflect.ExtensionType{signinv1.E_Callers}}
+	signIn  = takes{options: []protoreflect.ExtensionType{authv1.E_Callers}}
 	journal = takes{options: []protoreflect.ExtensionType{journalv1.E_Journaled}}
 	all     = []unisono.Extension{journal, signIn, limits}
 	both    = []unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()}
@@ -146,7 +146,7 @@ func TestAnOptionThatNoExtensionCarriesOut(t *testing.T) {
 	}
 	for option, without := range map[string][]unisono.Extension{
 		"/library.books.v1.CopiesService/TakeCopy has the option library.journal.v1.journaled": {signIn, limits},
-		"/library.books.v1.BooksService/FindBooks has the option unisono.signin.v1.callers":    {journal, limits},
+		"/library.books.v1.BooksService/FindBooks has the option unisono.auth.v1.callers":      {journal, limits},
 		"library.books.v1.FindBooksRequest.title has the option buf.validate.field":            {journal, signIn},
 	} {
 		_, err := started(both, without...)
@@ -155,7 +155,7 @@ func TestAnOptionThatNoExtensionCarriesOut(t *testing.T) {
 	// Of two that are missing it always names the same one.
 	for range 20 {
 		_, err := started([]unisono.Contract{loansv1.UnisonoContract()}, limits)
-		refused(t, err, "/library.loans.v1.LoansService/LendBook has the option unisono.signin.v1.callers"+nobody)
+		refused(t, err, "/library.loans.v1.LoansService/LendBook has the option unisono.auth.v1.callers"+nobody)
 	}
 }
 
@@ -165,7 +165,7 @@ func TestAnOptionThatOnlyHasTheNumberOfAnother(t *testing.T) {
 	contract := booksv1.UnisonoContract()
 	contract.Options = slices.Clone(contract.Options)
 	for place, option := range contract.Options {
-		if option.Name == "unisono.signin.v1.callers" {
+		if option.Name == "unisono.auth.v1.callers" {
 			contract.Options[place].Name = "library.other.v1.shelf"
 		}
 	}
@@ -237,7 +237,7 @@ func TestAnOptionThatDoesNotStandOnAMethod(t *testing.T) {
 type saysWho struct{ takes }
 
 func (saysWho) Check(method *unisono.Method) error {
-	if proto.GetExtension(method.Options(), signinv1.E_Callers) == signinv1.Callers_CALLERS_UNSPECIFIED {
+	if proto.GetExtension(method.Options(), authv1.E_Callers) == authv1.Callers_CALLERS_UNSPECIFIED {
 		return errors.New("it does not say who may call it")
 	}
 	return nil
@@ -275,7 +275,7 @@ func TestAnOptionThatGoDidNotKnowInTime(t *testing.T) {
 		t.Error(err)
 	}
 	_, err := started(contracts, journal, limits)
-	refused(t, err, "/library.books.v1.BooksService/FindBooks has the option unisono.signin.v1.callers"+nobody)
+	refused(t, err, "/library.books.v1.BooksService/FindBooks has the option unisono.auth.v1.callers"+nobody)
 }
 
 // An agent would find the tools of another contract, or none, and nobody would hear of it.

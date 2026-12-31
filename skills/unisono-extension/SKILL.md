@@ -14,7 +14,7 @@ The journal is a whole one. [Its option](../../example/journal/proto/library/jou
 | How the code of the option is written | [buf.gen.yaml](../../example/journal/rust/buf.gen.yaml) | [buf.gen.yaml](../../example/journal/go/buf.gen.yaml) |
 | What each step is for | [the trait `Extension`](../../library/rust/src/extension.rs) | [the interface `Extension`](../../library/go/unisono/extension.go) |
 | What the names look like | `intercept_head` | `InterceptHead`, with `unisono.BaseExtension` in the type for the steps that it does not need |
-| Who calls | `Caller::of` | `signin.CallerOf(ctx)` |
+| Who calls | `Caller::of` | `auth.CallerOf(ctx)` |
 
 In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
 

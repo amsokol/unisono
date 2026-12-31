@@ -13,7 +13,7 @@ import (
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	journalv1 "github.com/amsokol/unisono/example/journal/go/generated/library/journal/v1"
-	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
+	authv1 "github.com/amsokol/unisono/library/go/generated/unisono/auth/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -21,7 +21,7 @@ import (
 type others struct{ unisono.BaseExtension }
 
 func (others) Options() []protoreflect.ExtensionType {
-	return []protoreflect.ExtensionType{journalv1.E_Journaled, signinv1.E_Callers}
+	return []protoreflect.ExtensionType{journalv1.E_Journaled, authv1.E_Callers}
 }
 
 // answers gives these books, whatever is asked.

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// Callers is the number of (unisono.signin.v1.callers).
+	// Callers is the number of (unisono.auth.v1.callers).
 	Callers protowire.Number = 50110
 	// Problems is the number of (unisono.problem.v1.problems).
 	Problems protowire.Number = 50120

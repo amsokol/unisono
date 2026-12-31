@@ -20,7 +20,7 @@ use loans_api::{
     LoansServiceExt, loans_service::LendBook,
 };
 use unisono::{Neighbour, problem::Problem as _};
-use unisono_sign_in::Caller;
+use unisono_auth::Caller;
 
 /// For how many days a book is lent when whoever calls does not say it. The contract tells of it.
 const USUALLY: i32 = 14;

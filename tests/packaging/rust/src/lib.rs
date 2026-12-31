@@ -89,7 +89,7 @@ mod tests {
 
     impl Extension for Anything {
         fn options(&self) -> &'static [&'static str] {
-            &["library.journal.v1.journaled", "unisono.signin.v1.callers"]
+            &["library.journal.v1.journaled", "unisono.auth.v1.callers"]
         }
     }
 

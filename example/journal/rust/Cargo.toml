@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 unisono.workspace = true
-unisono-sign-in.workspace = true
+unisono-auth.workspace = true
 
 buffa.workspace = true
 connectrpc.workspace = true

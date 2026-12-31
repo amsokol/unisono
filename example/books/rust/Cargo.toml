@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 books-api.workspace = true
 unisono.workspace = true
-unisono-sign-in.workspace = true
+unisono-auth.workspace = true
 
 buffa-types.workspace = true
 connectrpc.workspace = true
