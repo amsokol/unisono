@@ -1,0 +1,3 @@
+kind: Added
+body: 'unisono borders holds the border between components in Go too: a package that takes the logic of a component and is no program is refused, also for its tests. It finds the components by their types, so nobody has to name them, and looks at Rust and Go together where an application has both.'
+time: 2026-12-31T07:29:18.680800696+01:00

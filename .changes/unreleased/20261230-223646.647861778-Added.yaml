@@ -1,0 +1,3 @@
+kind: Added
+body: 'MCP for Go: connectmcp.JSONCodec reads the JSON of Connect and gRPC as MCP is read, for a server that takes it by connecthttp.WithCodecs: it refuses a name that an enum does not have, which the codec of connect-go passes over.'
+time: 2026-12-30T22:36:46.647861778+01:00
