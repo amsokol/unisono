@@ -134,6 +134,8 @@ It is the logic behind one or more services: a type with the interface that conn
 
 **The numbers below are those of a program that sets none.** All of them are set in the code, before `nearby`, `at` and `open`: what these give keeps the numbers that the program has at that moment. No time is longer than a year, and zero is never "without an end".
 
+**Whoever answers a contract sees to it that they can bear the calls,** as they see to it that the answers are right: with the places below, with a proxy, or with more programs. No caller holds back for their sake, so there is no setting for how much a program asks of others.
+
 **A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing. A neighbour in the same program needs no place of its own: its work is a part of the call that asks it.
 
 **A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. One of many small parts takes more when it is read. The places of its parts are counted, and beyond eight times as much, and at least 32 MiB, it is refused, in proto as in JSON; the memory for them may be up to twice what is counted. The answer of a neighbour may be as large as a call, over MCP too. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
@@ -312,7 +314,7 @@ option (unisono.authz.v1.to_see).needs = "loans.see";
 
 **No answer is a refusal.** Neither is an error a yes, nor an answer that comes after 3 seconds. Whoever may not hears `permission_denied` and nothing of the reason; when nobody could say it, `unavailable`, and an agent gets that in place of a list. The reason is in [the log](#the-log). No answer is kept, so a permission that is taken away is gone with the next call, for the price of a question for each.
 
-**Whoever decides slowly holds up the program.** With `on` a call waits for its answer in the [place](#a-program) that it has, so when they hang, a hundred such calls let nobody else in for 3 seconds. A permission for everything is asked for before a call has its place, so `with_calls_at_once` is no limit for these questions: whoever decides can get as many as there are calls that come.
+**Whoever decides slowly holds up the program.** With `on` a call waits for its answer in the [place](#a-program) that it has, so when they hang, a hundred such calls let nobody else in for 3 seconds. A permission for everything is asked for before a call has its place, so `with_calls_at_once` is no limit for these questions: whoever decides can get as many as there are calls that come, and [to bear them is their work](#a-program).
 
 **The permission of a neighbour counts too.** Its method asks for its own in the name of the same caller, and a refusal there comes back as "internal", unless the logic says what it means. So whoever gets the permission to lend needs the one that taking a copy asks for as well.
 

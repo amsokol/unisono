@@ -43,6 +43,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The contracts are held against 0.9.0 without the exception that the new name of the sign-in needed.
 - The roadmap has the next five tasks in the order that is agreed, all of them gaps of Rust, and says that skills come with a release alone.
 - ARCHITECTURE.md says what a function that decides about the rights is given, and where the example has one.
+- ARCHITECTURE.md says that whoever answers a contract sees to it that they can bear the calls, and ROADMAP.md no longer has a limit for the questions about the rights.
 
 ## 0.9.0 - 2026-12-31
 
