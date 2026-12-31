@@ -38,6 +38,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 - buf lint has one more rule, UNISONO_PERMISSIONS: as soon as one method of a contract names a permission, every other one says what it needs or that it needs nothing, the thing that a permission is about has a field that is always there, a tool never leaves open who finds it, and whoever finds one whose work goes on finds the one that tells how it ends. UNISONO_BREAKING names a permission that has changed. An application that names its rules one by one adds the new one to its buf.yaml.
 - An extension can read the field of the input that its option names, before the logic runs: `Method::input_field` in Rust gives a text or a whole number, whatever form the call has, and `Method.Input` in Go the description of the message.
 
+### Changed
+
+- The skills say how large a message may be, so that the limits of a contract do not allow more together, and how long a call may take and how long what has begun may still take when the program stops. The skill for components in Go names a test to copy that calls a whole program at its address, over Connect, gRPC and MCP.
+
 ### Internal
 
 - The newest versions of what is built and tested with: `rmcp` 3.17.1, and in `go.mod` four modules that come through others. What a crate needs at least is the same as before.

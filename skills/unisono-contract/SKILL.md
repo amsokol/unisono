@@ -45,6 +45,7 @@ A person does not watch the screens any more: they tell their agent what they ca
 ## What is easily done wrong
 
 - **A text, a list or a map without a longest length,** also deep inside of a message. A `pattern` alone does not count.
+- **Limits that together allow more than a program takes:** 4 MiB for a message, over MCP 1 MiB for what an agent sends, [when the program says nothing else](../../ARCHITECTURE.md#a-program). A list of 1000 texts of 10000 characters keeps to each limit of its contract and is refused. An answer that a neighbour reads has the 4 MiB too: a long list is told in parts.
 - **A default that nobody tells of.** The comment of the field says it: "14, when it is not said".
 - **A field of an answer that is always there, without `required`.** Every caller then handles its absence, and nobody notices when it is gone.
 - **An enum for a list that grows all the time.** One more value breaks nobody, but every caller has to learn it. Such a list is data: a string, and a method that gives the list.

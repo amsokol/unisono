@@ -1,6 +1,6 @@
 # A component in Go
 
-[This one](../../example/loans/go/loans/loans.go) answers a contract, calls a neighbour and tells its errors apart, and [its tests](../../example/loans/go/loans/loans_test.go) need no neighbour. Copy their form. The program puts it together with `program.Component(…)` and opens it with `program.Open(…)`: [as here](../../example/library/go/programs/library/main.go), with [what all programs have in common](../../example/library/go/programs/programs.go). More on it: [ARCHITECTURE.md](../../ARCHITECTURE.md#a-program-in-go).
+[This one](../../example/loans/go/loans/loans.go) answers a contract, calls a neighbour and tells its errors apart, and [its tests](../../example/loans/go/loans/loans_test.go) need no neighbour. Copy their form. The program puts it together with `program.Component(…)` and opens it with `program.Open(…)`: [as here](../../example/library/go/programs/library/main.go), with [what all programs have in common](../../example/library/go/programs/programs.go). [The test of the whole program](../../example/library/go/programs/library/main_test.go) calls it at its address, over Connect, gRPC and MCP. More on it: [ARCHITECTURE.md](../../ARCHITECTURE.md#a-program-in-go).
 
 ## What a name in the contract is called
 

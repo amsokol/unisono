@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -90,38 +91,48 @@ func run(ctx context.Context, name string, arguments *Arguments, extensions []un
 	if arguments.Listen == "" {
 		return errors.New("the address at which the program answers is not said: --listen")
 	}
-	signIn, err := auth.New(arguments.Auth)
-	if err != nil {
-		return err
-	}
-	rights, err := authz.New(arguments.Authz)
-	if err != nil {
-		return err
-	}
 	written, err := journal.Open(arguments.Journal)
 	if err != nil {
 		return fmt.Errorf("the journal: %w", err)
 	}
 	defer func() { err = errors.Join(err, written.Close()) }()
-	program, err := unisono.NewProgram(name, version,
-		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()},
-		// The rights behind the check, so that nobody is asked about a book whose number is none.
-		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck(), rights))
+	program, routes, err := Open(name, arguments, written, extensions, work)
 	if err != nil {
 		return err
 	}
-	open, err := work(program)
-	if err != nil {
-		return err
-	}
-	routes, err := program.Open(open...)
-	if err != nil {
-		return err
-	}
-	routes.Handle(signIn.Metadata())
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", arguments.Listen)
 	if err != nil {
 		return fmt.Errorf("the address: %w", err)
 	}
 	return program.Serve(ctx, listener, routes)
+}
+
+// Open puts a program together, so that a test has the same one as whoever runs it, and gives what it serves.
+func Open(name string, arguments *Arguments, written *journal.Journal, extensions []unisono.Extension, work Work,
+) (*unisono.Program, *http.ServeMux, error) {
+	signIn, err := auth.New(arguments.Auth)
+	if err != nil {
+		return nil, nil, err
+	}
+	rights, err := authz.New(arguments.Authz)
+	if err != nil {
+		return nil, nil, err
+	}
+	program, err := unisono.NewProgram(name, version,
+		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()},
+		// The rights behind the check, so that nobody is asked about a book whose number is none.
+		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck(), rights))
+	if err != nil {
+		return nil, nil, err
+	}
+	open, err := work(program)
+	if err != nil {
+		return nil, nil, err
+	}
+	routes, err := program.Open(open...)
+	if err != nil {
+		return nil, nil, err
+	}
+	routes.Handle(signIn.Metadata())
+	return program, routes, nil
 }
