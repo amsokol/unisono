@@ -27,7 +27,7 @@ func (p *Program) Nearby(component *Component) *connect.Client {
 		// As soon as the answer is there the call is over, as it is over the network, where it has no more time either.
 		inside, end := context.WithTimeout(alone{ctx}, component.program.bounds.atMost)
 		defer end()
-		if held, _ := ctx.Value(placeKey{}).(*place); held != nil {
+		if held, belongs := ctx.Value(placeKey{}).(*place); belongs {
 			// Its work may go on when that of the call has ended, and is a part of it.
 			inside = context.WithValue(inside, arrivalKey{}, &arrival{held: held})
 		}

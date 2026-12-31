@@ -9,11 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/journal/go/journal"
@@ -85,27 +83,9 @@ func run(ctx context.Context, name string, arguments *Arguments, work Work) (err
 		return err
 	}
 	routes.Handle(signIn.Metadata())
-	return serve(ctx, arguments.Listen, routes)
-}
-
-// serve answers until the program is told to stop, and then ends what it has begun.
-func serve(ctx context.Context, address string, routes http.Handler) error {
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", arguments.Listen)
 	if err != nil {
 		return fmt.Errorf("the address: %w", err)
 	}
-	var protocols http.Protocols
-	protocols.SetHTTP1(true)
-	protocols.SetUnencryptedHTTP2(true)
-	server := &http.Server{Handler: routes, Protocols: &protocols, ReadHeaderTimeout: 10 * time.Second}
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
-	select {
-	case err := <-served:
-		return err
-	case <-ctx.Done():
-		ending, end := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-		defer end()
-		return server.Shutdown(ending)
-	}
+	return program.Serve(ctx, listener, routes)
 }

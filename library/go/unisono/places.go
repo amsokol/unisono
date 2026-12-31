@@ -17,16 +17,26 @@ type places struct {
 	free chan struct{}
 	// toWait is how long a call waits until one is free.
 	toWait time.Duration
+	// atWork counts the calls that are, also those that have none.
+	atWork atomic.Int64
 }
 
-// A place is taken by a call, for as long as anything of it is at work. A call from inside of the program has none,
-// nil: the one that needs its answer may have the last place.
+// A place is taken by a call, for as long as anything of it is at work.
 type place struct {
-	of      *places
+	of *places
+	// isOne is not so for a call from inside of the program: the one that needs its answer may have the last place.
+	isOne   bool
 	holders atomic.Int64
 }
 
 type placeKey struct{}
+
+func (p *places) give(isOne bool) *place {
+	given := &place{of: p, isOne: isOne}
+	given.holders.Store(1)
+	p.atWork.Add(1)
+	return given
+}
 
 // take gives a place to a call that has arrived as a whole. One that has not takes none: whoever sends slowly would
 // keep the others out.
@@ -45,29 +55,30 @@ func (p *places) take(ctx context.Context) (*place, error) {
 			return nil, connect.NewError(connect.CodeUnavailable, "The program answers as many calls as it can. Try again later.")
 		}
 	}
-	taken := &place{of: p}
-	taken.holders.Store(1)
-	return taken, nil
+	return p.give(true), nil
 }
 
-// also lets one more part of the same call hold it. What begins when all the others have ended, such as what a
-// goroutine asks after its call, is no part of that call any more.
+// beside is for a call from inside of the program that belongs to no other.
+func (p *places) beside() *place { return p.give(false) }
+
+// also lets one more part of the same call hold it. A part that begins when all the others have ended, such as what a
+// goroutine asks after its call, belongs to that call no more.
 func (p *place) also() *place {
-	if p == nil {
-		return nil
-	}
 	for holders := p.holders.Load(); holders > 0; holders = p.holders.Load() {
 		if p.holders.CompareAndSwap(holders, holders+1) {
 			return p
 		}
 	}
-	return nil
+	return p.of.beside()
 }
 
 // leave is asked once by each part that holds it.
 func (p *place) leave() {
 	if p != nil && p.holders.Add(-1) == 0 {
-		<-p.of.free
+		if p.isOne {
+			<-p.of.free
+		}
+		p.of.atWork.Add(-1)
 	}
 }
 

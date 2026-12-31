@@ -29,6 +29,8 @@ type arrival struct {
 	came bool
 	// held is the place of the message in which a tool of MCP is called, or of the call that asks a neighbour.
 	held *place
+	// toTake is how long whoever calls may take to read the answer.
+	toTake time.Duration
 }
 
 type arrivalKey struct{}
@@ -40,12 +42,16 @@ func arrivalOf(ctx context.Context) *arrival {
 
 // newArrival takes a call that brings no more than so many bytes. With the writer that it gives nobody waits for the
 // rest of a call that is answered before it has come.
-func newArrival(writer http.ResponseWriter, request *http.Request, most int) (*arrival, *answered) {
-	come := &arrival{request: request, writer: writer}
+func (p *Program) newArrival(writer http.ResponseWriter, request *http.Request, most int) (*arrival, *answered) {
+	return newArrival(writer, request, most, p.bounds.atMost)
+}
+
+func newArrival(writer http.ResponseWriter, request *http.Request, most int, toTake time.Duration) (*arrival, *answered) {
+	come := &arrival{request: request, writer: writer, toTake: toTake}
 	if request.Body != nil && request.Body != http.NoBody {
 		come.body = &body{ReadCloser: http.MaxBytesReader(writer, request.Body, int64(most))}
 	}
-	return come, &answered{ResponseWriter: writer, begins: come.letGo}
+	return come, &answered{ResponseWriter: writer, begins: come.answers}
 }
 
 // A body knows whether all of it has been read.
@@ -85,6 +91,12 @@ func (a *arrival) inTimeOf(ctx context.Context) {
 	}
 }
 
+// answers is told when the answer begins. Whoever does not take it does not keep the connection for that.
+func (a *arrival) answers() {
+	_ = http.NewResponseController(a.writer).SetWriteDeadline(time.Now().Add(a.toTake))
+	a.letGo()
+}
+
 // letGo ends the connection of a call that is answered before it has come as a whole. By itself the server would read
 // up to 256 KB of the rest first, however long that takes, to keep the connection. It is kept when the rest is there
 // already.
@@ -106,7 +118,7 @@ func (a *arrival) letGo() {
 func (a *arrival) place(ctx context.Context, places *places) (*place, error) {
 	switch {
 	case a == nil:
-		return nil, nil
+		return places.beside(), nil
 	case a.held != nil:
 		return a.held.also(), nil
 	default:
@@ -162,7 +174,7 @@ func (p *Program) arrives(path string, handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		ctx, end := p.inTime(request)
 		defer end()
-		come, answer := newArrival(writer, request, p.bounds.onItsWay())
+		come, answer := p.newArrival(writer, request, p.bounds.onItsWay())
 		// connect-go may read before any code of this package does.
 		come.inTimeOf(ctx)
 		ctx = context.WithValue(ctx, arrivalKey{}, come)
@@ -199,7 +211,7 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		ctx, end := p.inTimeOfMessage(request)
 		defer end()
-		come, answer := newArrival(writer, request, p.bounds.messageOverMCP)
+		come, answer := p.newArrival(writer, request, p.bounds.messageOverMCP)
 		call := &Call{
 			Open: open, Path: p.mcp, Verb: request.Method, Protocol: connectmcp.Protocol,
 			Header: headerOf(request.Header), ResponseHeader: &connect.Header{},

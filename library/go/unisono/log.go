@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -78,35 +80,68 @@ type inLogKey struct{}
 // `slog.InfoContext(ctx, …)`, its method and its number, as `method` and `trace`. The number is there when the
 // program has [LogCalls]. A line that says one of them itself keeps it. Neither goes into a group that the
 // logger has opened.
-func NewLogHandler(handler slog.Handler) slog.Handler {
-	return &logHandler{Handler: handler, top: handler}
+//
+// Which lines it takes, the handler says by its level. With [AtMost] it takes fewer of a part of the program.
+func NewLogHandler(handler slog.Handler, fewer ...LogLimit) slog.Handler {
+	return &logHandler{Handler: handler, top: handler, limits: fewer}
 }
+
+// A LogLimit is what a log takes of one part of a program.
+type LogLimit struct {
+	part  string
+	least slog.Level
+}
+
+// AtMost takes only the lines of this level, and those that matter more, of a part that says its name as `part`, such as
+// `unisono/places` or all of `unisono`, and none with [NoLines]. It never takes more than without it: where two of these
+// say something, the one that takes less holds.
+func AtMost(part string, level slog.Level) LogLimit { return LogLimit{part, level} }
+
+// NoLines is a level for [AtMost]: nothing matters more.
+const NoLines slog.Level = math.MaxInt
 
 type logHandler struct {
 	slog.Handler
 
 	// The handler from before the first group, and all that the logger has been given since.
-	top   slog.Handler
-	since []func(slog.Handler) slog.Handler
-	says  says
+	top    slog.Handler
+	since  []func(slog.Handler) slog.Handler
+	says   says
+	limits []LogLimit
 }
 
-// says is which of the two somebody has said already.
-type says struct{ method, trace bool }
+// says is what somebody has said already: the part, and which of the two.
+type says struct {
+	method, trace bool
+	part          string
+}
 
 func (s *says) hear(attribute slog.Attr) {
 	s.method = s.method || attribute.Key == "method"
 	s.trace = s.trace || attribute.Key == "trace"
+	if attribute.Key == "part" {
+		s.part = attribute.Value.String()
+	}
+}
+
+// takes tells whether the log wants a line of this level from this part.
+func (h *logHandler) takes(part string, level slog.Level) bool {
+	return !slices.ContainsFunc(h.limits, func(limit LogLimit) bool {
+		return level < limit.least && (part == limit.part || strings.HasPrefix(part, limit.part+"/"))
+	})
 }
 
 func (h *logHandler) Handle(ctx context.Context, line slog.Record) error {
-	call, has := callOf(ctx)
-	if !has {
-		return h.Handler.Handle(ctx, line)
-	}
 	said := h.says
 	if len(h.since) == 0 {
 		line.Attrs(func(attribute slog.Attr) bool { said.hear(attribute); return true })
+	}
+	if !h.takes(said.part, line.Level) {
+		return nil
+	}
+	call, has := callOf(ctx)
+	if !has {
+		return h.Handler.Handle(ctx, line)
 	}
 	var more []slog.Attr
 	if !said.method {
@@ -146,7 +181,7 @@ func (h *logHandler) WithAttrs(attributes []slog.Attr) slog.Handler {
 		return h.with(func(handler slog.Handler) slog.Handler { return handler.WithAttrs(attributes) })
 	}
 	given := h.Handler.WithAttrs(attributes)
-	changed := &logHandler{Handler: given, top: given, says: h.says}
+	changed := &logHandler{Handler: given, top: given, says: h.says, limits: h.limits}
 	for _, attribute := range attributes {
 		changed.says.hear(attribute)
 	}
@@ -161,5 +196,5 @@ func (h *logHandler) WithGroup(name string) slog.Handler {
 }
 
 func (h *logHandler) with(change func(slog.Handler) slog.Handler) slog.Handler {
-	return &logHandler{Handler: change(h.Handler), top: h.top, since: append(slices.Clone(h.since), change), says: h.says}
+	return &logHandler{Handler: change(h.Handler), top: h.top, since: append(slices.Clone(h.since), change), says: h.says, limits: h.limits}
 }

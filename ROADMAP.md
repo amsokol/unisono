@@ -164,11 +164,11 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 ### Go 7. The end of a program, its health and its log
 
-- [ ] **`Serve` answers over HTTP/1.1 and HTTP/2 without TLS,** lets a connection without a call rest for 100 seconds, and gives the calls that have begun 20 seconds when the program stops. It ends when its `context` does.
-- [ ] **A stop loses no answer.** `net/http` keeps a connection of HTTP/2 for a second after GOAWAY, by its code, which is what [Rust waits for](#1-a-stop-loses-no-answer). The test that is described there is written here first.
-- [ ] **What the `ServeMux` refuses is refused before it is read too:** an address that is not there, and a verb that a method does not take, such as `PUT`. `net/http` reads up to 256 KB of it first, to keep the connection. `Serve` has the server, so it can say otherwise.
-- [ ] **`health`:** whether the program runs, and whether it can work, with one check for all who ask at once.
-- [ ] **The log stands on `log/slog`:** `NewLogHandler` goes around a handler of it, for text or for JSON, and gives each line the number and the method of the call, which it finds in the `context`: `slog.InfoContext`. A part of it can be made quieter but no library louder. Its parts and lines are those of [the table](ARCHITECTURE.md#the-log), and none holds what a call says.
+- [x] **`Serve` answers over HTTP/1.1 and HTTP/2 without TLS,** lets a connection without a call rest for 100 seconds, and gives the calls that have begun 20 seconds when the program stops. It ends when its `context` does.
+- [x] **A stop loses no answer.** `net/http` closes a connection of HTTP/2 a second after GOAWAY, by its code, and whoever reads slowly loses the rest. So the program reads on until they close it, for five seconds altogether, which is what [Rust waits for](#1-a-stop-loses-no-answer). The test that is described there is written here first.
+- [x] **What the `ServeMux` refuses is refused before it is read too:** an address that is not there, and a verb that a method does not take, such as `PUT`. `net/http` reads up to 256 KB of it first, to keep the connection. `Serve` has the server, so it can say otherwise.
+- [x] **`health`:** whether the program runs, and whether it can work, with one check for all who ask at once.
+- [x] **The log stands on `log/slog`:** `NewLogHandler` goes around a handler of it, for text or for JSON, and gives each line the number and the method of the call, which it finds in the `context`: `slog.InfoContext`. A part of it can be made quieter but no library louder. Its parts and lines are those of [the table](ARCHITECTURE.md#the-log), and none holds what a call says.
 
 **Done when** the like of the tests about stopping, resting connections and the log pass.
 

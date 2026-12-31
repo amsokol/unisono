@@ -10,13 +10,19 @@ import (
 type bounds struct {
 	// usually is how long a call may take when whoever calls does not say it, and atMost how long whatever they say.
 	usually, atMost time.Duration
+	// toFinish is how long the calls that have begun may still take when the program stops, and toRest how long a
+	// connection stays without a call.
+	toFinish, toRest time.Duration
 	// message is how many bytes a message may have, one that comes and the answer of a neighbour, and messageOverMCP
 	// how many one of MCP may have.
 	message, messageOverMCP int
 }
 
 // By itself a program has these.
-var usual = bounds{usually: 30 * time.Second, atMost: time.Minute, message: 4 << 20, messageOverMCP: 1 << 20}
+var usual = bounds{
+	usually: 30 * time.Second, atMost: time.Minute, toFinish: 20 * time.Second, toRest: 100 * time.Second,
+	message: 4 << 20, messageOverMCP: 1 << 20,
+}
 
 // WithCallsAtOnce answers at most so many calls at once instead of 100. Others wait, as long as [WithTimeToWait] has
 // it, and are then told to try again later. A call has its place from when it has arrived as a whole until its work has
@@ -59,6 +65,36 @@ func WithTimeToWait(most time.Duration) Option {
 			return fmt.Errorf("nobody can wait for a place for %s", most)
 		}
 		program.places.toWait = most
+		return nil
+	}
+}
+
+// WithTimeToFinish gives the calls that have begun so much time to finish when [Program.Serve] is told to stop, instead
+// of 20 seconds. Then they are broken off. Whoever sends only a part of a call, does not take the answer or has gone
+// from HTTP/2 without a word holds up the end for up to so long, when no proxy keeps them off. What runs the program,
+// such as Kubernetes or systemd, waits for its end for some time too and then kills it: tell it a longer one than this.
+func WithTimeToFinish(most time.Duration) Option {
+	return func(program *Program) error {
+		if most < 0 {
+			return fmt.Errorf("no call can finish in %s", most)
+		}
+		program.bounds.toFinish = most
+		return nil
+	}
+}
+
+// WithTimeToRest lets a connection to [Program.Serve] stay without a call for so long instead of 100 seconds, and gives
+// the head of a call as much to arrive. While the program works on a call of it, it stays.
+//
+// Whoever keeps connections for their next call has to give them up before this, or loses a call with one now and then,
+// `unavailable`. [Program.At] keeps them for 90 seconds, and so do many other clients: less than that is for a program
+// which none of them calls. A gateway has a time of its own.
+func WithTimeToRest(most time.Duration) Option {
+	return func(program *Program) error {
+		if most <= 0 {
+			return fmt.Errorf("a connection that rests for %s cannot bring a call", most)
+		}
+		program.bounds.toRest = most
 		return nil
 	}
 }

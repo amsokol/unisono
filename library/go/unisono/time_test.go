@@ -819,6 +819,8 @@ func TestAProgramDoesNotTakeTimesThatAreNone(t *testing.T) {
 		{unisono.WithTimeForACall(0, time.Second), order + "0s and 1s"},
 		{unisono.WithTimeForACall(-time.Second, time.Second), order + "-1s and 1s"},
 		{unisono.WithTimeToWait(-time.Second), "nobody can wait for a place for -1s"},
+		{unisono.WithTimeToFinish(-time.Second), "no call can finish in -1s"},
+		{unisono.WithTimeToRest(0), "a connection that rests for 0s cannot bring a call"},
 		{unisono.WithCallsAtOnce(0), "a program that answers 0 calls at once answers none"},
 		{unisono.WithCallsAtOnce(-1), "a program that answers -1 calls at once answers none"},
 		{unisono.WithLargestMessage(-1), "the largest message cannot have less than no bytes"},

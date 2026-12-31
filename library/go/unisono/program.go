@@ -112,9 +112,10 @@ func (p *Program) knows(component *Component) error {
 // at one that would fit those of the program as well as others, such as "/{a}/{b}". A service that is in no
 // contract of the program is left to the application.
 //
-// gRPC needs HTTP/2, which a server of Go speaks without TLS only when it is told to:
-// `server.Protocols.SetUnencryptedHTTP2(true)`, and SetHTTP1 with it for all the others. How long a call may take to
-// arrive is said with [WithTimeForACall], and the ReadTimeout of the server does not count for it.
+// [Program.Serve] answers with what it gives. A server of the application's own can do so too: gRPC needs HTTP/2, which
+// that speaks without TLS only when it is told to, `server.Protocols.SetUnencryptedHTTP2(true)`, and SetHTTP1 with it
+// for all the others. How long a call may take to arrive, and its answer to be taken, is said with [WithTimeForACall],
+// and the ReadTimeout and the WriteTimeout of the server do not count for it.
 //
 // It gives an error when the program was not given the contract of a component, when two methods would be
 // one, or one tool of MCP, or when MCP and a method have the same address.
@@ -149,7 +150,7 @@ func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
 	routes := http.NewServeMux()
 	connecthttp.Mount(onlyMethods{p, routes}, open, p.bounds.codecs(), p.bounds.largest())
 	for service := range p.methods.services() {
-		handle(routes, fmt.Sprintf("/%s/", service), http.HandlerFunc(refuse))
+		handle(routes, fmt.Sprintf("/%s/", service), http.HandlerFunc(p.refuse))
 	}
 	handle(routes, p.mcp, p.gate(methods, agents))
 	return routes, nil
@@ -182,8 +183,8 @@ var protocols = connecthttp.NewErrorWriter()
 
 // refuse says in the way of the protocol that asks that there is no such method, also of one that the
 // program does not open.
-func refuse(writer http.ResponseWriter, request *http.Request) {
-	_, answer := newArrival(writer, request, light)
+func (p *Program) refuse(writer http.ResponseWriter, request *http.Request) {
+	_, answer := p.newArrival(writer, request, light)
 	// Nothing is left to do for whoever does not take it.
 	_ = protocols.Write(insteadOf{answer, http.StatusNotImplemented, http.StatusNotFound}, request,
 		connect.NewError(connect.CodeUnimplemented, "There is no such method."))

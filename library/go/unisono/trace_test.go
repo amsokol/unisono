@@ -181,3 +181,42 @@ func TestALineIsNotChangedForOthers(t *testing.T) {
 		t.Error(text.String())
 	}
 }
+
+// A part can be made quieter and never louder, however it is named.
+func TestAProgramMakesAPartOfItsLogQuieter(t *testing.T) {
+	t.Parallel()
+	var text strings.Builder
+	handler := NewLogHandler(slog.NewTextHandler(&text, nil),
+		AtMost("unisono/places", NoLines), AtMost("unisono", slog.LevelWarn), AtMost("queue", slog.LevelDebug), AtMost("queue", slog.LevelError))
+	for _, one := range []struct {
+		part  string
+		level slog.Level
+		taken bool
+	}{
+		{"unisono/places", slog.LevelError, false},
+		{"unisono/serve", slog.LevelWarn, true},
+		{"unisono/serve", slog.LevelInfo, false},
+		{"unisono", slog.LevelInfo, false},
+		{"unisonous", slog.LevelInfo, true},
+		{"queue", slog.LevelDebug, false},
+		{"queue", slog.LevelWarn, false},
+		{"queue/channel", slog.LevelError, true},
+		{"shelves", slog.LevelInfo, true},
+		{"shelves", slog.LevelDebug, false},
+	} {
+		for how, log := range map[string]*slog.Logger{
+			"in the line": slog.New(handler), "in the logger": slog.New(handler).With("part", one.part),
+			"before a group": slog.New(handler).With("part", one.part).WithGroup("shelf").With("a", 1),
+		} {
+			text.Reset()
+			if how == "in the line" {
+				log.Log(t.Context(), one.level, "a line", "part", one.part)
+			} else {
+				log.Log(t.Context(), one.level, "a line")
+			}
+			if (text.Len() > 0) != one.taken {
+				t.Errorf("%s, %s, %s: %q", one.part, one.level, how, text.String())
+			}
+		}
+	}
+}
