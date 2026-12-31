@@ -172,6 +172,23 @@ func fromEvents(stream io.Reader) ([]byte, error) {
 // request makes the call of the method one of a tool.
 func (c *clientStream) request() (*http.Request, error) {
 	type object = map[string]any
+	meta := object{
+		methodKey: c.method,
+		"io.modelcontextprotocol/protocolVersion":    version,
+		"io.modelcontextprotocol/clientInfo":         mcp.Implementation{Name: "connectmcp", Version: "0.0.0"},
+		"io.modelcontextprotocol/clientCapabilities": object{},
+	}
+	info, known := connect.CallInfoForClientContext(c.ctx)
+	if known {
+		// Whoever reads the message alone finds the chain there.
+		if parent := info.RequestHeader().Get(traceParent); parent != "" {
+			meta[traceParent] = parent
+		}
+		// Several headers of this name are one.
+		if state := strings.Join(info.RequestHeader().Values(traceState), ","); state != "" {
+			meta[traceState] = state
+		}
+	}
 	body, err := json.Marshal(object{
 		"jsonrpc": "2.0",
 		"id":      1,
@@ -179,12 +196,7 @@ func (c *clientStream) request() (*http.Request, error) {
 		"params": object{
 			"name":      c.tool,
 			"arguments": json.RawMessage(c.input.Bytes()),
-			"_meta": object{
-				methodKey: c.method,
-				"io.modelcontextprotocol/protocolVersion":    version,
-				"io.modelcontextprotocol/clientInfo":         mcp.Implementation{Name: "connectmcp", Version: "0.0.0"},
-				"io.modelcontextprotocol/clientCapabilities": object{},
-			},
+			"_meta":     meta,
 		},
 	})
 	if err != nil {
@@ -194,7 +206,7 @@ func (c *clientStream) request() (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info, known := connect.CallInfoForClientContext(c.ctx); known {
+	if known {
 		for name, values := range info.RequestHeader().All() {
 			request.Header[http.CanonicalHeaderKey(name)] = values
 		}
@@ -231,7 +243,12 @@ func read(status int, body []byte) ([]byte, error) {
 		if said, refused := refusalOf(body); refused {
 			return nil, said
 		}
-		return nil, connect.Errorf(connect.CodeUnavailable, "The server of MCP answers with %d.", status).WithRemote()
+		code := connect.CodeUnavailable
+		if status == http.StatusRequestEntityTooLarge {
+			// It would not help to come again.
+			code = connect.CodeResourceExhausted
+		}
+		return nil, connect.Errorf(code, "The server of MCP answers with %d.", status).WithRemote()
 	}
 	if said, refused := refusalOf(body); refused {
 		return nil, said

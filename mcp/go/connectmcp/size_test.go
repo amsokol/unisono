@@ -21,7 +21,7 @@ func TestAMessageMayBeAsLargeAsIsSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const usual = 4 << 20
+	const usual = 1 << 20
 	for _, most := range []int{usual, 100, 5 << 20} {
 		stands := agents
 		if most != usual {
@@ -50,6 +50,24 @@ func TestAMessageMayBeAsLargeAsIsSaid(t *testing.T) {
 				t.Errorf("%d and %d more: %d %s", most, more, answer.StatusCode, said)
 			}
 		}
+	}
+}
+
+// To call again would help nobody.
+func TestACallThatIsTooLargeForTheServerSaysSo(t *testing.T) {
+	t.Parallel()
+	server := connect.NewServer()
+	booksv1.RegisterBooksServiceHandler(server, long{})
+	agents, err := connectmcp.NewHandler(server, "library", "1.0.0", description(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := httptest.NewServer(agents)
+	t.Cleanup(at.Close)
+	books := booksv1.NewBooksServiceClient(connect.NewClient(connectmcp.NewTransport(http.DefaultClient, at.URL)))
+	_, err = books.GetBook(t.Context(), get(strings.Repeat("x", 2<<20)))
+	if said := asError(t, err); said.Code() != connect.CodeResourceExhausted || !said.IsRemote() {
+		t.Errorf("%v", said)
 	}
 }
 

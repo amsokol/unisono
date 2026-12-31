@@ -55,11 +55,23 @@ type line struct {
 
 // InterceptUnary writes a line for a call that its contract wants in the journal.
 func (j *Journal) InterceptUnary(ctx context.Context, call *unisono.Call, request proto.Message, next unisono.Next) (proto.Message, error) {
+	answer, err := next(ctx, request)
+	j.note(ctx, call, err)
+	return answer, err
+}
+
+// Refused writes one also for a call that goes no further than its head, such as one that cannot be read.
+func (j *Journal) Refused(ctx context.Context, call *unisono.Call, why error) { j.note(ctx, call, why) }
+
+func (j *Journal) note(ctx context.Context, call *unisono.Call, err error) {
+	if call.Method == nil {
+		// A message to the address of MCP. What it asks of a method comes here by itself.
+		return
+	}
 	event, _ := proto.GetExtension(call.Method.Options(), journalv1.E_Journaled).(string)
 	if event == "" {
-		return next(ctx, request)
+		return
 	}
-	answer, err := next(ctx, request)
 	line := line{Event: event, How: "ok"}
 	if err != nil {
 		line.How = connect.CodeOf(err).String()
@@ -73,7 +85,6 @@ func (j *Journal) InterceptUnary(ctx context.Context, call *unisono.Call, reques
 	if broken := j.write(line); broken != nil {
 		slog.ErrorContext(ctx, "a line of the journal is lost", "why", broken)
 	}
-	return answer, err
 }
 
 func (j *Journal) write(line line) error {

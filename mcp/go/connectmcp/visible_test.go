@@ -63,6 +63,7 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	const getBook, getOrder = "/library.books.v1.BooksService/GetBook", "/library.books.v1.OrdersService/GetOrder"
+	const listDecisions = "/library.books.v1.OrdersService/ListOrderDecisions"
 	var mu sync.Mutex
 	var asked [][]string
 	// lists gives what was asked for since the last time.
@@ -88,6 +89,8 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 				return []string{getBook, "/library.books.v1.CopiesService/TakeCopy", "/nobody/Nothing"}, nil
 			case "an orderer":
 				return []string{getOrder}, nil
+			case "a listener":
+				return []string{listDecisions}, nil
 			case "a stranger":
 				return nil, nil
 			case "too early":
@@ -101,19 +104,21 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 	const books = "The books of the library, and how many copies of each stand on the shelf."
 	const orders = "The wishes for books that the library does not have yet."
 	const everything = "FindBooks GetBook GetOrder OrderBook"
-	for person, sees := range map[string]struct{ tools, about string }{
-		"nobody says": {everything, books + "\n\n" + orders},
-		"the head":    {everything, books + "\n\n" + orders},
-		"a reader":    {"GetBook", books},
-		"an orderer":  {"GetOrder", orders},
-		"a stranger":  {"", ""},
+	for person, sees := range map[string]struct{ tools, events, about string }{
+		"nobody says": {everything, "order.decided", books + "\n\n" + orders},
+		"the head":    {everything, "order.decided", books + "\n\n" + orders},
+		"a reader":    {"GetBook", "", books},
+		"an orderer":  {"GetOrder", "", orders},
+		"a listener":  {"", "order.decided", orders},
+		"a stranger":  {"", "", ""},
 	} {
-		for version, methods := range map[string][]string{"2025-06-18": {"tools/list", "initialize"}, newest: {"tools/list", "server/discover"}} {
+		for version, methods := range map[string][]string{"2025-06-18": {"tools/list", "initialize"}, newest: {"tools/list", "events/list", "server/discover"}} {
 			for _, method := range methods {
 				status, said := asksMCP(t, program.URL, person, method, version)
 				var answer struct {
 					Result struct {
 						Tools        *[]struct{ Name string }
+						Events       *[]struct{ Name string }
 						Instructions string
 						CacheScope   string
 						TTLMs        *int
@@ -122,40 +127,46 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 				if err := json.Unmarshal([]byte(said), &answer); err != nil || status != http.StatusOK {
 					t.Fatalf("%s, %s: %d %s", person, method, status, said)
 				}
-				if method == "tools/list" {
+				expected := []string{"/library.books.v1.BooksService/FindBooks", getBook, getOrder, listDecisions, "/library.books.v1.OrdersService/OrderBook"}
+				if list, isList := map[string]*[]struct{ Name string }{
+					"tools/list": answer.Result.Tools, "events/list": answer.Result.Events,
+				}[method]; isList {
 					var names []string
-					if answer.Result.Tools == nil {
+					if list == nil {
 						t.Fatalf("%s: no list: %s", person, said)
 					}
-					for _, tool := range *answer.Result.Tools {
-						names = append(names, tool.Name)
+					for _, one := range *list {
+						names = append(names, one.Name)
 					}
-					if got := strings.Join(names, " "); got != sees.tools {
-						t.Errorf("%s sees the tools %q", person, got)
+					seen := sees.tools
+					expected = slices.DeleteFunc(expected, func(name string) bool { return name == listDecisions })
+					if method == "events/list" {
+						seen, expected = sees.events, []string{listDecisions}
+					}
+					if got := strings.Join(names, " "); got != seen {
+						t.Errorf("%s, %s: sees %q", person, method, got)
 					}
 				} else if got := answer.Result.Instructions; got != sees.about {
 					t.Errorf("%s, %s: is told %q", person, method, got)
 				}
-				if version == newest && (answer.Result.CacheScope != "private" || answer.Result.TTLMs == nil || *answer.Result.TTLMs != 0) {
+				if version == newest && method != "events/list" && (answer.Result.CacheScope != "private" || answer.Result.TTLMs == nil || *answer.Result.TTLMs != 0) {
 					t.Errorf("%s, %s: another person would get this from a cache: %s", person, method, said)
 				}
-				expected := [][]string{{
-					"/library.books.v1.BooksService/FindBooks", getBook, getOrder, "/library.books.v1.OrdersService/OrderBook",
-				}}
+				once := [][]string{expected}
 				if person == "nobody says" {
-					expected = nil
+					once = nil
 				}
 				lists := lists()
 				for _, one := range lists {
 					slices.Sort(one)
 				}
-				if !slices.EqualFunc(lists, expected, slices.Equal) {
+				if !slices.EqualFunc(lists, once, slices.Equal) {
 					t.Errorf("%s, %s: it was asked for %q", person, method, lists)
 				}
 			}
 		}
 	}
-	for version, methods := range map[string][]string{"2025-06-18": {"tools/list", "initialize"}, newest: {"tools/list", "server/discover"}} {
+	for version, methods := range map[string][]string{"2025-06-18": {"tools/list", "initialize"}, newest: {"tools/list", "events/list", "server/discover"}} {
 		for _, method := range methods {
 			status, said := asksMCP(t, program.URL, "too early", method, version)
 			if status != http.StatusServiceUnavailable || said != `{"code":"unavailable","message":"Nobody can say it now."}` {

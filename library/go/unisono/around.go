@@ -121,6 +121,7 @@ func (p *passing) pass(ctx context.Context) error {
 	}
 	request := p.call.Method.input.New().Interface()
 	if err := p.receive(ctx, request); err != nil {
+		p.refused(ctx, p.extensions, p.call, err)
 		return err
 	}
 	held, err := p.begin(ctx)

@@ -58,29 +58,38 @@ func asksMCP(t *testing.T, address, method string, params string) string {
 	}
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	request.Header.Set("Content-Type", "application/json")
+	if strings.HasPrefix(method, "events/") {
+		// Only the newest MCP has them.
+		request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		request.Header.Set("Mcp-Method", method)
+	}
 	return answerTo(t, request)
 }
 
 const greeting = `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"agent","version":"1"}}`
 
-// toolsAndWords are the names of the tools, and the first words of what the program is about.
-func toolsAndWords(t *testing.T, address string) string {
+const ofTheNewest = `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},
+	"io.modelcontextprotocol/clientInfo":{"name":"agent","version":"1"}}}`
+
+// isSeen are the names of the tools and of the events, and the first words of what the program is about.
+func isSeen(t *testing.T, address string) string {
 	t.Helper()
 	var list struct {
 		Result struct {
-			Tools        []struct{ Name string }
-			Instructions string
+			Tools, Events []struct{ Name string }
+			Instructions  string
 		}
 	}
 	var names []string
-	for method, params := range map[string]string{"tools/list": "{}", "initialize": greeting} {
+	for _, asks := range [][2]string{{"tools/list", "{}"}, {"events/list", ofTheNewest}, {"initialize", greeting}} {
+		method, params := asks[0], asks[1]
 		said := asksMCP(t, address, method, params)
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(said, "200 application/json ")), &list); err != nil {
 			t.Fatalf("%s: %v", said, err)
 		}
 	}
-	for _, tool := range list.Result.Tools {
-		names = append(names, tool.Name)
+	for _, one := range append(list.Result.Tools, list.Result.Events...) {
+		names = append(names, one.Name)
 	}
 	for part := range strings.SplitSeq(list.Result.Instructions, "\n\n") {
 		first, _, _ := strings.Cut(strings.TrimPrefix(part, "The "), " ")
@@ -91,18 +100,18 @@ func toolsAndWords(t *testing.T, address string) string {
 
 func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {
 	t.Parallel()
-	const everything = "FindBooks GetBook GetOrder OrderBook"
+	const tools, everything = "FindBooks GetBook GetOrder OrderBook", "FindBooks GetBook GetOrder ListOrderDecisions OrderBook"
 	// left gives back the methods with these names, and all at once whatever another one has left out.
-	var known []*unisono.Method
+	known := map[string]*unisono.Method{}
 	left := func(names string) func(context.Context, []*unisono.Method) ([]*unisono.Method, error) {
 		return func(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
-			if known == nil {
-				known = slices.Clone(methods)
+			for _, method := range methods {
+				known[method.Path[strings.LastIndex(method.Path, "/")+1:]] = method
 			}
 			var found []*unisono.Method
-			for _, method := range known {
-				if slices.Contains(strings.Fields(names), method.Path[strings.LastIndex(method.Path, "/")+1:]) {
-					found = append(found, method)
+			for name := range strings.FieldsSeq(names) {
+				if known[name] != nil {
+					found = append(found, known[name])
 				}
 			}
 			// What it was given is its own.
@@ -110,23 +119,29 @@ func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {
 			return found, nil
 		}
 	}
-	for _, one := range []struct{ first, second, given, sees string }{
-		{everything, everything, everything, everything + " books wishes"},
-		{"GetBook GetOrder OrderBook", everything, "GetBook GetOrder OrderBook", "GetBook GetOrder OrderBook books wishes"},
-		{"GetBook GetOrder", "FindBooks GetBook", "GetBook GetOrder", "GetBook books"},
-		{"GetOrder", "GetBook", "GetOrder", " "},
-		{"", everything, "", " "},
+	for _, one := range []struct{ first, second, sees string }{
+		{everything, everything, tools + " order.decided books wishes"},
+		{"GetBook GetOrder OrderBook", everything, "GetBook GetOrder OrderBook books wishes"},
+		{"GetBook GetOrder", "FindBooks GetBook", "GetBook books"},
+		{"GetBook ListOrderDecisions", everything, "GetBook order.decided books wishes"},
+		{"ListOrderDecisions", "ListOrderDecisions", "order.decided wishes"},
+		{"GetOrder", "GetBook", " "},
+		{"", everything, " "},
 	} {
-		known = nil
+		clear(known)
 		noted := &seen{}
 		program := around(t, shows{seen: noted, name: "first", says: left(one.first)}, shows{seen: noted, name: "second", says: left(one.second)})
 		address := open(t, program, component(t, program, logic{}.books, ordered))
-		if sees := toolsAndWords(t, address); strings.TrimSpace(sees) != strings.TrimSpace(one.sees) {
+		if sees := isSeen(t, address); strings.TrimSpace(sees) != strings.TrimSpace(one.sees) {
 			t.Errorf("%q and then %q: an agent sees %q", one.first, one.second, sees)
 		}
-		// Once for the list, and once for what the program is about.
-		noted.expect(t, one.first, "first entered: "+everything, "second entered: "+one.given,
-			"first entered: "+everything, "second entered: "+one.given)
+		// Once for each list, and once for what the program is about. The second hears of what the first has left.
+		var steps []string
+		for _, of := range []string{tools, "ListOrderDecisions", everything} {
+			given := slices.DeleteFunc(strings.Fields(of), func(name string) bool { return !slices.Contains(strings.Fields(one.first), name) })
+			steps = append(steps, "first entered: "+of, "second entered: "+strings.Join(given, " "))
+		}
+		noted.expect(t, one.first, steps...)
 		// A tool that is hidden is called as ever: whether it may be, is asked elsewhere.
 		if said := asksMCP(t, address, "tools/call", `{"name":"FindBooks","arguments":{}}`); !strings.HasPrefix(said, "200 ") || strings.Contains(said, "no such tool") {
 			t.Error(said)

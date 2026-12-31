@@ -542,17 +542,23 @@ func TestACallIsFollowedThatNeverCameToItsMethod(t *testing.T) {
 	for _, one := range []struct{ path, form string }{
 		{getBook, "application/json"}, {getBook, "application/proto"}, {getBook, "application/grpc"}, {getBook, "application/grpc-web+proto"}, {"/mcp", "application/json"},
 	} {
-		connection, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(address, "http://"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = fmt.Fprintf(connection, "POST %s HTTP/1.1\r\nHost: library.test\r\nContent-Type: %s\r\n"+
-			"Accept: application/json, text/event-stream\r\nContent-Length: 100\r\n\r\n{", one.path, one.form)
-		time.Sleep(50 * time.Millisecond)
-		if err := errors.Join(err, connection.Close()); err != nil {
-			t.Fatal(err)
-		}
+		breakOff(t, address, one.path, one.form)
 		noted.expect(t, "broken off: "+one.path+" "+one.form, one.path+" stopped canceled")
+	}
+}
+
+// breakOff sends the first byte of a call and hangs up.
+func breakOff(t *testing.T, address, path, form string) {
+	t.Helper()
+	connection, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(address, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(connection, "POST %s HTTP/1.1\r\nHost: library.test\r\nContent-Type: %s\r\n"+
+		"Accept: application/json, text/event-stream\r\nContent-Length: 100\r\n\r\n{", path, form)
+	time.Sleep(50 * time.Millisecond)
+	if err := errors.Join(err, connection.Close()); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -995,6 +1001,26 @@ func TestAWrongInputGoesNoFurtherThanItsCheck(t *testing.T) {
 	}
 	post(t, address+getBook, "application/json", "[")
 	noted.expect(t, "a call that cannot be read")
+}
+
+// Whoever has begun something at the head of a call ends it there.
+func TestACallThatCannotBeReadIsRefused(t *testing.T) {
+	t.Parallel()
+	noted := &seen{}
+	program := around(t, minds{name: "first", seen: noted}, minds{name: "second", seen: noted})
+	address := open(t, program, component(t, program, logic{}.books))
+	post(t, address+getBook, "application/json", "[")
+	noted.expect(t, "it cannot be read", "second refused invalid_argument of second", "first refused invalid_argument of second")
+	post(t, address+getBook, "application/json", `{"id":"`+strings.Repeat("a", 5<<20)+`"}`)
+	noted.expect(t, "it is too large", "second refused resource_exhausted of second", "first refused resource_exhausted of second")
+	asksMCP(t, address, "tools/call", `{"name":"GetBook","arguments":{"number":"a"}}`)
+	noted.expect(t, "a field that is not there", "second refused invalid_argument of second", "first refused invalid_argument of second")
+	post(t, address+"/mcp", "application/json", strings.Repeat(" ", 2<<20))
+	noted.expect(t, "a message that is too large", "second refused resource_exhausted of second", "first refused resource_exhausted of second")
+	post(t, address+"/mcp", "application/json", "[{}]")
+	noted.expect(t, "a list of messages", "second refused invalid_argument of second", "first refused invalid_argument of second")
+	breakOff(t, address, "/mcp", "application/json")
+	noted.expect(t, "a message that does not arrive", "second refused canceled of second", "first refused canceled of second")
 }
 
 // A rule can break only at some inputs, and then nobody knows whether this one is good.

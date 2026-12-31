@@ -29,6 +29,10 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 
 ## Unreleased
 
+### Breaking
+
+- MCP for Go: a message has at most 1 MiB, when the server does not say another number; it was 4 MiB before. Reading its JSON can take a hundred times as much memory. What to do: whoever takes larger ones says so for the call, connectmcp.WithLargestMessage(ctx, 4<<20), before the handler gets it, or lets them come over Connect.
+
 ### Added
 
 - Go, not ready yet: protoc-gen-unisono-go writes what a program takes a contract by, <package>.contract.go, beside the code of protoc-gen-go. With connect-go alone a method already gives an error by the name in its contract, CopiesServiceTakeCopyProblem_NO_COPY_LEFT.With(err), and whoever calls it tells it apart, CopiesServiceTakeCopyProblemOf(err), also when one of the two is written in Rust.
@@ -41,8 +45,12 @@ What an entry calls "not ready yet" may change with every version, and no entry 
 - MCP for Rust and Go: whoever stands before the server can say which tools and events this caller gets to see, with connectrpc_mcp::Visible among the extensions of the request, and in Go with connectmcp.WithVisible around its context. So a list of the server in Go says now that it is for one person, cacheScope private, as that in Rust does.
 - Go, not ready yet: an extension says which tools of MCP whoever asks gets to see, VisibleInMCP, as in Rust. unisono.BaseExtension leaves everything in the list.
 - Go, not ready yet: a program answers 100 calls at once, gives a call 30 seconds and at most 60, and takes messages of up to 4 MiB, over MCP 1 MiB, as in Rust. WithCallsAtOnce, WithTimeForACall, WithTimeToWait, WithLargestMessage and WithLargestMessageOverMCP say other numbers to NewProgram. The context of a method that only reads ends when nobody waits for it, and a change is carried to its end: unisono.HungUp(ctx) tells it that whoever called has gone. Work that does not look at its context keeps its place until it ends by itself, and the log names its method, but whoever calls hears deadline_exceeded in time. A message of MCP is one call: a list of them, as versions before 2025-06-18 had it, is refused, as in Rust. A call that never arrives is let go, and one of very many small parts is refused before it is read.
-- MCP for Go: whoever stands before the server says how large a message may be, connectmcp.WithLargestMessage around the context of the request, and a client how large an answer may be, connectmcp.WithLargestAnswer for NewTransport. By themselves both stay as they were.
+- MCP for Go: whoever stands before the server says how large a message may be, connectmcp.WithLargestMessage around the context of the request, and a client how large an answer may be, connectmcp.WithLargestAnswer for NewTransport. An answer stays as it was by itself.
 - Go, not ready yet: a program answers by itself, program.Serve(ctx, listener, routes), over HTTP/1.1 and HTTP/2, until ctx ends. The calls that have begun then have 20 seconds to finish, and a connection without a call goes after 100 seconds: WithTimeToFinish and WithTimeToRest say other numbers. unisono.Live() and unisono.Ready(check) tell the system that runs it how it is. unisono.AtMost makes the log take fewer lines of one part of the program. A panic at an address of the application is written down by its place alone, without what it says.
+- MCP for Go: an agent that knows the tasks of MCP hears by itself how long work ends, from goes_on_in in the contract, and one that knows its events what has happened, from event in the contract. The server keeps nothing of either: at every question it asks the method that the contract names, in the name of whoever asks. A description whose goes_on names a method that the server does not have is refused at the start.
+- MCP for Go: an agent that names a field which is not there, such as day for days, hears which fields there are, and the method is not called. A program that calls over MCP may be newer than the server, so there such a field is passed over as before.
+- MCP for Go: the place in a chain of calls, traceparent and tracestate, stands in _meta too. The transport writes it there, and the handler takes it from there before it looks at the headers.
+- Go, not ready yet: agents get the tasks and events of a program, and an extension that leaves an event out with VisibleInMCP hides it. Refused of an extension hears also of a call that is too large, does not arrive or cannot be read.
 
 ### Fixed
 

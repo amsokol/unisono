@@ -3,6 +3,7 @@ package journal_test
 import (
 	"encoding/json"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,12 +13,14 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/books/go/books"
 	"github.com/amsokol/unisono/example/journal/go/journal"
 	"github.com/amsokol/unisono/extensions/sign-in/go/signin"
 	"github.com/amsokol/unisono/extensions/sign-in/go/signintest"
+	signinv1 "github.com/amsokol/unisono/library/go/generated/unisono/signin/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -62,6 +65,60 @@ func open(t *testing.T, file string, issuer *signintest.Issuer) map[string]*conn
 		ways[name] = there
 	}
 	return ways
+}
+
+// What is written to the journal is asked for even when no work is done.
+func TestTheJournalHasALineForACallThatGoesNoFurther(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "journal.jsonl")
+	kept, err := journal.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := unisono.NewProgram("books", "0.0.0", []unisono.Contract{booksv1.UnisonoContract()},
+		[]unisono.Extension{lets{}, unisono.InputCheck(), kept})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shelf := books.NewShelf()
+	component, err := program.Component(shelf.Books, shelf.Copies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, err := program.Open(component)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(routes)
+	t.Cleanup(server.Close)
+	for _, method := range []string{booksv1.CopiesServiceTakeCopyProcedure, booksv1.BooksServiceGetBookProcedure} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+method, strings.NewReader("["))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		answer, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = answer.Body.Close()
+	}
+	// A message to the address of MCP is no call of a method.
+	kept.Refused(t.Context(), &unisono.Call{Path: "/mcp"}, connect.NewError(connect.CodeUnavailable, "Too much to do."))
+	if err := kept.Close(); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(file)
+	if expected := `{"event":"COPY_TAKEN","caller":null,"how":"invalid_argument"}` + "\n"; err != nil || string(text) != expected {
+		t.Errorf("%s, %v", text, err)
+	}
+}
+
+// lets carries out the option of the sign-in by letting everybody in.
+type lets struct{ unisono.BaseExtension }
+
+func (lets) Options() []protoreflect.ExtensionType {
+	return []protoreflect.ExtensionType{signinv1.E_Callers}
 }
 
 // It has a line for what the contract wants there and for nothing else, also when the program begins anew.

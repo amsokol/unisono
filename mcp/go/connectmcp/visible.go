@@ -15,8 +15,8 @@ import (
 type visibleKey struct{}
 
 // WithVisible lets whoever stands before the handler decide what whoever asks gets to see. The function is called
-// when an agent wants the list of the tools, or what the server is about. It gets the methods that are tools, such
-// as `/library.books.v1.BooksService/GetBook`, and gives back those that are shown. The words of a service of which
+// when an agent wants the list of the tools or of the events, or what the server is about. It gets the methods that
+// are tools or events, such as `/library.books.v1.BooksService/GetBook`, and gives back those that are shown. The words of a service of which
 // nothing is shown are left out too.
 //
 //	http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -32,31 +32,36 @@ func WithVisible(ctx context.Context, visible func(ctx context.Context, methods 
 }
 
 // showing leaves out of what an agent is told whatever its sender does not get to see.
-func showing(about []service) mcp.Middleware {
-	return func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
-			answer, err := next(ctx, method, request)
-			if err != nil {
-				return nil, err
-			}
-			switch said := answer.(type) {
-			case *mcp.ListToolsResult:
-				said.Tools, err = shown(ctx, said.Tools, func(tool *mcp.Tool) []string {
-					method, _ := tool.Meta[methodKey].(string)
-					return []string{method}
-				})
-			case *mcp.InitializeResult:
-				said.Instructions, err = instructions(ctx, about)
-			case *mcp.DiscoverResult:
-				said.Instructions, err = instructions(ctx, about)
-			}
-			return answer, err
+func (o *offer) showing(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		answer, err := next(ctx, method, request)
+		if err != nil {
+			return nil, err
 		}
+		switch said := answer.(type) {
+		case *mcp.ListToolsResult:
+			said.Tools, err = shown(ctx, said.Tools, func(tool *mcp.Tool) []string {
+				method, _ := tool.Meta[methodKey].(string)
+				return []string{method}
+			})
+		case *mcp.InitializeResult:
+			said.Instructions, err = o.instructions(ctx)
+		case *mcp.DiscoverResult:
+			// Tasks and events are there since the version that asks this. Whoever speaks an older one is told of none.
+			if len(o.goesOn) > 0 {
+				said.Capabilities.AddExtension(ofTasks, nil)
+			}
+			if len(o.events) > 0 {
+				said.Capabilities.AddExtension(ofEvents, nil)
+			}
+			said.Instructions, err = o.instructions(ctx)
+		}
+		return answer, err
 	}
 }
 
-func instructions(ctx context.Context, about []service) (string, error) {
-	seen, err := shown(ctx, about, func(one service) []string { return one.methods })
+func (o *offer) instructions(ctx context.Context) (string, error) {
+	seen, err := shown(ctx, o.about, func(one service) []string { return one.methods })
 	told := make([]string, 0, len(seen))
 	for _, one := range seen {
 		told = append(told, one.instructions)
@@ -69,7 +74,7 @@ func instructions(ctx context.Context, about []service) (string, error) {
 func asks(ctx context.Context, visible func(context.Context, []string) ([]string, error), methods []string) (seen []string, said *connect.Error) {
 	defer func() {
 		if why := recover(); why != nil {
-			slog.ErrorContext(ctx, "what says which tools are shown panicked", "stack", string(debug.Stack()))
+			slog.ErrorContext(ctx, "what says what is shown panicked", "stack", string(debug.Stack()))
 			seen, said = nil, connect.NewError(connect.CodeInternal, "")
 		}
 	}()

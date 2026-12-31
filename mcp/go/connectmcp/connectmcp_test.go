@@ -330,9 +330,11 @@ func TestAnAgentIsToldTheNameOfAnError(t *testing.T) {
 		}
 	}
 	// The schema says that there are no other fields.
-	if text := told(map[string]any{"id": "a", "number": "b"}); !strings.HasPrefix(text, "invalid_argument: ") ||
-		!strings.Contains(text, `"number"`) {
+	if text := told(map[string]any{"id": "a", "number": "b"}); text != `invalid_argument: There is no field "number". There are: "id".` {
 		t.Errorf("a field that is not there: %s", text)
+	}
+	if text := told(map[string]any{"id": 7}); !strings.HasPrefix(text, "invalid_argument: The input cannot be read: ") {
+		t.Errorf("a field of another kind: %s", text)
 	}
 	if text := told(map[string]any{strings.Repeat("ä", 200_000): 1}); len(text) > 1000 {
 		t.Errorf("a long name is told again with %d bytes", len(text))

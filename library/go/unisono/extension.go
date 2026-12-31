@@ -40,10 +40,10 @@ type Extension interface {
 	// place. The context of a change does not end when nobody waits any more: [HungUp].
 	InterceptUnary(ctx context.Context, call *Call, request proto.Message, next Next) (proto.Message, error)
 	// Refused hears that a call which this one has let pass goes no further: an extension further inside has
-	// refused it in its InterceptHead, there was no place for it, or its time was over before its work began.
-	// Such a call comes to no InterceptUnary. Nor does one that cannot be read
-	// or whose InterceptHead panics further inside, and then nobody is refused: whoever has to hear of every end
-	// has it from Follow.
+	// refused it in its InterceptHead, it has not arrived, it is too large or cannot be read, there was no place for
+	// it, or its time was over before its work began. Such a call comes to no InterceptUnary. Nor does one whose
+	// InterceptHead panics further inside, nor a message to the address of MCP, and what the server of MCP finds wrong
+	// with that one by itself this step does not hear either: whoever has to hear of every end has it from Follow.
 	Refused(ctx context.Context, call *Call, why error)
 
 	// Send adds headers to a call that goes out to a neighbour. The context is that of whoever calls, so it

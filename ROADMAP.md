@@ -41,7 +41,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 5. An agent sees only what is for whoever asks
 
-- [x] **An extension says which tools and events whoever asks gets to see,** `visible_in_mcp` in Rust and `VisibleInMCP` in Go: [an extension](ARCHITECTURE.md#an-extension). Before, everybody got the same list: an agent offered a reader what they may not do and was refused, and the model read descriptions that were of no use to it. The events in Go come with Go 8 and are hidden from then on.
+- [x] **An extension says which tools and events whoever asks gets to see,** `visible_in_mcp` in Rust and `VisibleInMCP` in Go: [an extension](ARCHITECTURE.md#an-extension). Before, everybody got the same list: an agent offered a reader what they may not do and was refused, and the model read descriptions that were of no use to it.
 
 ### 6. An extension gives no words of a neighbour on
 
@@ -62,13 +62,19 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** a call in JSON of many empty parts is refused, `resource_exhausted`, as one in proto is, and [ARCHITECTURE.md](ARCHITECTURE.md#a-program) is right in what it says of such a call.
 
+### 9. All of `tracestate` goes over MCP
+
+- [ ] **In Rust a program that calls over MCP writes every header `tracestate` into the message,** joined with a comma. Now it writes the first one alone, and the server takes that in place of all of them. W3C allows several, and `connectmcp` for Go joins them.
+
+  **Done when** a call with two such headers comes to its method with both, over MCP as over Connect.
+
 ## Go: all that Rust has
 
 A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions and sign-in.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
-- **It goes by the rules above,** from Go 1 to Go 11. Go 8 needs none of the others, so it can be done at any time, also by a second agent.
+- **It goes by the rules above,** from Go 1 to Go 11.
 - **[ARCHITECTURE.md](ARCHITECTURE.md) is the measure.** What it says of a program holds for Go too. Where Go cannot do it, the owner hears of it before the code, and it is said there.
 - **Each test in [example/library/rust/tests](example/library/rust/tests) and in the crates gets its like in Go,** in the stage that brings what it looks at, or a word on why Go needs none.
 - **Nothing is shown first here.** An application takes each stage as soon as it is committed, from the folder or by the commit, and what it finds out there changes the interface. So each commit leaves something that an application can build with, and its message says what is new and what has changed for it.
@@ -149,7 +155,7 @@ The logic of the loans, their test, the journal and the program `library` were w
 - [x] **The loans and the orders of the example** are there in Go. They ask who calls.
 - [x] **The programs `library`, `books` and `loans` in Go,** and a task in the gate that starts the tests from outside with them, `mise run test:outside`. It leaves out what later stages bring, by name, and the list of these gets shorter with each.
 
-**Done when** [main.rs](tests/outside/main.rs), [protocols.rs](tests/outside/protocols.rs), [tokens.rs](tests/outside/tokens.rs) and [agent.rs](tests/outside/agent.rs) pass with the programs in Go, in all three forms, but for the field that is not there, which Go 8 brings. The tests of the loans alone pass without the code of the books.
+**Done when** [main.rs](tests/outside/main.rs), [protocols.rs](tests/outside/protocols.rs), [tokens.rs](tests/outside/tokens.rs) and [agent.rs](tests/outside/agent.rs) pass with the programs in Go, in all three forms. The tests of the loans alone pass without the code of the books.
 
 ### Go 6. The time, the place and the size of a call
 
@@ -176,11 +182,12 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 It is of use at once to whoever takes `connectmcp` without the framework. go-sdk knows neither tasks nor events, but takes methods and answers of others: a tool that answers with a task, and `tasks/get`, were tried.
 
-- [ ] **An agent that names a field which is not there** hears which fields there are.
-- [ ] **Tasks:** an agent hears by itself how long work ends, from `goes_on_in` in the contract.
-- [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking. An event that is [hidden from whoever asks](ARCHITECTURE.md#an-extension) is not in the list.
-- [ ] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4. `connectmcp.WithLargestMessage` says another one already, and a program of the framework has 1 MiB.
-- [ ] **The place in a chain of calls stands in `_meta` too,** written and read.
+- [x] **An agent that names a field which is not there** hears which fields there are.
+- [x] **Tasks:** an agent hears by itself how long work ends, from `goes_on_in` in the contract. The id of a task is written as in Rust, so a program in one language answers for the task that one in the other has given.
+- [x] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking. An event that is [hidden from whoever asks](ARCHITECTURE.md#an-extension) is not in the list.
+- [x] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4, and so did `connectmcp` before. `connectmcp.WithLargestMessage` says another one already, and a program of the framework has 1 MiB.
+- [x] **The place in a chain of calls stands in `_meta` too,** written and read.
+- [x] **`Refused` of an extension hears of a call that cannot be read,** that is too large or does not arrive. The journal of the example has a line for it as in Rust, where such a call comes to `intercept_unary`: `InterceptUnary` in Go gets a message that has been read. In Go it has one also for a call that found no place, or whose time was over before.
 
 **Done when** [orders.rs](tests/outside/orders.rs) and [events.rs](tests/outside/events.rs) pass with the programs in Go, or, when these are not there yet, the like of the tests in [mcp/rust](mcp/rust) do; and [the table](#what-an-agent-can-use) says no more "in Go not yet".
 
@@ -268,8 +275,8 @@ Claude Code is the measure for MCP: what it can take from a server, we want to g
 | The marks "only reads" and "may be repeated": it makes such calls side by side, and again when a connection breaks | yes, from `idempotency_level` in the contract | |
 | Sign-in: the server says where | yes | |
 | What the server is about, `instructions`: at the start it sees only this and the names of the tools | yes, from the comment above a service | |
-| Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | yes, from `goes_on_in` in the contract; in Go not yet | |
-| What has happened, [events](https://modelcontextprotocol.io/extensions/events/overview): a trial there, switched on with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` | yes, from `event` in the contract, when the agent asks for it; in Go not yet | |
+| Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | yes, from `goes_on_in` in the contract | |
+| What has happened, [events](https://modelcontextprotocol.io/extensions/events/overview): a trial there, switched on with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` | yes, from `event` in the contract, when the agent asks for it | |
 | A question to the person in the middle of a call | no | when an application needs it; a task can ask in the same way. An approval on a page is such a question, and not a word on how the work stands: whoever wants it through a task looks first at its state `input_required` and at the [question that opens an address](https://modelcontextprotocol.io/specification/latest/client/elicitation), elicitation in the mode URL. Until then a tool answers with the address at once, and an event tells what the person has decided |
 | A tool for which the person is asked every time | no | when an application needs it; an approval on a page of its own is safer |
 | Resources by `@`, prompts by `/` | no | not without a real case: methods give the same |

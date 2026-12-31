@@ -52,8 +52,7 @@ func (m methods) services() iter.Seq[protoreflect.FullName] {
 }
 
 // The options that the framework carries out itself: the errors of a method, which methods are tools of
-// MCP, which of them only begin a work that goes on, and which methods tell events of MCP. MCP for Go
-// does nothing yet with work that goes on and with events: ROADMAP.md, Go 8.
+// MCP, which of them only begin a work that goes on, and which methods tell events of MCP.
 var own = []protoreflect.ExtensionType{
 	problemv1.E_Problems, mcpv1.E_Tool, mcpv1.E_GoesOnIn, mcpv1.E_GoesOn, mcpv1.E_Event,
 }

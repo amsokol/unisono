@@ -241,18 +241,18 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 				return nil
 			}
 			text, err := come.whole(ctx)
-			if err != nil {
-				return err
-			}
-			if bytes.HasPrefix(bytes.TrimSpace(text), []byte("[")) {
+			if err == nil && bytes.HasPrefix(bytes.TrimSpace(text), []byte("[")) {
 				// So it was before the version 2025-06-18, and all of them would have one place.
-				return connect.NewError(connect.CodeInvalidArgument, "A message of MCP is one call, and no list of them.")
+				err = connect.NewError(connect.CodeInvalidArgument, "A message of MCP is one call, and no list of them.")
 			}
-			message = io.NopCloser(bytes.NewReader(text))
-			if come.held, err = p.places.take(ctx); err != nil {
+			if err == nil {
+				come.held, err = p.places.take(ctx)
+			}
+			if err != nil {
 				p.refused(known, p.extensions, call, err)
 				return err
 			}
+			message = io.NopCloser(bytes.NewReader(text))
 			inside = context.WithValue(inside, arrivalKey{}, &arrival{held: come.held})
 			inside = connectmcp.WithLargestMessage(inside, p.bounds.messageOverMCP)
 			inside = connectmcp.WithVisible(inside, p.asks(known, come.held))

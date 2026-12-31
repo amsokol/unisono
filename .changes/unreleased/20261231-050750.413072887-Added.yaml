@@ -1,0 +1,3 @@
+kind: Added
+body: 'MCP for Go: the place in a chain of calls, traceparent and tracestate, stands in _meta too. The transport writes it there, and the handler takes it from there before it looks at the headers.'
+time: 2026-12-31T05:07:50.413072887+01:00

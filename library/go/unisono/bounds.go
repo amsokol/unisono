@@ -120,7 +120,7 @@ func WithLargestMessage(bytes int) Option {
 }
 
 // WithLargestMessageOverMCP takes messages of MCP of up to so many bytes instead of 1 MiB. What is made of its JSON may
-// take fifty times as much memory, for each of the calls that are answered at once. What is in it for the method is
+// take a hundred times as much memory, for each of the calls that are answered at once. What is in it for the method is
 // held to [WithLargestMessage] too.
 func WithLargestMessageOverMCP(bytes int) Option {
 	return func(program *Program) error {
