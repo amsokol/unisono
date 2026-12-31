@@ -44,8 +44,8 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 5. JSON of many small parts takes no more memory than proto
 
-- [ ] **In Rust a message in JSON is held to the limit of its parts too.** What a program allows, eight times the largest message and at least 32 MiB, holds for proto alone: `decode_json` of connect-rust 0.9.1 takes no limit. Measured on 2026-12-31 with an answer of empty books, 4 MiB of JSON took 150 MiB, for each of the calls that are answered at once. In Go a message is weighed before it is read, in both forms.
-  - **Look first whether connect-rust has a limit for it by then.** A codec of our own cannot be given to it.
+- [x] **In Rust a message in JSON is held to the limit of its parts too.** What a program allows, eight times the largest message and at least 32 MiB, holds for proto alone: `decode_json` of connect-rust takes no limit, in 0.10.0 as before. Measured on 2026-12-31 with an answer of empty books, 4 MiB of JSON took 150 MiB, for each of the calls that are answered at once. In Go a message is weighed before it is read, in both forms.
+  - **A codec of our own cannot be given to connect-rust,** so a larger message is weighed before anybody reads it, in both forms. One in proto was refused before, but as `invalid_argument`.
 
   **Done when** a call in JSON of many empty parts is refused, `resource_exhausted`, as one in proto is, and [ARCHITECTURE.md](ARCHITECTURE.md#a-program) is right in what it says of such a call.
 

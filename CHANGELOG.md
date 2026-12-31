@@ -34,6 +34,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Security
 
 - Rust: an error of a neighbour that an extension gives on, from `intercept_head` or `intercept_unary`, goes out in other words, as one that the logic gives on does. Whoever called read what the neighbour had said to this program, and got its headers, such as where to sign in. The log says which error it was. An error of the extension itself goes out as before.
+- In Rust a message of very many small parts is refused in JSON as it is in proto: over Connect and MCP, as a call and as the answer of a neighbour over MCP. 4 MiB of it could take 150 MiB in the memory. Such a call now ends with `resource_exhausted` in both forms, as in Go; in proto it was `invalid_argument`.
 
 ### Internal
 

@@ -74,8 +74,9 @@ pub trait Extension: Interceptor {
     }
 
     /// Hears that a call which this one has let pass goes no further: an extension further inside has
-    /// refused it in its `intercept_head` or took longer than whoever calls waits, or there was no place
-    /// for it. Such a call comes to no `intercept_unary`.
+    /// refused it in its `intercept_head` or took longer than whoever calls waits, there was no place
+    /// for it, or its many small parts would take too much of the memory. Such a call comes to no
+    /// `intercept_unary`.
     async fn refused(&self, head: &RequestHead<'_>, error: &ConnectError) {
         let _ = (head, error);
     }

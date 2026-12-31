@@ -9,24 +9,26 @@ use std::{
 
 use axum::body::Bytes;
 use connectrpc::{
-    ConnectError, ErrorCode, Protocol,
+    CodecFormat, ConnectError, ErrorCode, Payload, Protocol,
     client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
 };
 use connectrpc_mcp::McpTransport;
 use http::{HeaderName, HeaderValue, Request, Response, StatusCode, Uri, uri::Scheme};
 use http_body::Frame;
-use http_body_util::{BodyExt as _, combinators::UnsyncBoxBody};
+use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
 use tower::ServiceExt as _;
 use tracing::Instrument as _;
 
 use crate::{
-    Component, End, Extension, Outgoing, Program, StartError,
+    Component, End, Extension, Method, Outgoing, Program, StartError,
     bounds::Bounds,
+    contract::Methods,
     current::{self, Call},
     follow::{Followed, Followers},
     places::{self, Places},
     program::is_path,
     waits,
+    weight::too_heavy,
 };
 
 /// The way to another component. A client that connect-rust has generated takes it as its
@@ -35,6 +37,7 @@ use crate::{
 pub struct Neighbour {
     place: Place,
     config: ClientConfig,
+    methods: Arc<Methods>,
     extensions: Arc<[Arc<dyn Extension>]>,
     places: Places,
     bounds: Bounds,
@@ -67,6 +70,7 @@ impl Neighbour {
         Self {
             place,
             config: held_to(&program.bounds, ClientConfig::new(address)),
+            methods: Arc::clone(&program.methods),
             extensions: Arc::clone(&program.extensions),
             places: program.places.clone(),
             bounds: program.bounds,
@@ -109,7 +113,9 @@ impl Neighbour {
         Ok(self)
     }
 
-    /// The generated client of a service that the neighbour has.
+    /// The generated client of a service that the neighbour has. Leave its form as it is: an
+    /// answer that comes in JSON over Connect is held to the limit of its parts only when all of them are
+    /// in the memory.
     pub fn client<Client>(&self, new: impl FnOnce(Self, ClientConfig) -> Client) -> Client {
         new(self.clone(), self.config.clone())
     }
@@ -161,6 +167,8 @@ impl ClientTransport for Neighbour {
         }
         let place = self.place.clone();
         let extensions = Arc::clone(&self.extensions);
+        let known = self.methods.get(&method).cloned();
+        let parts = self.bounds.parts();
         let answer = async move {
             let answer = async {
                 for extension in extensions.iter() {
@@ -175,7 +183,10 @@ impl ClientTransport for Neighbour {
                         Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
                     }
                     Place::There(client) => sent(&client, request).await,
-                    Place::ThereOverMcp(client) => sent(&client, request).await,
+                    Place::ThereOverMcp(client) => {
+                        let answer = sent(&client, request).await?;
+                        weighed(answer, known.as_deref(), parts).await
+                    }
                 }
             };
             let answer = answer.await;
@@ -291,4 +302,29 @@ where
 {
     let answer = client.send(request).await?;
     Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
+}
+
+/// An answer over MCP comes as JSON, and the client counts its parts only when all of them are in the
+/// memory. That of a method whose contract the program does not name goes on as it is: nobody here
+/// knows what it is.
+async fn weighed(
+    answer: Response<Body>,
+    method: Option<&Method>,
+    parts: usize,
+) -> Result<Response<Body>, ConnectError> {
+    let Some(method) = method else {
+        return Ok(answer);
+    };
+    let (head, body) = answer.into_parts();
+    let body = body
+        .collect()
+        .await
+        .map_err(|error| ConnectError::unavailable("The answer broke off.").with_source(error))?;
+    let body = body.to_bytes();
+    let read = Payload::new(body.clone(), CodecFormat::Json);
+    if (method.limits.answer_exceeds)(&read, parts) {
+        return Err(too_heavy());
+    }
+    let body = Full::new(body).map_err(Into::into).boxed_unsync();
+    Ok(Response::from_parts(head, body))
 }

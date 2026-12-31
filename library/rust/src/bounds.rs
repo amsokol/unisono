@@ -26,8 +26,8 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
-    /// How many bytes the parts of a message may take in the memory, when it is read as proto. An empty
-    /// one has two bytes on its way, and as many as any other in the memory.
+    /// How many bytes the parts of a message may take in the memory when it is read. An empty one has
+    /// two bytes on its way, or three in JSON, and as many as any other in the memory.
     pub(crate) fn parts(&self) -> usize {
         const USUALLY: usize = 32 * 1024 * 1024;
         self.message.saturating_mul(8).max(USUALLY)

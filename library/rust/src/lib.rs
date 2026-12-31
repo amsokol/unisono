@@ -24,6 +24,7 @@ mod serve;
 pub mod test_support;
 mod visible;
 mod waits;
+mod weight;
 mod work;
 
 pub use contract::{Contract, Method, Open};

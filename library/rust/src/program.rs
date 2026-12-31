@@ -313,6 +313,7 @@ impl Program {
             around: Arc::clone(&component.around),
             extensions: Arc::clone(extensions),
             usually,
+            parts: self.bounds.parts(),
         };
         let times = DeadlinePolicy::new().with_default_timeout(usually);
         let sizes = Limits::default()

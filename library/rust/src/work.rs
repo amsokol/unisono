@@ -23,11 +23,12 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 
 use crate::{
-    Extension,
+    Extension, Method,
     current::{self, Call},
     follow::{Along, End},
     places::{Places, too_late},
     program::refused,
+    weight::too_heavy,
 };
 
 /// Services with the interceptors that stand around their methods.
@@ -39,6 +40,8 @@ pub(crate) struct Work {
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
     /// How long a call may take when whoever calls does not say it.
     pub(crate) usually: Duration,
+    /// How many bytes the parts of its message may take in the memory.
+    pub(crate) parts: usize,
 }
 
 impl Work {
@@ -80,6 +83,11 @@ impl Work {
         let followers = call.extensions_mut().remove::<Along>().unwrap_or_default();
         let followers = followers.take().until(call.deadline());
         let time = match begin(&mut call, self.usually).await {
+            // An extension may read the message before the logic does.
+            Ok(_) if self.is_too_heavy(&call, &input) => Err(too_heavy()),
+            begun => begun,
+        };
+        let time = match time {
             Ok(time) => time,
             Err(error) => {
                 let mut known = call.extensions().clone();
@@ -124,6 +132,13 @@ impl Work {
         let answer = tokio::spawn(work.in_current_span()).await;
         waits.disarm();
         answer.unwrap_or_else(|_| Err(broken()))
+    }
+}
+
+impl Work {
+    fn is_too_heavy(&self, call: &RequestContext, input: &Payload) -> bool {
+        let method = call.extensions().get::<Arc<Method>>();
+        method.is_some_and(|method| (method.limits.input_exceeds)(input, self.parts))
     }
 }
 

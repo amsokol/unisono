@@ -21,13 +21,15 @@ mod program {
     use books_api::{
         Book, BooksService, BooksServiceClient, BooksServiceExt, CopiesService,
         CopiesServiceClient, CopiesServiceExt, FindBooksRequest, FindBooksResponse, Genre,
-        GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse, books_service::GetBook,
+        GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse,
+        books_service::{FindBooks, GetBook},
         copies_service::TakeCopy,
+        orders_service::{DecideOrder, GetOrder, ListOrderDecisions, OrderBook},
     };
     use buffa::{Message as _, MessageName as _};
     use connectrpc::{
         ConnectError, ErrorCode, ErrorDetail, Interceptor, Next, Protocol, RequestContext,
-        RequestHead, Response, Router, ServiceRequest, ServiceResult, async_trait,
+        RequestHead, Response, Router, ServiceRequest, ServiceResult, Spec, async_trait,
         client::{CallOptions, ClientConfig, HttpClient},
         interceptor::{UnaryRequest, UnaryResponse},
     };
@@ -42,8 +44,9 @@ mod program {
         time::{self, sleep},
     };
     use unisono::{
-        CancellationToken, Component, End, Extension, Follow, InputCheck, Method, Neighbour, Open,
-        Outgoing, Program, StartError, log, problem::Problem, test_support::stand_in,
+        CancellationToken, Component, Contract, End, Extension, Follow, InputCheck, Limits, Method,
+        Neighbour, Open, Outgoing, Program, Rpc, StartError, log, problem::Problem,
+        test_support::stand_in,
     };
     use unisono_auth::{
         Auth, Caller, OwnToken, Settings,
@@ -571,7 +574,10 @@ mod program {
 
         /// A call that has its input as JSON.
         fn ask(&self, over: Over, path: &str, id: &str) -> reqwest::RequestBuilder {
-            let input = json!({ "id": id });
+            self.ask_with(over, path, &json!({ "id": id }))
+        }
+
+        fn ask_with(&self, over: Over, path: &str, input: &Value) -> reqwest::RequestBuilder {
             let Over::Mcp(version) = over else {
                 return self.post(path, input.to_string());
             };
@@ -1640,6 +1646,122 @@ mod program {
         }
         while let Some(way) = ways.join_next().await {
             way.unwrap();
+        }
+    }
+
+    /// No method of the contract takes a list, so here the one that finds books is given books.
+    #[derive(Clone, Copy)]
+    enum TakesBooks {}
+
+    impl Problem for TakesBooks {
+        const ALL: &'static [Self] = &[];
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl Rpc for TakesBooks {
+        type Input = FindBooksResponse;
+        type Answer = FindBooksResponse;
+        const SPEC: Spec = FindBooks::SPEC;
+    }
+
+    const TAKES_BOOKS: Contract = Contract {
+        limits: &[
+            Limits::of::<TakesBooks>(),
+            Limits::of::<GetBook>(),
+            Limits::of::<TakeCopy>(),
+            Limits::of::<OrderBook>(),
+            Limits::of::<GetOrder>(),
+            Limits::of::<ListOrderDecisions>(),
+            Limits::of::<DecideOrder>(),
+        ],
+        ..books_api::CONTRACT
+    };
+
+    /// So many empty books take less in the memory than a message may usually, and so many take more.
+    const EMPTY: [(usize, bool); 2] = [(100_000, true), (600_000, false)];
+
+    fn empty_books(many: usize) -> String {
+        format!(r#"{{"books":[{}]}}"#, vec!["{}"; many].join(","))
+    }
+
+    /// Stands where the input would be checked, and lets everything pass.
+    struct LetsPass;
+
+    impl Interceptor for LetsPass {}
+
+    impl Extension for LetsPass {
+        fn options(&self) -> &'static [&'static str] {
+            InputCheck.options()
+        }
+    }
+
+    /// An empty book has two or three bytes on its way, and as many as any other in the memory.
+    #[tokio::test]
+    async fn a_call_of_many_small_parts_is_refused_however_it_is_written() {
+        let outside = Sees::default();
+        // Nothing here looks at the input but the logic.
+        let extensions: Vec<Arc<dyn Extension>> =
+            vec![Arc::new(outside.clone()), Arc::new(LetsPass)];
+        let program = Program::new("test", "0.0.0", &[TAKES_BOOKS], extensions).unwrap();
+        let program = program.with_largest_message_over_mcp(4 << 20);
+        let books = program.component(stand_in::<TakesBooks>(|_| Ok(FindBooksResponse::default())));
+        let routes = program.open(&[books.unwrap()]).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let running = Running::answer(listener, program, routes, outside);
+        let address = running.address;
+        for (many, fits) in EMPTY {
+            let json = empty_books(many);
+            let over_mcp = {
+                let input: Value = serde_json::from_str(&json).unwrap();
+                running.ask_with(MCP, FIND_BOOKS, &input)
+            };
+            let proto = reqwest::Client::new().post(format!("http://{address}{FIND_BOOKS}"));
+            let proto = proto.header("content-type", "application/proto");
+            for (how, call) in [
+                ("proto", proto.body([10, 0].repeat(many))),
+                ("JSON", running.post(FIND_BOOKS, json)),
+                ("JSON over MCP", over_mcp),
+            ] {
+                let answer = call.send().await.unwrap();
+                let status = answer.status().as_u16();
+                let said = answer.text().await.unwrap();
+                let which = format!("{many} in {how}: {status} {said}");
+                assert_eq!(!said.contains("resource_exhausted"), fits, "{which}");
+                let seen = std::mem::take(&mut *running.sees.0.lock().unwrap());
+                let code = (!fits).then_some(ErrorCode::ResourceExhausted);
+                assert_eq!(seen, [code], "{which}");
+            }
+        }
+    }
+
+    /// Over MCP it comes as JSON, whoever has written it.
+    #[tokio::test]
+    async fn an_answer_of_many_small_parts_is_refused_over_mcp_too() {
+        for (many, fits) in EMPTY {
+            let answer = format!(
+                r#"{{"jsonrpc":"2.0","id":1,"result":{{"content":[],"structuredContent":{}}}}}"#,
+                empty_books(many)
+            );
+            let form = [("content-type", "application/json")];
+            let agent = axum::routing::post(async move || (form, answer.clone()));
+            let there = Running::start_beside(axum::Router::new().route("/another", agent)).await;
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+            let there = program.at(format!("http://{}", there.address).parse().unwrap());
+            let there = there.unwrap().over_mcp("/another").unwrap();
+            let books = there.client(BooksServiceClient::new);
+            let found = books.find_books(FindBooksRequest::default()).await;
+            match found {
+                Ok(found) => assert_eq!((found.into_owned().books.len(), fits), (many, true)),
+                Err(error) => {
+                    assert_eq!((error.code, fits), (ErrorCode::ResourceExhausted, false));
+                    // The client counts too, but only when all of it is in the memory.
+                    let said = error.message.unwrap();
+                    assert_eq!(said, "The message has too many small parts.");
+                }
+            }
         }
     }
 

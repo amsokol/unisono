@@ -21,7 +21,7 @@ use protovalidate_buffa::{
 };
 use tracing::error;
 
-use crate::{Extension, Method, Rpc, input::Written};
+use crate::{Extension, Method, Rpc, input::Written, weight};
 
 /// The limits of a method: those of its input and those of its answer.
 #[derive(Clone, Copy)]
@@ -31,9 +31,14 @@ pub struct Limits {
     pub(crate) written: Written,
     input: Check,
     answer: Check,
+    /// Whether the parts of an input take more than so many bytes in the memory, and those of an
+    /// answer.
+    pub(crate) input_exceeds: Weigh,
+    pub(crate) answer_exceeds: Weigh,
 }
 
 type Check = fn(&Payload) -> Result<(), Broken>;
+type Weigh = fn(&Payload, usize) -> bool;
 
 enum Broken {
     /// It is no such message at all.
@@ -60,6 +65,8 @@ impl Limits {
             written: written::<Method::Input>,
             input: check::<Method::Input>,
             answer: check_own::<Method::Answer>,
+            input_exceeds: exceeds::<Method::Input>,
+            answer_exceeds: exceeds::<Method::Answer>,
         }
     }
 }
@@ -78,6 +85,17 @@ where
         return payload.encoded();
     }
     Ok(payload.message::<Message>()?.encode_to_bytes())
+}
+
+fn exceeds<Message>(payload: &Payload, most: usize) -> bool
+where
+    Message: HasMessageView + JsonDeserialize,
+{
+    if payload.format() == CodecFormat::Proto {
+        weight::proto_exceeds::<Message::View<'static>>(payload.bytes(), most)
+    } else {
+        weight::json_exceeds::<Message>(payload.bytes(), most)
+    }
 }
 
 fn check<Message>(payload: &Payload) -> Result<(), Broken>
