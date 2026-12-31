@@ -30,17 +30,17 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** a person reads the title in that window, and an event without one is described as it is now.
 
-### 3. An extension gives no words of a neighbour on
+### 3. The time of a call begins with its head
+
+- [ ] **In Rust the time that a caller gives counts from the first extension on.** connect-rust reads it only behind `intercept_head`, so what an extension waits for there, the keys of the issuer or a word on a permission, comes on top: whoever waits 0.3 seconds can hear only after 3 that nobody could say it. Seen on 2026-12-31. In Go the `context` of `InterceptHead` ends in time already.
+
+  **Done when** a call that waits in `intercept_head` ends with `deadline_exceeded` when its caller has said how long they wait, over each protocol and at the address of MCP, and what is behind it has only the rest of the time.
+
+### 4. An extension gives no words of a neighbour on
 
 - [ ] **In Rust an error of a neighbour that `intercept_head` gives on goes out in other words,** as one that the logic gives on does, and the log says which it was. Now whoever calls reads what the neighbour has said to this program, and gets its headers, such as where to sign in. Seen on 2026-12-31 with an extension that asks a neighbour before the call is read. In Go it is so already, and in Rust for `visible_in_mcp`.
 
   **Done when** an extension asks a neighbour that refuses, and whoever calls hears "internal" and nothing of the neighbour, for a method over each protocol and at the address of MCP. An error of the extension itself goes out as it does now.
-
-### 4. A method that panics is answered over MCP
-
-- [ ] **`connectrpc-mcp` answers "internal" when a service panics,** as `connectmcp` for Go does. Now rmcp loses its task, and whoever asks waits for ever. Seen on 2026-12-31 with a service of the tests. A program of the framework is not touched: it makes an error of a panic itself, next to the logic. What says which tools are shown, `Visible`, is caught already.
-
-  **Done when** a call of a tool whose service panics is answered in time, for an answer, for a task and for an event.
 
 ### 5. JSON of many small parts takes no more memory than proto
 
@@ -49,17 +49,17 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** a call in JSON of many empty parts is refused, `resource_exhausted`, as one in proto is, and [ARCHITECTURE.md](ARCHITECTURE.md#a-program) is right in what it says of such a call.
 
-### 6. All of `tracestate` goes over MCP
+### 6. A method that panics is answered over MCP
+
+- [ ] **`connectrpc-mcp` answers "internal" when a service panics,** as `connectmcp` for Go does. Now rmcp loses its task, and whoever asks waits for ever. Seen on 2026-12-31 with a service of the tests. A program of the framework is not touched: it makes an error of a panic itself, next to the logic. What says which tools are shown, `Visible`, is caught already.
+
+  **Done when** a call of a tool whose service panics is answered in time, for an answer, for a task and for an event.
+
+### 7. All of `tracestate` goes over MCP
 
 - [ ] **In Rust a program that calls over MCP writes every header `tracestate` into the message,** joined with a comma. Now it writes the first one alone, and the server takes that in place of all of them. W3C allows several, and `connectmcp` for Go joins them.
 
   **Done when** a call with two such headers comes to its method with both, over MCP as over Connect.
-
-### 7. The time of a call begins with its head
-
-- [ ] **In Rust the time that a caller gives counts from the first extension on.** connect-rust reads it only behind `intercept_head`, so what an extension waits for there, the keys of the issuer or a word on a permission, comes on top: whoever waits 0.3 seconds can hear only after 3 that nobody could say it. Seen on 2026-12-31. In Go the `context` of `InterceptHead` ends in time already.
-
-  **Done when** a call that waits in `intercept_head` ends with `deadline_exceeded` when its caller has said how long they wait, over each protocol and at the address of MCP, and what is behind it has only the rest of the time.
 
 ## Agents side by side
 
@@ -89,6 +89,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | _Show first:_ the issuer, and whoever decides about the rights, get `traceparent` with each question, so that their own steps stand in the chain of the call. Now the issuer hears of no chain, and the other gets its number as `X-Request-ID`. This needs a new function of the library: the extensions do not know the number of their own step, only `unisono-telemetry` does | an application where one of them sends its steps to the same collector |
 | _Show first:_ a program says for whom its [own token](ARCHITECTURE.md#an-extension) is meant and what it may do with it, `resource` of [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) and `scope`. Now the issuer decides both by the client | an issuer that gives no token that the neighbours take unless it is told |
 | The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again | options that others put beside theirs |
+| _Decide:_ an application that takes the library by a commit gets the [skills](skills) of the same commit. Now they come with a release alone, and say nothing of what is newer | an application that does not wait for a release |
 | _Decide:_ the crates on crates.io. The tag of git is enough to take them | somebody who cannot take them from git |
 | _Decide:_ whether MCP is offered to the projects of Connect | it has proven itself in an application |
 

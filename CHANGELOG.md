@@ -25,6 +25,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- The contracts are held against 0.9.0 without the exception that the new name of the sign-in needed.
+- The roadmap has the next five tasks in the order that is agreed, all of them gaps of Rust, and says that skills come with a release alone.
+
 ## 0.9.0 - 2026-12-31
 
 ### Breaking
