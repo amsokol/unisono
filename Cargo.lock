@@ -225,7 +225,7 @@ checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
 name = "books"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "books-api",
  "buffa-types",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "books-api"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "connectrpc-mcp"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "journal"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "buffa",
  "connectrpc",
@@ -1410,7 +1410,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "library"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1448,7 +1448,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "loans"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "books-api",
  "buffa-types",
@@ -1465,7 +1465,7 @@ dependencies = [
 
 [[package]]
 name = "loans-api"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -1682,7 +1682,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "packaging"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -2888,7 +2888,7 @@ dependencies = [
 
 [[package]]
 name = "unisono"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2916,7 +2916,7 @@ dependencies = [
 
 [[package]]
 name = "unisono-auth"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "unisono-authz"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "axum",
  "books-api",
@@ -2964,7 +2964,7 @@ dependencies = [
 
 [[package]]
 name = "unisono-question"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "reqwest",
  "tracing",
@@ -2972,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "unisono-telemetry"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "axum",
  "connectrpc",

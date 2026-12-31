@@ -1,3 +1,0 @@
-kind: Added
-body: '`unisono skills` says when the application has the library in another version than its skills: in each `go.mod` and `Cargo.lock` that it finds, the one from a folder left out. It only says so and does not fail.'
-time: 2026-12-31T14:50:02.161760322+01:00
