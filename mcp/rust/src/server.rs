@@ -51,6 +51,7 @@ use crate::{
     ERROR, GOES_ON, METHOD, TRACE,
     events::{self, Delivery, Event, Poll},
     input::unknown_field,
+    panic::whole,
     tasks::{GoesOn, Id},
     visible::Visible,
 };
@@ -622,7 +623,7 @@ async fn ask(
     let asked = context.extensions.get::<Parts>();
     let mut headers = headers(asked.map(|asked| &asked.headers));
     belongs(&mut headers, &context.meta);
-    let answer = answer(service, path, input, headers, extensions(asked));
+    let answer = whole(answer(service, path, input, headers, extensions(asked)));
     let hung_up = async {
         if is_older(context) {
             pending::<()>().await;
@@ -729,7 +730,7 @@ fn text(error: &ConnectError) -> String {
     if let Some(reason) = reason(error) {
         text = format!("{text} ({reason})");
     }
-    if let Some(message) = &error.message {
+    if let Some(message) = error.message.as_deref().filter(|said| !said.is_empty()) {
         text = format!("{text}: {message}");
     }
     text
@@ -746,11 +747,24 @@ fn reason(error: &ConnectError) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
-    use http::Request;
-    use tower::ServiceExt as _;
+    use std::{
+        convert::Infallible,
+        future::{Ready, ready},
+        time::Duration,
+    };
+
+    use axum::{
+        Router,
+        body::{Body, Bytes},
+    };
+    use futures_util::stream;
+    use http::{Request, Response};
+    use serde_json::{Value, json};
+    use tokio::time::timeout;
+    use tower::{ServiceExt as _, service_fn};
 
     use super::{LARGEST_MESSAGE, Server};
+    use crate::agent;
 
     /// What reads it into JSON takes a hundred times the memory.
     #[tokio::test]
@@ -771,6 +785,89 @@ mod tests {
                 let call = call.body(Body::from(message)).unwrap();
                 let answer = routes.clone().oneshot(call).await.unwrap();
                 assert_eq!(answer.status(), status, "{length} of {most}");
+            }
+        }
+    }
+
+    const BIND: &str = "/library.v1.Books/Bind";
+
+    /// A tool whose work goes on, and tells of itself as an event, all by one method.
+    fn that_breaks<Answer>(breaks: impl Fn() -> Answer + Clone + Send + Sync + 'static) -> Router
+    where
+        Answer: Future<Output = Result<Response<Body>, Infallible>> + Send + 'static,
+    {
+        let method = "io.github.amsokol.unisono/method";
+        let description = json!({
+            "tools": [{
+                "name": "Bind",
+                "inputSchema": { "type": "object" },
+                "_meta": {
+                    method: BIND,
+                    "io.github.amsokol.unisono/goes_on": {
+                        "in": BIND,
+                        "asks": "id",
+                        "number": ["id"],
+                        "state": ["state"],
+                        "while": {},
+                    },
+                },
+            }],
+            "events": [{
+                "name": "book.bound",
+                "description": "A book is bound.",
+                "delivery": ["poll"],
+                "inputSchema": { "type": "object" },
+                "payloadSchema": { "type": "object" },
+                "_meta": { method: BIND, "io.github.amsokol.unisono/limit": 3 },
+            }],
+        });
+        let service = service_fn(move |_: Request<Body>| breaks());
+        let server = Server::new("test", "0.0.0");
+        let server = server.with_service(&description.to_string(), [&BIND[1..]], service);
+        server.unwrap().into_router()
+    }
+
+    /// The task in which it is asked would end without a word, and whoever asks would wait for ever.
+    #[tokio::test]
+    async fn a_method_that_panics_is_answered() {
+        const TASKS: &[&str] = &["io.modelcontextprotocol/tasks"];
+        let broken_off = || {
+            let body = stream::once(async { panic!("private") as Result<Bytes, Infallible> });
+            ready(Ok(Response::new(Body::from_stream(body))))
+        };
+        for (when, routes) in [
+            (
+                "before it waits",
+                that_breaks(|| -> Ready<_> { panic!("private") }),
+            ),
+            ("at its work", that_breaks(|| async { panic!("private") })),
+            ("in its answer", that_breaks(broken_off)),
+        ] {
+            for (method, name, params) in [
+                (
+                    "tools/call",
+                    "Bind",
+                    json!({ "name": "Bind", "arguments": {} }),
+                ),
+                (
+                    "tasks/get",
+                    "Bind.1600000000.Nw",
+                    json!({ "taskId": "Bind.1600000000.Nw" }),
+                ),
+                ("events/poll", "book.bound", json!({ "name": "book.bound" })),
+            ] {
+                let which = format!("{method}, {when}");
+                let answer = agent::send(&routes, method, name, params, TASKS);
+                let answer = timeout(Duration::from_secs(10), answer).await;
+                let (_, answer) = answer.expect(&which);
+                let said = if method == "tools/call" {
+                    assert_eq!(answer["result"]["isError"], true, "{which}: {answer}");
+                    &answer["result"]["content"][0]["text"]
+                } else {
+                    assert_eq!(answer["error"]["code"], -32603, "{which}: {answer}");
+                    &answer["error"]["message"]
+                };
+                assert_eq!(*said, Value::from("internal"), "{which}: {answer}");
             }
         }
     }

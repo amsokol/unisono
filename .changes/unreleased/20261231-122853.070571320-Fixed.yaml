@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'MCP for Rust: a call of a tool whose service panics is answered with `internal`, as in Go, and so is a question about a task or for events. With an rmcp before 3.17.1 whoever asked waited for ever, and a newer one answers with an error of the protocol, which an agent need not be shown. In a program of the framework only a panic in an extension came so far.'
+time: 2026-12-31T12:28:53.07057132+01:00

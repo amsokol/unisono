@@ -51,7 +51,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 6. A method that panics is answered over MCP
 
-- [ ] **`connectrpc-mcp` answers "internal" when a service panics,** as `connectmcp` for Go does. Now rmcp loses its task, and whoever asks waits for ever. Seen on 2026-12-31 with a service of the tests. A program of the framework is not touched: it makes an error of a panic itself, next to the logic. What says which tools are shown, `Visible`, is caught already.
+- [x] **`connectrpc-mcp` answers "internal" when a service panics,** as `connectmcp` for Go does. Before 3.17.1 rmcp lost its task, and whoever asked waited for ever; since then it answers with an error of the protocol. A program of the framework makes an error of a panic of the logic itself, but not of one in an extension. What says which tools are shown, `Visible`, is caught already.
 
   **Done when** a call of a tool whose service panics is answered in time, for an answer, for a task and for an event.
 

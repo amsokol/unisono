@@ -1,9 +1,10 @@
 //! What of the tools and events an agent gets to see.
 
-use std::{fmt, panic::AssertUnwindSafe, pin::Pin, sync::Arc};
+use std::{fmt, pin::Pin, sync::Arc};
 
-use connectrpc::{ConnectError, ErrorCode};
-use futures_util::FutureExt as _;
+use connectrpc::ConnectError;
+
+use crate::panic::whole;
 
 /// Lets whoever stands before the [`Server`](crate::Server) decide what whoever asks gets to see. They
 /// put it into the extensions of the request, and it is asked when an agent wants the list of the tools
@@ -31,10 +32,7 @@ impl Visible {
 
     /// Those of the methods that are shown.
     pub(crate) async fn of(&self, methods: Vec<String>) -> Result<Vec<String>, ConnectError> {
-        // In the task that asks nobody else would catch it, and the message would never be answered.
-        let seen = AssertUnwindSafe(async { (self.0)(methods).await });
-        let seen = seen.catch_unwind().await;
-        seen.unwrap_or_else(|_| Err(ConnectError::new(ErrorCode::Internal, "")))
+        whole(async { (self.0)(methods).await }).await
     }
 }
 

@@ -12,6 +12,7 @@ mod agent;
 mod client;
 mod events;
 mod input;
+mod panic;
 mod server;
 mod tasks;
 mod visible;
