@@ -14,6 +14,7 @@ mod program {
             Arc, Mutex, OnceLock,
             atomic::{AtomicUsize, Ordering::Relaxed},
         },
+        thread,
         time::{Duration, Instant},
     };
 
@@ -27,7 +28,7 @@ mod program {
     use connectrpc::{
         ConnectError, ErrorCode, ErrorDetail, Interceptor, Next, Protocol, RequestContext,
         RequestHead, Response, Router, ServiceRequest, ServiceResult, async_trait,
-        client::{ClientConfig, HttpClient},
+        client::{CallOptions, ClientConfig, HttpClient},
         interceptor::{UnaryRequest, UnaryResponse},
     };
     use connectrpc_types::google::rpc::ErrorInfo;
@@ -2099,6 +2100,160 @@ mod program {
         assert_eq!(slow.0.counts(), (0, 1));
     }
 
+    /// Takes so long before it lets a call in, at the address of MCP or at that of a method, as one
+    /// does that has to ask somebody. The one that stands outside of it hears of each that goes no further.
+    struct Waits {
+        at_mcp: bool,
+        time: Duration,
+    }
+
+    impl Extension for Waits {}
+
+    #[async_trait]
+    impl Interceptor for Waits {
+        async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+            if (head.path() == "/mcp") == self.at_mcp {
+                sleep(self.time).await;
+            }
+            Ok(())
+        }
+    }
+
+    /// Calls the method for work without an end, and says after which time what is answered. Only the
+    /// program knows here that the caller waits no longer than 900 milliseconds: the client goes on.
+    async fn ends_after(running: &Running, over: Over) -> (Duration, String) {
+        const ID: &str = "for-ever";
+        let begun = Instant::now();
+        let protocol = match over {
+            Over::Connect | Over::Mcp(_) => {
+                let call = running.ask(over, GET_BOOK, ID);
+                let call = call.header("connect-timeout-ms", "900").send();
+                let said = call.await.unwrap().text().await.unwrap();
+                return (begun.elapsed(), said);
+            }
+            Over::Grpc => Protocol::Grpc,
+            Over::GrpcWeb => Protocol::GrpcWeb,
+        };
+        let books = running.books(|config| config.with_protocol(protocol));
+        let waits = CallOptions::default().with_header("grpc-timeout", "900m");
+        let asked = GetBookRequest::default().with_id(ID);
+        let said = books.get_book_with_options(asked, waits).await;
+        (begun.elapsed(), said.unwrap_err().to_string())
+    }
+
+    #[tokio::test]
+    async fn an_extension_does_not_wait_longer_than_whoever_calls() {
+        for (over, at_mcp) in PROTOCOLS
+            .map(|over| (over, false))
+            .into_iter()
+            .chain([(MCP, true)])
+        {
+            let (slow, outside) = (Slow::default(), Sees::default());
+            let time = Duration::from_secs(4);
+            let extensions: Vec<Arc<dyn Extension>> =
+                vec![Arc::new(outside.clone()), Arc::new(Waits { at_mcp, time })];
+            let running = slow.start_behind(extensions, as_it_is).await;
+            let (after, said) = ends_after(&running, over).await;
+            assert!(
+                said.contains("deadline_exceeded"),
+                "{over:?} {at_mcp}: {said}"
+            );
+            let late = after > Duration::from_millis(1200);
+            assert!(!late, "{over:?} {at_mcp}: {after:?}");
+            let heard = outside.0.lock().unwrap().clone();
+            assert_eq!(
+                heard[0],
+                Some(ErrorCode::DeadlineExceeded),
+                "{over:?} {at_mcp}"
+            );
+            assert_eq!(
+                slow.0.counts(),
+                (0, 0),
+                "{over:?} {at_mcp}: nothing has begun"
+            );
+        }
+    }
+
+    /// Asks a neighbour whether it lets a call in.
+    struct AsksInHead(BooksServiceClient<Neighbour>);
+
+    impl Extension for AsksInHead {}
+
+    #[async_trait]
+    impl Interceptor for AsksInHead {
+        async fn intercept_head(&self, _: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+            let asked = GetBookRequest::default().with_id("good");
+            self.0.get_book(asked).await.map(|_| ())
+        }
+    }
+
+    /// Or the neighbour would work on for somebody who has gone.
+    #[tokio::test]
+    async fn a_neighbour_that_an_extension_asks_has_no_longer_than_whoever_calls() {
+        let slow = Slow::default();
+        let inside = slow.start().await;
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+        let there = format!("http://{}", inside.address).parse().unwrap();
+        let there = program.at(there).unwrap();
+        for neighbour in [there.clone(), there.over_mcp("/mcp").unwrap()] {
+            let asks = AsksInHead(neighbour.client(BooksServiceClient::new));
+            let running = Running::start_with(vec![Arc::new(asks)]).await;
+            for over in [Over::Connect, MCP] {
+                let begun = Instant::now();
+                let call = running.ask(over, GET_BOOK, "good");
+                let answer = call.header("connect-timeout-ms", "20000").send().await;
+                assert_eq!(answer.unwrap().status(), 200, "{over:?}");
+                let until = slow.0.until.lock().unwrap().take().unwrap();
+                let has = until.saturating_duration_since(begun);
+                assert!(has <= Duration::from_secs(21), "{over:?}: {has:?}");
+            }
+        }
+    }
+
+    /// What an extension has taken of the time is gone: for the work, and for what is still to come of
+    /// a call.
+    #[tokio::test]
+    async fn behind_the_head_a_call_has_the_rest_of_its_time() {
+        for (over, at_mcp) in PROTOCOLS
+            .map(|over| (over, false))
+            .into_iter()
+            .chain([(MCP, true)])
+        {
+            let slow = Slow::default();
+            let time = Duration::from_millis(600);
+            let waits: Arc<dyn Extension> = Arc::new(Waits { at_mcp, time });
+            let running = slow.start_behind(vec![waits], as_it_is).await;
+            let begun = Instant::now();
+            let (after, said) = ends_after(&running, over).await;
+            assert!(
+                said.contains("deadline_exceeded"),
+                "{over:?} {at_mcp}: {said}"
+            );
+            let late = after > Duration::from_millis(1200);
+            assert!(!late, "{over:?} {at_mcp}: {after:?}");
+            let until = slow.0.until.lock().unwrap().unwrap();
+            let has = until.saturating_duration_since(begun);
+            assert!(
+                has < Duration::from_millis(1100),
+                "{over:?} {at_mcp}: {has:?}"
+            );
+        }
+        let waits = Waits {
+            at_mcp: false,
+            time: Duration::from_millis(600),
+        };
+        let running = Running::start_with(vec![Arc::new(waits)]).await;
+        let begun = Instant::now();
+        let form = "application/json\r\nconnect-timeout-ms: 900";
+        let mut call = running.begin_to_send_as("POST", GET_BOOK, form).await;
+        let mut said = [0; 1000];
+        let length = call.read(&mut said).await.unwrap();
+        let said = String::from_utf8_lossy(&said[..length]);
+        assert!(said.contains("deadline_exceeded"), "{said}");
+        let after = begun.elapsed();
+        assert!(after < Duration::from_millis(1200), "{after:?}");
+    }
+
     #[tokio::test]
     async fn the_program_ends_though_work_does_not() {
         let finishes = |seconds| {
@@ -2625,7 +2780,7 @@ mod program {
     /// The extensions had let it in, so they hear of it although there was a place.
     #[tokio::test]
     async fn a_call_whose_time_is_over_before_its_work_is_told_to_the_extensions() {
-        /// Lets the time of an agent go by.
+        /// Lets the time of an agent go by, and nobody can break it off: it does not wait but works.
         struct Dawdles;
 
         impl Extension for Dawdles {}
@@ -2634,7 +2789,7 @@ mod program {
         impl Interceptor for Dawdles {
             async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
                 if head.extensions().get::<Open>().is_some() {
-                    sleep(Duration::from_millis(100)).await;
+                    thread::sleep(Duration::from_millis(100));
                 }
                 Ok(())
             }
@@ -3060,11 +3215,9 @@ mod program {
             vec![Arc::new(follows.clone()), Arc::new(Dawdles)];
         let running = Running::start_with(extensions).await;
         let hurried = running.ask(MCP, GET_BOOK, "good");
-        let hurried = hurried.header("connect-timeout-ms", "50");
-        let hurried = hurried.timeout(Duration::from_millis(200)).send();
-        hurried.await.unwrap_err();
-        let late = "/mcp stopped deadline_exceeded";
-        assert_eq!(follows.seen().await, [late]);
+        let hurried = hurried.header("connect-timeout-ms", "50").send();
+        assert_eq!(hurried.await.unwrap().status(), 504);
+        assert_eq!(follows.seen().await, ["/mcp deadline_exceeded"]);
 
         // It never answers. A program would end the call by itself, now and then before the caller does.
         let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();

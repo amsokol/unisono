@@ -249,8 +249,8 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 | `check`          | looks at each method at the start, and can refuse it                                 |
 | `follow`, `follow_out` | stays with a call from its first moment to its last, one that is answered or one that goes out to a neighbour: may give the span in which everything is done, and hears how it ended |
 | `send`           | adds headers to a call that goes out to a neighbour, and may fetch first what it adds |
-| `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it            |
-| `refused`        | hears of a call that an extension further inside has refused before it was read, or for which there was no place |
+| `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it. What the first waits for is a part of the time of the call |
+| `refused`        | hears of a call that goes no further than its head: an extension further inside has refused it or took too long, or there was no place for it |
 | `visible_in_mcp` | says which tools and events of MCP whoever asks gets to see                          |
 
 **The order is that of the list which the program is given,** the same for all methods: the first extension stands outside of all others. What comes before the work and what after it, each decides itself. A contract says nothing of either. An extension that has to stand inside of another, as one that writes into a transaction does, says so in its description, and a test of the application holds it: the program does not know of it. Between the two functions of Connect a call is read and gets its place. One that is too large or breaks off there comes to no interceptor, and only those who follow the call hear of it.

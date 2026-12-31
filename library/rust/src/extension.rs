@@ -13,6 +13,9 @@ use crate::{Follow, Method, Outgoing};
 /// work does not happen then. What has to happen all the same is done by whoever
 /// [follows](Extension::follow) the call.
 ///
+/// What `intercept_head` waits for is a part of the time of the call. When that is over it is dropped
+/// at an `await`, and whoever calls hears `deadline_exceeded`.
+///
 /// `intercept_head` runs also for the address of MCP, with its path. Among the extensions of the
 /// call there is then no [`Method`] but [`Open`](crate::Open): a tool that is called comes after
 /// it as a call of its method.
@@ -68,8 +71,8 @@ pub trait Extension: Interceptor {
     }
 
     /// Hears that a call which this one has let pass goes no further: an extension further inside has
-    /// refused it in its `intercept_head`, or there was no place for it. Such a call comes to no
-    /// `intercept_unary`.
+    /// refused it in its `intercept_head` or took longer than whoever calls waits, or there was no place
+    /// for it. Such a call comes to no `intercept_unary`.
     async fn refused(&self, head: &RequestHead<'_>, error: &ConnectError) {
         let _ = (head, error);
     }

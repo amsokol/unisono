@@ -32,7 +32,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 3. The time of a call begins with its head
 
-- [ ] **In Rust the time that a caller gives counts from the first extension on.** connect-rust reads it only behind `intercept_head`, so what an extension waits for there, the keys of the issuer or a word on a permission, comes on top: whoever waits 0.3 seconds can hear only after 3 that nobody could say it. Seen on 2026-12-31. In Go the `context` of `InterceptHead` ends in time already.
+- [x] **In Rust the time that a caller gives counts from the first extension on.** connect-rust reads it only behind `intercept_head`, so what an extension waits for there, the keys of the issuer or a word on a permission, comes on top: whoever waits 0.3 seconds can hear only after 3 that nobody could say it. Seen on 2026-12-31. In Go the `context` of `InterceptHead` ends in time already.
 
   **Done when** a call that waits in `intercept_head` ends with `deadline_exceeded` when its caller has said how long they wait, over each protocol and at the address of MCP, and what is behind it has only the rest of the time.
 

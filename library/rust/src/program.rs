@@ -16,26 +16,28 @@ use axum::{
 };
 use connectrpc::{
     ConnectError, ConnectRpcService, DeadlinePolicy, ErrorCode, Interceptor, Limits, Protocol,
-    RequestHead, Router, async_trait,
+    RequestHead, Router,
 };
 use connectrpc_mcp::{Server, ToolError};
-use http::{HeaderMap, HeaderValue, Method as Verb, StatusCode, Uri, header::CONTENT_TYPE};
+use http::{HeaderMap, Method as Verb, StatusCode, Uri, header::CONTENT_TYPE};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use tokio::time::{timeout, timeout_at};
 use tower::ServiceExt as _;
 use tracing::Instrument as _;
 
 use crate::{
-    Contract, Extension, Method, Neighbour, Open,
+    Contract, Extension, Neighbour, Open,
     bounds::{self, Bounds},
     contract::{Methods, read},
-    follow::{Along, End, Followed, Followers, refusal},
+    current::{self, Call},
+    follow::{End, Entry, Followed, Followers, refusal},
     limits::AnswerCheck,
     log::Trace,
     panic::Panics,
-    places::Places,
+    places::{Places, too_late},
     problem::Problems,
     visible::Asks,
+    waits,
     work::Work,
 };
 
@@ -320,9 +322,11 @@ impl Program {
         let service = ConnectRpcService::new(work)
             .with_deadline_policy(times.with_max(at_most))
             .with_limits(sizes)
-            .with_interceptor(Entry(Arc::clone(extensions)));
+            .with_interceptor(Entry);
         Followed {
             service,
+            services: Arc::clone(&component.services),
+            bounds: self.bounds,
             methods: Arc::clone(&component.methods),
             extensions: Arc::clone(extensions),
         }
@@ -416,7 +420,8 @@ async fn gate(
     request: Request,
     next: NextLayer,
 ) -> Response {
-    let until = until(request.headers(), &program.bounds);
+    // MCP has no word for it, so it takes that of Connect.
+    let until = waits::until(request.headers(), Protocol::Connect, &program.bounds);
     let (mut parts, body) = request.into_parts();
     // What they find out here is of no method. When a tool is called, they see its method.
     let mut known = parts.extensions.clone();
@@ -462,7 +467,7 @@ async fn pass(
     next: NextLayer,
     until: Instant,
 ) -> Result<Response, ConnectError> {
-    enter(&program.extensions, head).await?;
+    enter(&program.extensions, head, until).await?;
     let (mut parts, body) = request.into_parts();
     if parts.method != Verb::POST || !is_json(&parts.headers) {
         return Ok(next.run(Request::from_parts(parts, Body::empty())).await);
@@ -480,8 +485,7 @@ async fn pass(
     let asks = Asks::new(program, head.extensions().clone(), until);
     parts.extensions.insert(asks.visible());
     // The method learns how much of the time is left.
-    let left = until.saturating_duration_since(Instant::now());
-    say_time(&mut parts.headers, left);
+    waits::say_left(&mut parts.headers, Protocol::Connect, until);
     let answer = next.run(Request::from_parts(parts, message.into()));
     let answer = timeout(program.bounds.at_most, answer).await;
     let answer = answer.map_err(|_| took_too_long())?;
@@ -490,30 +494,6 @@ async fn pass(
 
 pub(crate) fn took_too_long() -> ConnectError {
     ConnectError::deadline_exceeded("The call took too long.")
-}
-
-/// The header by which whoever calls over Connect says how many milliseconds they wait.
-const TIME: &str = "connect-timeout-ms";
-
-/// Until when they wait. MCP has no word for it, so it takes that of Connect.
-fn until(headers: &HeaderMap, bounds: &Bounds) -> Instant {
-    let time = said_time(headers).unwrap_or(bounds.usually);
-    Instant::now() + time.min(bounds.at_most)
-}
-
-/// What the header says. Connect knows no number of more than ten digits.
-pub(crate) fn said_time(headers: &HeaderMap) -> Option<Duration> {
-    let said = headers.get(TIME)?.to_str().ok()?;
-    let said = Some(said).filter(|time| time.len() <= 10)?;
-    said.parse().ok().map(Duration::from_millis)
-}
-
-/// Writes it into the header.
-pub(crate) fn say_time(headers: &mut HeaderMap, time: Duration) {
-    let time = time.as_millis().min(9_999_999_999);
-    if let Ok(time) = HeaderValue::from_str(&time.to_string()) {
-        headers.insert(TIME, time);
-    }
 }
 
 /// Whether MCP would read it. The rest it refuses by the head alone.
@@ -547,14 +527,23 @@ fn told(error: ConnectError) -> Response {
     (error.response_headers().clone(), error).into_response()
 }
 
-/// Shows the head of a call to the extensions, the first of them first. When one refuses it, those
-/// that have let it pass hear of it.
-async fn enter(
+/// Shows the head of a call to the extensions, the first of them first. When one refuses it, or takes
+/// longer than whoever calls waits, those that have let it pass hear of it. A neighbour that one asks
+/// has no longer either.
+pub(crate) async fn enter(
     extensions: &[Arc<dyn Extension>],
     head: &mut RequestHead<'_>,
+    until: Instant,
 ) -> Result<(), ConnectError> {
     for (inside, extension) in extensions.iter().enumerate() {
-        if let Err(error) = extension.intercept_head(head).await {
+        let call = Call {
+            until: Some(until),
+            ..current::current()
+        };
+        let entered = current::during(call, extension.intercept_head(head));
+        let entered = timeout_at(until.into(), entered).await;
+        let entered = entered.unwrap_or_else(|_| Err(too_late()));
+        if let Err(error) = entered {
             refused(extensions.iter().take(inside), head, &error).await;
             return Err(error);
         }
@@ -570,23 +559,6 @@ pub(crate) async fn refused(
 ) {
     for outside in passed.rev() {
         outside.refused(head, error).await;
-    }
-}
-
-/// Stands before a call is read, and lets each extension see the head.
-struct Entry(Arc<[Arc<dyn Extension>]>);
-
-#[async_trait]
-impl Interceptor for Entry {
-    async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-        if head.extensions().get::<Arc<Method>>().is_none() {
-            return Err(ConnectError::unimplemented("There is no such method."));
-        }
-        let entered = enter(&self.0, head).await;
-        if let (Err(error), Some(along)) = (&entered, head.extensions().get::<Along>()) {
-            along.take().ended(End::Failed(error));
-        }
-        entered
     }
 }
 

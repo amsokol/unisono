@@ -9,7 +9,7 @@ use std::{
 
 use axum::body::Bytes;
 use connectrpc::{
-    ConnectError, ErrorCode,
+    ConnectError, ErrorCode, Protocol,
     client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
 };
 use connectrpc_mcp::McpTransport;
@@ -25,7 +25,8 @@ use crate::{
     current::{self, Call},
     follow::{Followed, Followers},
     places::{self, Places},
-    program::{is_path, said_time, say_time},
+    program::is_path,
+    waits,
 };
 
 /// The way to another component. A client that connect-rust has generated takes it as its
@@ -138,7 +139,8 @@ impl ClientTransport for Neighbour {
         } = current::current();
         let method = method(request.uri().path()).to_owned();
         // Whoever asks may wait for less than the call has left, and never for more.
-        let said = said_time(request.headers()).map(|time| Instant::now() + time);
+        let said = waits::said(request.headers(), Protocol::Connect);
+        let said = said.map(|time| Instant::now() + time);
         let until = said.into_iter().chain(until).min();
         let is_here = matches!(self.place, Place::Here(_));
         let address = (!is_here).then(|| self.config.base_uri());
@@ -165,8 +167,7 @@ impl ClientTransport for Neighbour {
                     extension.send(&answered, request.headers_mut()).await?;
                 }
                 if let Some(until) = until {
-                    let left = until.saturating_duration_since(Instant::now());
-                    say_time(request.headers_mut(), left);
+                    waits::say_left(request.headers_mut(), Protocol::Connect, until);
                 }
                 match place {
                     Place::Here(service) => {

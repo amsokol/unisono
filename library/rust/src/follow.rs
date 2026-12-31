@@ -16,13 +16,18 @@ use axum::{
     body::{Body, Bytes},
     response::Response,
 };
-use connectrpc::{ConnectError, ConnectRpcService, ErrorCode, Protocol, RequestHead};
-use http::{Extensions, HeaderMap, StatusCode, Uri};
+use connectrpc::{
+    ConnectError, ConnectRpcService, Dispatcher as _, ErrorCode, Interceptor, Protocol,
+    RequestHead, Router, async_trait,
+};
+use http::{Extensions, HeaderMap, Method as Verb, StatusCode, Uri, request::Parts};
 use http_body_util::{BodyExt as _, Full};
 use tower::Service;
 use tracing::{Instrument as _, Span};
 
-use crate::{Extension, contract::Methods, work::Work};
+use crate::{
+    Extension, Method, bounds::Bounds, contract::Methods, program::enter, waits, work::Work,
+};
 
 /// Stays with one call until its end. An extension gives one in [`Extension::follow`] for a call
 /// that the program answers, and in [`Extension::follow_out`] for one that goes out to a neighbour.
@@ -174,6 +179,8 @@ impl Drop for OnTheWay {
 #[derive(Clone)]
 pub(crate) struct Followed {
     pub(crate) service: ConnectRpcService<Work>,
+    pub(crate) services: Arc<Router>,
+    pub(crate) bounds: Bounds,
     pub(crate) methods: Arc<Methods>,
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
 }
@@ -196,12 +203,16 @@ where
             parts.extensions.insert(Arc::clone(method));
         }
         let form = Protocol::detect(&parts.headers);
+        // connect-rust refuses any other by itself.
+        let is_call = parts.method == Verb::GET || parts.method == Verb::POST && form.is_some();
+        let form = form.filter(|_| parts.method != Verb::GET);
         let form = form.map_or(Protocol::Connect, |form| form.protocol);
+        let until = waits::until(&parts.headers, form, &self.bounds);
         let head = RequestHead::new(parts.uri.path(), &parts.headers, &mut parts.extensions);
         let mut head = head.with_protocol(form);
         let (followers, span) =
             Followers::begin(&self.extensions, |extension| extension.follow(&mut head));
-        let on_the_way = OnTheWay(Along::new(followers));
+        let on_the_way = OnTheWay(Along::new(followers.until(Some(until))));
         parts.extensions.insert(on_the_way.0.clone());
         let has_broken_off = Arc::new(AtomicBool::new(false));
         let sees = Arc::clone(&has_broken_off);
@@ -209,9 +220,19 @@ where
             sees.store(true, Relaxed);
             error
         });
-        let answer = self.service.call(http::Request::from_parts(parts, body));
+        let mut this = self.clone();
         let answer = async move {
-            let Ok(answer) = answer.await;
+            if is_call {
+                match this.enter(&mut parts, form, until).await {
+                    Ok(()) => waits::say_left(&mut parts.headers, form, until),
+                    Err(error) => {
+                        on_the_way.0.take().ended(End::Failed(&error));
+                        parts.extensions.insert(Refused(error));
+                    }
+                }
+            }
+            let request = http::Request::from_parts(parts, body);
+            let Ok(answer) = this.service.call(request).await;
             let followers = on_the_way.0.take();
             // connect-rust answers it as a mistake of the program, and nobody is there to read that.
             if followers.those.is_empty() || has_broken_off.load(Relaxed) {
@@ -223,6 +244,41 @@ where
             Ok(answer)
         };
         Box::pin(answer.instrument(span))
+    }
+}
+
+impl Followed {
+    /// Lets each extension see the head of a call, before anything else of it is read. connect-rust
+    /// would do it too, but counts the time of the call only from then on.
+    async fn enter(
+        &self,
+        parts: &mut Parts,
+        form: Protocol,
+        until: Instant,
+    ) -> Result<(), ConnectError> {
+        let path = parts.uri.path();
+        if parts.extensions.get::<Arc<Method>>().is_none() {
+            return Err(ConnectError::unimplemented("There is no such method."));
+        }
+        let method = self.services.lookup(path.trim_start_matches('/'));
+        let head = RequestHead::new(path, &parts.headers, &mut parts.extensions);
+        let head = head.with_spec(method.and_then(|method| method.spec));
+        enter(&self.extensions, &mut head.with_protocol(form), until).await
+    }
+}
+
+/// Why a call goes no further than its head.
+#[derive(Clone)]
+struct Refused(ConnectError);
+
+/// Tells connect-rust of it, which answers in the way of each protocol.
+pub(crate) struct Entry;
+
+#[async_trait]
+impl Interceptor for Entry {
+    async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+        let refused = head.extensions_mut().remove::<Refused>();
+        refused.map_or(Ok(()), |refused| Err(refused.0))
     }
 }
 

@@ -1,15 +1,18 @@
 //! Which tokens let somebody in and which do not.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use connectrpc::{ErrorCode, client::CallOptions};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use loans_api::{ListLoansRequest, LoansServiceClient};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 use unisono_auth::test_support::{Key, now};
 
 use crate::{
     LIST_LOANS,
-    programs::{Form, Library},
+    programs::{Form, Library, Reply},
+    protocols::configs,
 };
 
 /// How the library answers somebody who comes with this token.
@@ -112,4 +115,39 @@ async fn a_new_key_of_the_issuer_replaces_the_old_one() {
     sleep(Duration::from_millis(1100)).await;
     assert_eq!(status(&library, &new.sign(&claims)).await, 200);
     assert_eq!(status(&library, &old.sign(&claims)).await, 401);
+}
+
+/// The program reads the keys of the issuer when somebody comes, and whoever comes may not wait so long.
+#[tokio::test]
+async fn nobody_waits_longer_for_the_issuer_than_they_said() {
+    let library = Library::open(Form::Together).await;
+    library.issuer.answer_after(Duration::from_secs(10));
+    let token = format!("Bearer {}", library.token("anna"));
+    for (how, http, config) in configs(&library.loans) {
+        // The client itself waits on, so what it hears comes from the program.
+        let waits = if how.starts_with("Connect") {
+            ("connect-timeout-ms", "300")
+        } else {
+            ("grpc-timeout", "300m")
+        };
+        let call = CallOptions::default().with_header("authorization", &token);
+        let call = call.with_header(waits.0, waits.1);
+        let begun = Instant::now();
+        let loans = LoansServiceClient::new(http, config);
+        let mine = loans.list_loans_with_options(ListLoansRequest::default(), call);
+        let late = mine.await.unwrap_err();
+        assert_eq!(late.code, ErrorCode::DeadlineExceeded, "{how}: {late}");
+        assert!(begun.elapsed() < Duration::from_secs(1), "{how}");
+    }
+    let begun = Instant::now();
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let list = library
+        .http
+        .post(format!("{}/mcp", library.loans))
+        .json(&list);
+    let list = list.header("authorization", &token);
+    let list = list.header("connect-timeout-ms", "300").send().await;
+    let late = Reply::read(list.unwrap()).await;
+    assert_eq!(late.refusal(), (504, "deadline_exceeded"));
+    assert!(begun.elapsed() < Duration::from_secs(1), "MCP");
 }
