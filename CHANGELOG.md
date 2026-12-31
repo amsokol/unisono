@@ -53,6 +53,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - Go: an extension can say where a call stands in the chain of calls: call.Belongs(ctx), unisono.ReadTrace, unisono.WithTrace and Write of a Trace. With Serve the extensions see every message to the address of MCP, also one with a verb that MCP does not have, so a stranger is told to sign in there too.
 - unisono borders holds the border between components in Go too: a package that takes the logic of a component and is no program is refused, also for its tests. It finds the components by their types, so nobody has to name them, and looks at Rust and Go together where an application has both.
 - An application can be written in Go: the README says how it takes the framework, and the skills for a component and an extension hold for both languages. What is different in a component stands in rust.md and go.md beside the skill.
+- Components in Rust and in Go work together: a program in one language calls one in the other over Connect or over MCP, in the name of the same caller and in one chain of calls. The tests from outside run with both, each way round.
 
 ### Fixed
 

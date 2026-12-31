@@ -150,7 +150,7 @@ Settings are values in code. The framework reads no file and no variable of the 
 
 ### A program in Go
 
-What is said of a program and a component holds in Go too, and here stands how it looks and where it is different. A program in Go that calls one in Rust, or the other way round, is [not tested yet](ROADMAP.md#go-11-two-languages).
+What is said of a program and a component holds in Go too, and here stands how it looks and where it is different. Programs of both languages work together: the same [tests from outside](tests/outside) run with the books in Rust and the loans in Go, and the other way round.
 
 ```go
 program, err := unisono.NewProgram("library", version, contracts, extensions, unisono.WithMCPAt("/mcp/library"))

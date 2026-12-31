@@ -13,7 +13,7 @@ flowchart LR
     end
 ```
 
-**Status: early.** It works for Rust and for Go. What is not tried yet is components of both languages side by side: [ROADMAP.md](ROADMAP.md#go-11-two-languages).
+**Status: early.** It works for Rust and for Go, also with components of both languages side by side.
 
 ## Why it is made
 
@@ -97,7 +97,7 @@ cargo test --package library
 mise run test:outside
 ```
 
-The tests start the programs in every form and call them from outside, over every protocol. The last line does it with the programs in Go.
+The tests start the programs in every form and call them from outside, over every protocol. The last line does it with the programs in Go, and with one component in each language.
 
 ## How to take it
 

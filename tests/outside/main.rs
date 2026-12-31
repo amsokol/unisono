@@ -1,6 +1,6 @@
 //! What the example does, seen from outside, by the address of the programs. Everything holds in
 //! every form, with the components in one program and in two, over every protocol, and for the
-//! example in every language.
+//! example in every language, also with one component in each.
 
 #[cfg(test)]
 mod agent;

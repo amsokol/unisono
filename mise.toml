@@ -120,7 +120,7 @@ depends = ["protos"]
 run = "python scripts/mise/test_go.py"
 
 [tasks."test:outside"]
-description = "Run the tests from outside with the programs of the example in Go"
+description = "Run the tests from outside with the programs of the example in Go, and with one component in each language"
 run = "python scripts/mise/test_outside.py"
 
 [tasks."lint:rust"]

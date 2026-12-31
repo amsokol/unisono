@@ -70,7 +70,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## Go: all that Rust has
 
-A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions, sign-in and the chain of calls, and what an application needs to take all of it: the check of the borders, the skills and the README.
+A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions, sign-in and the chain of calls, and what an application needs to take all of it: the check of the borders, the skills and the README. Its programs work together with those in Rust. What is left is to see it on every system, with the next release.
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
@@ -217,9 +217,9 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 
 ### Go 11. Two languages
 
-- [ ] **The books in one language and the loans in the other,** both ways round, over Connect and over MCP: the tests from outside run with such a folder too, those of the chain of calls among them.
+- [x] **The books in one language and the loans in the other,** both ways round, over Connect and over MCP: the tests from outside run with such a folder too, those of the chain of calls among them.
 - [ ] **All of it runs on every system** of a release, and the archives bring the new plugin.
-- [ ] **README and ARCHITECTURE.md say that Go is ready,** and nowhere stands any more that it has less.
+- [x] **README and ARCHITECTURE.md say that Go is ready,** and nowhere stands any more that it has less.
 
 **Done when** the gate and a release are green with it.
 
