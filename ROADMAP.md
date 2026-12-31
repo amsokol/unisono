@@ -55,6 +55,13 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** a call of a tool whose service panics is answered in time, for an answer, for a task and for an event.
 
+### 8. JSON of many small parts takes no more memory than proto
+
+- [ ] **In Rust a message in JSON is held to the limit of its parts too.** What a program allows, eight times the largest message and at least 32 MiB, holds for proto alone: `decode_json` of connect-rust 0.9.1 takes no limit. Measured on 2026-12-31 with an answer of empty books, 4 MiB of JSON took 150 MiB, for each of the calls that are answered at once. In Go a message is weighed before it is read, in both forms.
+  - **Look first whether connect-rust has a limit for it by then.** A codec of our own cannot be given to it.
+
+  **Done when** a call in JSON of many empty parts is refused, `resource_exhausted`, as one in proto is, and [ARCHITECTURE.md](ARCHITECTURE.md#a-program) is right in what it says of such a call.
+
 ## Go: all that Rust has
 
 A program, its components and the extensions, in Go. So far Go has the two descriptions, the messages and clients that the plugins of others write, [what our own writes of a contract](ARCHITECTURE.md#what-is-made-of-it), [MCP for connect-go](mcp/go/connectmcp), and [a program](ARCHITECTURE.md#a-program-in-go) with its components, its extensions and sign-in.
@@ -146,12 +153,12 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 ### Go 6. The time, the place and the size of a call
 
-- [ ] **A call has a place from when it has arrived as a whole until its work is done:** 100 at once, up to 10 seconds of waiting, and none for a neighbour in the same program. Over MCP it has one before its JSON is read.
-- [ ] **A read ends when nobody waits for it, and a change is carried to its end,** with 30 and 60 seconds, as [a component](ARCHITECTURE.md#a-component) has it. A chain of calls has one time, and a call from outside of any call has the longest. `HungUp(ctx)` tells a change that nobody waits any more.
-- [ ] _Decide:_ **work that does not look at its `context`.** Rust breaks it off at an `await`, and nothing in Go stops a goroutine. Proposed: whoever calls gets `deadline_exceeded` in time, the work keeps its place until it ends by itself, and a line of the log names the method.
-- [ ] **A call that does not arrive is let go in its time.** `net/http` reads on when the time of a call is over: half a body with half a second to go still held it after 3 seconds. The connection has to be given a time to read.
-- [ ] **A message has a largest size, and so has what it takes in the memory.** protobuf for Go has no limit for the second: 4 MiB of empty parts took 169 MiB. Rust refuses more than 32. Look first what can count the parts before they are read.
-- [ ] **What no method answers is refused before it is read,** and so is a form that a method does not take. `net/http` reads up to 256 KB of it first, to keep the connection.
+- [x] **A call has a place from when it has arrived as a whole until its work is done:** 100 at once, up to 10 seconds of waiting, and none for a neighbour in the same program. Over MCP it has one before its JSON is read, `WithCallsAtOnce` and `WithTimeToWait`.
+- [x] **A read ends when nobody waits for it, and a change is carried to its end,** with 30 and 60 seconds, as [a component](ARCHITECTURE.md#a-component) has it. A chain of calls has one time, and a call from outside of any call has the longest. `HungUp(ctx)` tells a change that nobody waits any more.
+- [x] **Work that does not look at its `context` keeps its place until it ends by itself.** Whoever calls gets `deadline_exceeded` in time, and a line of the log names the method. The owner decided it on 2026-12-31: Rust breaks work off at an `await`, and nothing in Go stops a goroutine.
+- [x] **A call that does not arrive is let go in its time.** `net/http` reads on when the time of a call is over, so the connection is given a time to read.
+- [x] **A message has a largest size, and so has what it takes in the memory.** protobuf for Go has no limit for the second: 4 MiB of empty parts took 169 MiB. So a message of more than 16 KiB is weighed before it is read, in proto and in JSON.
+- [x] **What no method answers is refused before it is read,** and so is a form that a method does not take, in the address of every service that the program knows. Any other is the `ServeMux`'s: Go 7.
 
 **Done when** the like of the tests in [program.rs](example/library/rust/tests/program.rs) about times, places, sizes and hanging up pass, and those of a neighbour in memory are the same as those over the network.
 
@@ -159,6 +166,7 @@ The logic of the loans, their test, the journal and the program `library` were w
 
 - [ ] **`Serve` answers over HTTP/1.1 and HTTP/2 without TLS,** lets a connection without a call rest for 100 seconds, and gives the calls that have begun 20 seconds when the program stops. It ends when its `context` does.
 - [ ] **A stop loses no answer.** `net/http` keeps a connection of HTTP/2 for a second after GOAWAY, by its code, which is what [Rust waits for](#1-a-stop-loses-no-answer). The test that is described there is written here first.
+- [ ] **What the `ServeMux` refuses is refused before it is read too:** an address that is not there, and a verb that a method does not take, such as `PUT`. `net/http` reads up to 256 KB of it first, to keep the connection. `Serve` has the server, so it can say otherwise.
 - [ ] **`health`:** whether the program runs, and whether it can work, with one check for all who ask at once.
 - [ ] **The log stands on `log/slog`:** `NewLogHandler` goes around a handler of it, for text or for JSON, and gives each line the number and the method of the call, which it finds in the `context`: `slog.InfoContext`. A part of it can be made quieter but no library louder. Its parts and lines are those of [the table](ARCHITECTURE.md#the-log), and none holds what a call says.
 
@@ -171,7 +179,7 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 - [ ] **An agent that names a field which is not there** hears which fields there are.
 - [ ] **Tasks:** an agent hears by itself how long work ends, from `goes_on_in` in the contract.
 - [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking. An event that is [hidden from whoever asks](ARCHITECTURE.md#an-extension) is not in the list.
-- [ ] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4.
+- [ ] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4. `connectmcp.WithLargestMessage` says another one already, and a program of the framework has 1 MiB.
 - [ ] **The place in a chain of calls stands in `_meta` too,** written and read.
 
 **Done when** [orders.rs](tests/outside/orders.rs) and [events.rs](tests/outside/events.rs) pass with the programs in Go, or, when these are not there yet, the like of the tests in [mcp/rust](mcp/rust) do; and [the table](#what-an-agent-can-use) says no more "in Go not yet".

@@ -27,20 +27,35 @@ var ofConnect = connectproto.NewJSONCodec()
 const (
 	// version is the one of MCP that the calls speak. It needs no greeting before the first call.
 	version = "2026-07-28"
-	// atMost is the most that an answer may bring. It holds the message twice: as a text and as JSON.
-	atMost = 16 << 20
+	// largestAnswer is the most bytes that an answer may bring, when nobody says it otherwise.
+	largestAnswer = 16 << 20
 )
 
 // NewTransport carries the calls of a client of Connect to a server of MCP at this address, such
 // as `http://books.test/mcp`. A tool has the name of its method, and a server of this package calls
 // also those methods that are no tools.
-func NewTransport(client connecthttp.HTTPClient, address string) connect.Transport {
-	return &transport{client: client, address: address}
+func NewTransport(client connecthttp.HTTPClient, address string, options ...TransportOption) connect.Transport {
+	made := &transport{client: client, address: address, largestAnswer: largestAnswer}
+	for _, set := range options {
+		set(made)
+	}
+	return made
+}
+
+// A TransportOption sets what a transport has otherwise by itself.
+type TransportOption func(*transport)
+
+// WithLargestAnswer takes answers of up to so many bytes instead of 16 MiB. A larger one is `resource_exhausted`. An
+// answer of MCP holds the message twice, as JSON and once more as a text of it, so it has three times the bytes of the
+// message, or a little more.
+func WithLargestAnswer(bytes int) TransportOption {
+	return func(made *transport) { made.largestAnswer = bytes }
 }
 
 type transport struct {
-	client  connecthttp.HTTPClient
-	address string
+	client        connecthttp.HTTPClient
+	address       string
+	largestAnswer int
 }
 
 func (t *transport) NewClientStream(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
@@ -106,7 +121,7 @@ func (c *clientStream) receive(message any) error {
 			info.ResponseHeader().SetValues(name, values)
 		}
 	}
-	limited := http.MaxBytesReader(nil, response.Body, atMost)
+	limited := http.MaxBytesReader(nil, response.Body, int64(c.transport.largestAnswer))
 	var body []byte
 	if strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
 		body, err = fromEvents(limited)

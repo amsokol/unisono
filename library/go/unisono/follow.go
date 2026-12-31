@@ -32,9 +32,14 @@ func (f *followers) add(ended func(End)) {
 }
 
 // ended tells them, the first time that it is asked. One that breaks keeps the end from nobody else.
-func (f *followers) ended(said *connect.Error) {
+func (f *followers) ended(said *connect.Error) { f.hear(func() End { return f.how(said) }) }
+
+// toldByTheWork tells them how the work of a change has ended, also when its caller has gone long before.
+func (f *followers) toldByTheWork(said *connect.Error) { f.hear(func() End { return End{Err: said} }) }
+
+func (f *followers) hear(end func() End) {
 	f.told.Do(func() {
-		how := f.how(said)
+		how := end()
 		for _, one := range slices.Backward(f.those) {
 			_ = orBroke(f.ctx, f.path, func() error { one(how); return nil })
 		}

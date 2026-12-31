@@ -77,21 +77,23 @@ func TestWhatAnExtensionSendsGoesWithOneCallAlone(t *testing.T) {
 	}
 }
 
-// finishes does its work to the end, whether somebody waits for it or not.
+// finishes does its work to the end when nobody waits for it any more.
 type finishes struct {
-	booksv1.UnimplementedBooksServiceHandler
+	booksv1.UnimplementedCopiesServiceHandler
 	begun chan struct{}
 	title string
 }
 
-func (f finishes) component(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, f) }
+func (f finishes) component(server *connect.Server) {
+	booksv1.RegisterCopiesServiceHandler(server, f)
+}
 
-func (f finishes) GetBook(ctx context.Context, _ *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
+func (f finishes) TakeCopy(ctx context.Context, _ *booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
 	f.begun <- struct{}{}
-	<-ctx.Done()
+	<-unisono.HungUp(ctx)
 	answer, err := logic{}.GetBook(ctx, wanted("good"))
 	answer.GetBook().SetTitle(f.title)
-	return answer, err
+	return booksv1.TakeCopyResponse_builder{Book: answer.GetBook()}.Build(), err
 }
 
 // What was to be written down has been written down, whichever way the call came.
@@ -107,20 +109,20 @@ func TestWorkThatIsDoneWithNobodyThereIsDone(t *testing.T) {
 		for protocol, client := range clients {
 			ctx, leave := context.WithCancel(t.Context())
 			go func() { <-work.begun; leave() }()
-			if _, err := booksv1.NewBooksServiceClient(client).GetBook(ctx, wanted("good")); connect.CodeOf(err) != connect.CodeCanceled {
+			if _, err := booksv1.NewCopiesServiceClient(client).TakeCopy(ctx, wantedCopy("good")); connect.CodeOf(err) != connect.CodeCanceled {
 				t.Errorf("%s, %s: %v", size, protocol, err)
 			}
-			expected := []string{getBook + " ok"}
+			expected := []string{takeCopy + " ok"}
 			switch protocol {
 			case "MCP":
 				expected = append(expected, "/mcp stopped canceled")
 			case "memory":
-				expected = append(expected, "here "+getBook+" canceled")
+				expected = append(expected, "here "+takeCopy+" canceled")
 			}
 			found := noted.all(t, len(expected))
 			for at, step := range found {
 				// Whoever has called hears it from the transport, and may do so before the context is looked at.
-				found[at] = strings.Replace(step, "here "+getBook+" stopped", "here "+getBook, 1)
+				found[at] = strings.Replace(step, "here "+takeCopy+" stopped", "here "+takeCopy, 1)
 			}
 			slices.Sort(found)
 			if !slices.Equal(found, expected) {
@@ -136,15 +138,17 @@ type passes struct {
 
 	books booksv1.BooksServiceClient
 	in    string
+	// waits is for the end of the call, and then it gives that on.
+	waits bool
 }
 
 func (p passes) at(ctx context.Context, step string) error {
 	if step != p.in {
 		return nil
 	}
-	if until, limited := ctx.Deadline(); limited {
+	if p.waits {
 		<-ctx.Done()
-		return fmt.Errorf("since %s: %w", until, ctx.Err())
+		return fmt.Errorf("the shelf: %w", ctx.Err())
 	}
 	if p.books == nil {
 		return fmt.Errorf("%s: %w", private, io.ErrUnexpectedEOF)
@@ -233,7 +237,7 @@ func TestTheLogSaysThatAnExtensionGaveAnErrorThatIsNotOfConnect(t *testing.T) {
 
 func TestTheLogSaysNothingOfAnExtensionWhoseCallIsOver(t *testing.T) {
 	t.Parallel()
-	program := around(t, passes{in: "Send"})
+	program := around(t, passes{in: "Send", waits: true})
 	ctx, end := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer end()
 	_, err := booksv1.NewBooksServiceClient(program.Nearby(component(t, program, logic{}.books))).GetBook(ctx, wanted("good"))

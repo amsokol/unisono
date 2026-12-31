@@ -33,6 +33,8 @@ import (
 //
 // Everybody who asks gets the same tools, unless whoever stands before the handler says otherwise: [WithVisible].
 //
+// A message has 4 MiB at most, unless whoever stands before the handler says otherwise: [WithLargestMessage].
+//
 // A call passes the interceptors of the server, as one over any other protocol does. The limits
 // that a contract sets with protovalidate stand in the schemas that an agent gets, and nothing here
 // checks them: that is done by an interceptor of the server, for every protocol.
@@ -118,8 +120,10 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 		// the origin keeps out.
 		DisableLocalhostProtection:   true,
 		PropagateRequestCancellation: true,
+		// [limited] does it, which knows how much this one may bring.
+		MaxRequestBodyBytes: -1,
 	})
-	return refusePages(refuseStrangers(answers)), nil
+	return refusePages(limited(refuseStrangers(answers))), nil
 }
 
 // A description is what protoc-gen-unisono writes of a contract.
@@ -180,6 +184,26 @@ func refusePages(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+type largestKey struct{}
+
+// WithLargestMessage lets whoever stands before the handler take messages of up to so many bytes instead of 4 MiB. A
+// larger one is refused with 413. What is made of its JSON may take fifty times as much memory.
+func WithLargestMessage(ctx context.Context, bytes int) context.Context {
+	return context.WithValue(ctx, largestKey{}, bytes)
+}
+
+func limited(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		most, isSaid := r.Context().Value(largestKey{}).(int)
+		if !isSaid {
+			most = mcp.DefaultMaxRequestBodyBytes
+		}
+		changed := *r
+		changed.Body = http.MaxBytesReader(w, r.Body, int64(most))
+		next.ServeHTTP(w, &changed)
 	})
 }
 

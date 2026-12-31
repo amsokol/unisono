@@ -1,6 +1,6 @@
 ---
 name: unisono-component
-description: Write or change the logic behind a contract of unisono in Rust, call another component, or test a component alone. Use before touching a type that carries out a generated service or calls a generated client.
+description: Write or change the logic behind a contract of unisono in Rust or in Go, call another component, or test a component alone. Use before touching a type that carries out a generated service or calls a generated client.
 license: Apache-2.0
 ---
 
@@ -12,6 +12,8 @@ license: Apache-2.0
 2. Write a test for each rule of the contract and see it fail. In place of a neighbour stands a stand-in, also when the neighbour is there.
 3. Write the logic until the tests pass.
 4. Put the component into the program, `program.component(…)`, and into the list of `open` only when somebody outside may call it: [as here](../../example/library/rust/src/bin/library.rs).
+
+**In Go** the steps and the mistakes are the same, and the form to copy is [this one](../../example/loans/go/loans/loans.go) with [its tests](../../example/loans/go/loans/loans_test.go). What is different there comes [at the end](#in-go).
 
 ## What a name in the contract is in Rust
 
@@ -42,3 +44,12 @@ license: Apache-2.0
 - **Half of a change.** The program may be killed at any `await`: what has to happen as a whole is one transaction.
 - **Calling a neighbour while the program is put together.** It may not be there yet.
 - **The crate with the logic of a neighbour.** Only a program takes it, and no component, also not for a test: `unisono borders` finds it by itself and refuses it. A test of several components lies in the crate of the program.
+
+## In Go
+
+[ARCHITECTURE.md](../../ARCHITECTURE.md#a-program-in-go) says how a component and a program look. Easily done wrong:
+
+- **Something that waits without the `ctx`.** Go stops no goroutine. Whoever calls hears in time that it takes too long, but the work keeps its place in the program until it ends, and a hundred of them let nobody else in. So each query, each call and each `select` takes the `ctx`, and a long calculation looks at `ctx.Err()`.
+- **Believing that a change ends when nobody waits.** The `ctx` of a method without `NO_SIDE_EFFECTS` does not end then, and the work is carried to its end. One that takes long stops where it is safe, when `<-unisono.HungUp(ctx)` says so.
+- **A goroutine that outlives its call with the `ctx` of it.** That ends with the call. `context.WithoutCancel(ctx)` goes on in the name of the same person, and each call to a neighbour with it ends after 60 seconds by itself.
+- **An error of a neighbour that nobody has thought of.** A `switch` over `…ProblemOf(err)` compiles without it, so the linter `exhaustive` has to look.

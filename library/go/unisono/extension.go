@@ -15,6 +15,9 @@ import (
 // The order is that of the list which the program is given, the same for all methods: the first extension
 // stands outside of all others. A call through memory passes the same ones as one over the network. What an
 // extension finds out it puts into the context, for the logic and for those further inside.
+//
+// Each step has to end when its context does, because Go stops no goroutine. Whoever calls waits for Follow and
+// InterceptHead, whatever the time. What stands around the work is left behind, and keeps the place of the call.
 type Extension interface {
 	// Options are those that it carries out, as the code of the options has them: `signinv1.E_Callers`.
 	Options() []protoreflect.ExtensionType
@@ -32,11 +35,13 @@ type Extension interface {
 
 	// InterceptHead sees a call before it is read, and may refuse it.
 	InterceptHead(ctx context.Context, call *Call) (context.Context, error)
-	// InterceptUnary stands around the work. The call has arrived and is read. The answer that next gives is the
-	// one of the logic, which may have kept it: nobody may change it, only give another one in its place.
+	// InterceptUnary stands around the work. The call has arrived and is read, and has its place. The answer that
+	// next gives is the one of the logic, which may have kept it: nobody may change it, only give another one in its
+	// place. The context of a change does not end when nobody waits any more: [HungUp].
 	InterceptUnary(ctx context.Context, call *Call, request proto.Message, next Next) (proto.Message, error)
 	// Refused hears that a call which this one has let pass goes no further: an extension further inside has
-	// refused it in its InterceptHead. Such a call comes to no InterceptUnary. Nor does one that cannot be read
+	// refused it in its InterceptHead, there was no place for it, or its time was over before its work began.
+	// Such a call comes to no InterceptUnary. Nor does one that cannot be read
 	// or whose InterceptHead panics further inside, and then nobody is refused: whoever has to hear of every end
 	// has it from Follow.
 	Refused(ctx context.Context, call *Call, why error)
@@ -93,7 +98,8 @@ type Outgoing struct {
 	Header *connect.Header
 }
 
-// End is how a call has ended.
+// End is how a call has ended. That of a change is told when its work has ended, which may be long after whoever called
+// has gone.
 type End struct {
 	// Err is nil for an answer. It is a type of its own, so look at it itself: put into a variable of type error,
 	// the nil of an answer is an error like any other.

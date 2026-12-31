@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -97,9 +98,9 @@ func (h hears) Follow(ctx context.Context, call *Call) (context.Context, func(En
 func TestACallIsFollowedInWhichTheLibraryBelowBreaks(t *testing.T) {
 	t.Parallel()
 	var ends []string
-	program := &Program{mcp: "/mcp", extensions: []Extension{hears{ends: &ends}}}
+	program := &Program{mcp: "/mcp", extensions: []Extension{hears{ends: &ends}}, bounds: usual}
 	below := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("broken") })
-	for path, handler := range map[string]http.Handler{"/mcp": program.gate(nil, below), "/a": program.followed("/a", below)} {
+	for path, handler := range map[string]http.Handler{"/mcp": program.gate(nil, below), "/a": program.arrives("/a", below)} {
 		ends = nil
 		why := func() (why any) {
 			defer func() { why = recover() }()
@@ -129,15 +130,42 @@ func TestOnlySoMuchOfAnAnswerIsKept(t *testing.T) {
 	}
 }
 
+// A hundred at once, and ten seconds for whoever finds no place.
+func TestAProgramHasPlacesByItself(t *testing.T) {
+	t.Parallel()
+	program, err := NewProgram("library", "0.0.0", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if places := program.places; cap(places.free) != 100 || places.toWait != 10*time.Second {
+		t.Errorf("%d places, %s to wait", cap(places.free), places.toWait)
+	}
+}
+
+// Eight times the message, and never less than 32 MiB.
+func TestThePartsOfALargerMessageMayTakeMoreMemory(t *testing.T) {
+	t.Parallel()
+	for message, parts := range map[int]int{0: 32 << 20, 1000: 32 << 20, 4 << 20: 32 << 20, 5 << 20: 40 << 20, math.MaxInt: math.MaxInt} {
+		if said := (bounds{message: message}).parts(); said != parts {
+			t.Errorf("%d: %d", message, said)
+		}
+	}
+}
+
 // Connect takes no longer number either.
 func TestTheTimeOfAMessageHasTenDigits(t *testing.T) {
 	t.Parallel()
-	for said, is := range map[string]bool{"1000": true, "9999999999": true, "00000001000": false, "-1": false, "soon": false, "": false} {
+	program := &Program{bounds: usual}
+	for said, is := range map[string]time.Duration{
+		"1000": time.Second, "9999999999": usual.atMost,
+		"00000001000": usual.usually, "-1": usual.usually, "soon": usual.usually, "": usual.usually,
+	} {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", nil)
 		request.Header.Set(timeHeader, said)
-		ctx, end := withTime(request)
-		if _, limited := ctx.Deadline(); limited != is {
-			t.Errorf("%q: %t", said, limited)
+		ctx, end := program.inTimeOfMessage(request)
+		until, _ := ctx.Deadline()
+		if left := time.Until(until); left > is || left < is-time.Second {
+			t.Errorf("%q: %s", said, left)
 		}
 		end()
 	}

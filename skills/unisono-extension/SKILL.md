@@ -19,6 +19,7 @@ license: Apache-2.0
 
 - **Believing a header.** Who calls is said by `Caller::of`, further inside than the sign-in.
 - **What has to happen always, after `next`.** When the caller hangs up, the rest of `intercept_unary` does not run. It belongs into `ended` of what `follow` gives, which hears of every end, once.
+- **In Go, a step that waits without its `ctx`.** Nothing breaks it off: whoever calls waits for `Follow` and `InterceptHead`, whatever the time, and what stands around the work keeps the place of the call.
 - **A tool that is hidden and not refused.** Whoever knows its name can call it, so `intercept_head` refuses the call as if nobody had hidden it. And who may call a method also has to see it, or their agent never finds it.
 - **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`, and one that breaks off before its work comes to neither: `follow` sees them all.
 - **An argument that goes through all components,** because a call to a neighbour somewhere below has to bring something along. The code says it for a piece of work, `unisono::knowing(…, work)`, and `send` finds it in what is known of the call.

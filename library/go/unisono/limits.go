@@ -87,7 +87,7 @@ func rules(wrong *protovalidate.ValidationError) string {
 		}
 		rule := one.Proto.GetRuleId()
 		// A rule for the whole message has no field.
-		if place := place(one.Proto.GetField()); place != "" {
+		if place := placeOf(one.Proto.GetField()); place != "" {
 			rule = place + ": " + rule
 		}
 		said = append(said, rule)
@@ -95,8 +95,8 @@ func rules(wrong *protovalidate.ValidationError) string {
 	return strings.Join(said, "; ")
 }
 
-// place is where the field is, for the log: a key of a map comes from whoever calls, so it is left out.
-func place(path *validate.FieldPath) string {
+// placeOf is where the field is, for the log: a key of a map comes from whoever calls, so it is left out.
+func placeOf(path *validate.FieldPath) string {
 	names := make([]string, 0, len(path.GetElements()))
 	for _, element := range path.GetElements() {
 		name := element.GetFieldName()

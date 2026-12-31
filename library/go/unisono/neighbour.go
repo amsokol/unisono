@@ -22,15 +22,19 @@ import (
 //
 // A client that connect-go has generated takes it: `booksv1.NewCopiesServiceClient(program.Nearby(copies))`.
 func (p *Program) Nearby(component *Component) *connect.Client {
-	services, entry := component.services, connect.NewServer()
+	entry := connect.NewServer()
 	entry.SetUnknownHandler(func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		// As soon as the answer is there the call is over, as it is over the network.
-		inside, end := context.WithCancel(alone{ctx})
+		// As soon as the answer is there the call is over, as it is over the network, where it has no more time either.
+		inside, end := context.WithTimeout(alone{ctx}, component.program.bounds.atMost)
 		defer end()
+		if held, _ := ctx.Value(placeKey{}).(*place); held != nil {
+			// Its work may go on when that of the call has ended, and is a part of it.
+			inside = context.WithValue(inside, arrivalKey{}, &arrival{held: held})
+		}
 		info, _ := connect.CallInfoForServerContext(ctx)
-		return services.Call(inside, spec.Procedure, info, stream)
+		return component.call(inside, info, spec.Procedure, stream)
 	})
-	return connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)), p.out(""))
+	return connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)), p.out("", p.bounds.hold))
 }
 
 // copied refuses what no protocol would carry. Else a test with a neighbour in memory would pass, and the
@@ -88,9 +92,11 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 		}
 	}
 	if to.mcp != "" {
-		return connect.NewClient(connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp), p.out(address)), nil
+		transport := connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp, connectmcp.WithLargestAnswer(p.bounds.answerOverMCP()))
+		return connect.NewClient(transport, p.out(address, p.bounds.hold)), nil
 	}
-	return connect.NewClient(connecthttp.NewTransport(neighbours, address), p.out(address)), nil
+	transport := connecthttp.NewTransport(neighbours, address, p.bounds.codecs(), p.bounds.largest())
+	return connect.NewClient(transport, p.out(address, nil)), nil
 }
 
 // noNeighbour leaves out what may be a secret: the error may stand in a log.

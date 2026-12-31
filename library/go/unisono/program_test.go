@@ -40,8 +40,9 @@ import (
 
 const (
 	// What a caller sent, as an error or a panic would quote it.
-	private = "somebody@example.test"
-	getBook = "/library.books.v1.BooksService/GetBook"
+	private  = "somebody@example.test"
+	getBook  = "/library.books.v1.BooksService/GetBook"
+	takeCopy = "/library.books.v1.CopiesService/TakeCopy"
 )
 
 // proxied is whether a call has come to the proxy that the environment names.
@@ -199,6 +200,10 @@ func (a asks) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*bo
 
 func wanted(id string) *booksv1.GetBookRequest {
 	return booksv1.GetBookRequest_builder{Id: &id}.Build()
+}
+
+func wantedCopy(id string) *booksv1.TakeCopyRequest {
+	return booksv1.TakeCopyRequest_builder{Id: &id}.Build()
 }
 
 // open gives the address of a program that has these components open.
@@ -984,6 +989,7 @@ func post(t *testing.T, address, form, text string) string {
 		t.Fatal(err)
 	}
 	request.Header.Set("Content-Type", form)
+	request.Header.Set("Accept", "application/json, text/event-stream")
 	return answerTo(t, request)
 }
 

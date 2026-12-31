@@ -8,18 +8,21 @@ import (
 	"sync"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/amsokol/unisono/library/go/unisono/internal/problem"
 )
 
-// out lets the extensions follow a call that goes out to a neighbour, and add to it. The address is that of
-// the program of the neighbour, and "" when it is this one.
-func (p *Program) out(address string) connect.ClientInterceptor {
+// out lets the extensions follow a call that goes out to a neighbour, and add to it. The address is that of the program
+// of the neighbour, and "" when it is this one. holds looks at the answer, when nothing has done so before it was read.
+func (p *Program) out(address string, holds func(proto.Message) error) connect.ClientInterceptor {
 	return func(next connect.ClientFunc) connect.ClientFunc {
-		if len(p.extensions) == 0 {
-			return next
-		}
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+			end := func() {}
+			if _, limited := ctx.Deadline(); !limited {
+				// It comes from outside of any call, and nothing else would end it when the neighbour falls silent.
+				ctx, end = context.WithTimeout(ctx, p.bounds.atMost)
+			}
 			info, _ := connect.CallInfoForClientContext(ctx)
 			call := &Outgoing{Path: spec.Procedure, Address: address, Header: info.RequestHeader()}
 			followers, restore := newFollowers(ctx, spec.Procedure), ownHeaders(call.Header)
@@ -33,9 +36,10 @@ func (p *Program) out(address string) connect.ClientInterceptor {
 				said = said.WithRemote()
 				followers.ended(said)
 				restore()
+				end()
 				return nil, said
 			}
-			return &sent{stream, followers, restore}, nil
+			return &sent{stream, followers, restore, end, holds}, nil
 		}
 	}
 }
@@ -79,6 +83,8 @@ type sent struct {
 
 	followers *followers
 	restore   func()
+	end       context.CancelFunc
+	holds     func(proto.Message) error
 }
 
 func (s *sent) Send(message any) error {
@@ -98,6 +104,12 @@ func (s *sent) unlessBroken(err error) error {
 
 func (s *sent) Receive(message any) error {
 	err := s.ClientStream.Receive(message)
+	if answer, isMessage := message.(proto.Message); err == nil && isMessage && s.holds != nil {
+		err = s.holds(answer)
+	}
+	if err = sized(err); err == errTooLarge { //nolint:errorlint // It is this one, or none.
+		err = errTooLarge.WithRemote()
+	}
 	s.followers.ended(named(err))
 	return err
 }
@@ -107,5 +119,6 @@ func (s *sent) Close() error {
 	err := s.ClientStream.Close()
 	s.followers.ended(ended(context.Canceled))
 	s.restore()
+	s.end()
 	return err
 }
