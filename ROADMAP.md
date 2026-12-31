@@ -41,18 +41,19 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ### 5. An agent sees only what is for whoever asks
 
-- [ ] _Show first:_ **an extension says which tools and events whoever asks gets to see.** A reader finds "lend a book" and "my loans" in the list, and the head of the library "write off a book" too. Now both get the same list: the agent offers a reader what they may not do and is refused, and the model reads descriptions that are of no use to it.
-  - **It is asked once for the whole list,** with what the extensions know of whoever asks, who may be a stranger too, and it answers for each method. The answer may lie in another program. When several extensions answer, a method is shown that none of them hides. Where none answers, all stays as it is.
-  - **To see a method and to call it are two rights.** An account that collects the tools of all programs into a register sees every one and may call none. Whoever may call a method sees it too, but whoever sees it may not always call it. So the list asks for the first right, and the call for the second.
-  - **unisono knows no roles and no rights.** It asks, and leaves out what is hidden. That whoever may call also sees, is known to whoever decides, and not to unisono. One extension can ask for both: [rights as an extension](#what-waits-for-its-case).
-  - **What is hidden is missing from `tools/list`, `events/list` and the instructions.** The instructions are the comments of the services, so the comment of a service goes when nothing of it is left to see. No sentence is cut out of one: what only some may read does not belong into the comment of a service that others see.
-  - **To hide is not to protect,** and ARCHITECTURE.md has to say so. A hidden tool can be called by its name. The call passes the extensions as before, and they refuse it.
-  - **When whoever decides does not answer, that is an error,** also for the instructions, and never the whole list.
-  - **The list says that it is for one person and may change at any time:** `cacheScope` is `private` and [`ttlMs`](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching) is 0. rmcp 3.17.0 says both by itself, go-sdk 1.9.1 says `public`. So an agent hears of a new right when it asks again, and a call without the right is refused until then. Look first when Claude Code asks again. Word of the change, `list_changed`, needs a stream that stays open and somebody who tells the program: that waits for its case.
-  - **Rust and Go get it together, after [Go 5](#go-5-sign-in),** because it needs the extensions and the sign-in. The events in Go come with Go 8 and are hidden from then on. The two packages for MCP can do it without the framework too.
-  - **Two lines below change with it:** that on several addresses of MCP, and the last one of [the table](#what-an-agent-can-use), for the list then changes without a new version.
+- [x] **An extension says which tools and events whoever asks gets to see,** `visible_in_mcp` in Rust and `VisibleInMCP` in Go: [an extension](ARCHITECTURE.md#an-extension). Before, everybody got the same list: an agent offered a reader what they may not do and was refused, and the model read descriptions that were of no use to it. The events in Go come with Go 8 and are hidden from then on.
 
-  **Done when** in both languages two people sign in to one program and see different lists and instructions; a hidden tool that is called by its name is refused by the extension; a third account sees all of them, and each call of it is refused; an error comes, and not the whole list, when whoever decides is silent; and a program that hides nothing answers as it did.
+### 6. An extension gives no words of a neighbour on
+
+- [ ] **In Rust an error of a neighbour that `intercept_head` gives on goes out in other words,** as one that the logic gives on does, and the log says which it was. Now whoever calls reads what the neighbour has said to this program, and gets its headers, such as where to sign in. Seen on 2026-12-31 with an extension that asks a neighbour before the call is read. In Go it is so already, and in Rust for `visible_in_mcp`.
+
+  **Done when** an extension asks a neighbour that refuses, and whoever calls hears "internal" and nothing of the neighbour, for a method over each protocol and at the address of MCP. An error of the extension itself goes out as it does now.
+
+### 7. A method that panics is answered over MCP
+
+- [ ] **`connectrpc-mcp` answers "internal" when a service panics,** as `connectmcp` for Go does. Now rmcp loses its task, and whoever asks waits for ever. Seen on 2026-12-31 with a service of the tests. A program of the framework is not touched: it makes an error of a panic itself, next to the logic. What says which tools are shown, `Visible`, is caught already.
+
+  **Done when** a call of a tool whose service panics is answered in time, for an answer, for a task and for an event.
 
 ## Go: all that Rust has
 
@@ -60,7 +61,7 @@ A program, its components and the extensions, in Go. So far Go has the two descr
 
 **It is done when** a component in Go calls one in Rust and is called by it, and the example in Go passes the [tests from outside](tests/outside) as they are.
 
-- **It goes by the rules above,** from Go 1 to Go 11. Go 8 needs none of the others, so it can be done at any time, also by a second agent. After Go 5 comes [what an agent sees](#5-an-agent-sees-only-what-is-for-whoever-asks), for both languages.
+- **It goes by the rules above,** from Go 1 to Go 11. Go 8 needs none of the others, so it can be done at any time, also by a second agent.
 - **[ARCHITECTURE.md](ARCHITECTURE.md) is the measure.** What it says of a program holds for Go too. Where Go cannot do it, the owner hears of it before the code, and it is said there.
 - **Each test in [example/library/rust/tests](example/library/rust/tests) and in the crates gets its like in Go,** in the stage that brings what it looks at, or a word on why Go needs none.
 - **Nothing is shown first here.** An application takes each stage as soon as it is committed, from the folder or by the commit, and what it finds out there changes the interface. So each commit leaves something that an application can build with, and its message says what is new and what has changed for it.
@@ -169,7 +170,7 @@ It is of use at once to whoever takes `connectmcp` without the framework. go-sdk
 
 - [ ] **An agent that names a field which is not there** hears which fields there are.
 - [ ] **Tasks:** an agent hears by itself how long work ends, from `goes_on_in` in the contract.
-- [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking. An event that is [hidden from whoever asks](#5-an-agent-sees-only-what-is-for-whoever-asks) is not in the list.
+- [ ] **Events:** an agent hears by itself what has happened, from `event` in the contract, by asking. An event that is [hidden from whoever asks](ARCHITECTURE.md#an-extension) is not in the list.
 - [ ] **A message has 1 MiB at most,** when the server does not say another number. go-sdk takes 4.
 - [ ] **The place in a chain of calls stands in `_meta` too,** written and read.
 
@@ -226,8 +227,8 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | _Show first:_ a component says in its own words how its long work stands, such as "40 of 212 are done". Now an agent gets only the comment of the state. MCP has room for any text, `statusMessage` of a [task](https://modelcontextprotocol.io/extensions/tasks/overview), and Claude Code [shows it](https://code.claude.com/docs/en/mcp) in `/tasks`; whether the agent itself gets it is not tried. Proposed: an option marks one field of the answer, its text goes there while the work goes on, and without a text the comment does; a field that is no text or has no longest length is refused, and so is a second one | an application in which a person has to see how long work gets on |
 | Methods that stream | an application that needs one |
 | The two other ways in which MCP delivers [events](https://modelcontextprotocol.io/extensions/events/overview): a stream, and a call to an address of the agent. In a contract each is one more value of `unisono.mcp.v1.Delivery`, and the method that tells what is new stays as it is. The rule for changes that break has to learn then that a way is gone | an agent that does not ask, or for which every 5 seconds is too late |
-| Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address | tools for different people that have to stand apart, such as those of an administrator |
-| _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. It says too [what an agent gets to see](#5-an-agent-sees-only-what-is-for-whoever-asks). Decided: a method names the permission to call it, and may name another one to see it, in an option of its own. Without that one it is the same name, and the question says whether it is to see or to call, the `action` of AuthZEN, which also answers many questions at once. So most methods name one, and nothing breaks where the second is forgotten. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
+| Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address. Different people need none of it: each sees [what is for them](ARCHITECTURE.md#an-extension) | two components with a tool of the same name, or a person who wants to give an agent only a part of what they may use themselves |
+| _Decide:_ rights as an extension. A method names the permission that it needs, the extension asks whoever decides, before the work and by the protocol of [AuthZEN](https://openid.net/specs/authorization-api-1_0.html), and no answer is a refusal. It says too what an agent gets to see, by [`visible_in_mcp`](ARCHITECTURE.md#an-extension). Decided: a method names the permission to call it, and may name another one to see it, in an option of its own. Without that one it is the same name, and the question says whether it is to see or to call, the `action` of AuthZEN, which also answers many questions at once. So most methods name one, and nothing breaks where the second is forgotten. The kinds of callers, the roles and the rules about secrets stay with the application | a second application: with one alone its habits would pass for the standard |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
 | A program says how long it waits for an answer of the issuer. Now it is 3 seconds for each, a number in the code of the sign-in | an issuer that needs longer, or calls that cannot wait so long |
 | _Show first:_ the issuer gets `traceparent` with each question, so that its own steps stand in the chain of the call. Now it hears of no chain. This needs a new function of the library: the sign-in does not know the number of its own step, only `unisono-otel` does | an application whose issuer itself sends its steps to the same collector |
@@ -265,4 +266,4 @@ Claude Code is the measure for MCP: what it can take from a server, we want to g
 | A tool for which the person is asked every time | no | when an application needs it; an approval on a page of its own is safer |
 | Resources by `@`, prompts by `/` | no | not without a real case: methods give the same |
 | Skills from the server | no | not planned: when a skill is the same for everybody, Claude Code itself advises a plugin |
-| Word that the list of tools has changed | no | not planned: here it changes only with a new version of the program |
+| Word that the list of tools has changed | no | when somebody cannot wait for a new right until their agent connects again. The list changes with a new version of the program, and with [what a person gets to see](ARCHITECTURE.md#an-extension). The word needs a stream that stays open, and somebody who tells the program |

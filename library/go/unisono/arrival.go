@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
+
+	"github.com/amsokol/unisono/mcp/go/connectmcp"
 )
 
 // cameKey is where a call over the network keeps whether it has come to its method. One through memory comes
@@ -72,9 +75,13 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 			if trace, has := TraceOf(known); has {
 				inside = withTrace(inside, trace)
 			}
-			if _, err := p.enter(known, call); err != nil {
+			known, err := p.enter(known, call)
+			if err != nil {
 				return goesOut(ctx, p.mcp, err)
 			}
+			inside = connectmcp.WithVisible(inside, func(_ context.Context, methods []string) ([]string, error) {
+				return p.visible(known, methods)
+			})
 			if ctx.Err() != nil {
 				return ended(ctx.Err())
 			}
@@ -101,6 +108,35 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 		}
 		followers.ended(said)
 	})
+}
+
+// visible asks each extension which of these methods whoever has sent the message gets to see. It is told what the
+// extensions have found out of them.
+func (p *Program) visible(ctx context.Context, paths []string) ([]string, error) {
+	seen := make([]*Method, 0, len(paths))
+	for _, path := range paths {
+		seen = append(seen, p.methods[path])
+	}
+	if said := orBroke(ctx, p.mcp, func() error {
+		for _, extension := range p.extensions {
+			shown, err := extension.VisibleInMCP(ctx, slices.Clone(seen))
+			if err != nil {
+				return goesOut(ctx, p.mcp, err)
+			}
+			// What one has left out no other brings back.
+			seen = slices.DeleteFunc(seen, func(method *Method) bool {
+				return !slices.ContainsFunc(shown, func(shown *Method) bool { return shown.Path == method.Path })
+			})
+		}
+		return nil
+	}); said != nil {
+		return nil, said
+	}
+	paths = make([]string, 0, len(seen))
+	for _, method := range seen {
+		paths = append(paths, method.Path)
+	}
+	return paths, nil
 }
 
 // timeHeader is the one by which whoever calls over Connect says how many milliseconds they wait. MCP has no

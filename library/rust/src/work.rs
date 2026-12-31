@@ -127,7 +127,8 @@ impl Work {
     }
 }
 
-fn broken() -> ConnectError {
+/// What whoever calls hears when an extension has panicked.
+pub(crate) fn broken() -> ConnectError {
     ConnectError::internal("The call broke.")
 }
 

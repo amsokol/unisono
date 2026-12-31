@@ -46,6 +46,16 @@ type Extension interface {
 	// whoever made it gets this error as one of the way to the neighbour.
 	Send(ctx context.Context, header *connect.Header) error
 
+	// VisibleInMCP gives of these methods those that whoever asks gets to see as tools and events of MCP. It is
+	// asked when an agent wants a list of them, or what the program is about: once, for the whole list, with what
+	// the extensions have put into the context at the address of MCP. The next one gets what this one has left,
+	// so a method is shown that none of them leaves out.
+	//
+	// It protects nothing: whoever knows the name of a tool can call it, and is refused by InterceptHead as
+	// ever. With an error whoever asks gets this error, and no list. It says nothing of where to sign in: whoever
+	// has to do that is told so by InterceptHead at the address of MCP.
+	VisibleInMCP(ctx context.Context, methods []*Method) ([]*Method, error)
+
 	extension()
 }
 
@@ -135,5 +145,10 @@ func (BaseExtension) Refused(context.Context, *Call, error) {}
 
 // Send adds nothing.
 func (BaseExtension) Send(context.Context, *connect.Header) error { return nil }
+
+// VisibleInMCP leaves nothing out.
+func (BaseExtension) VisibleInMCP(_ context.Context, methods []*Method) ([]*Method, error) {
+	return methods, nil
+}
 
 func (BaseExtension) extension() {}

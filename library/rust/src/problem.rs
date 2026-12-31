@@ -105,6 +105,29 @@ fn find(error: &ConnectError) -> Option<(usize, ErrorInfo)> {
     })
 }
 
+/// What goes out in place of the error, when a neighbour has made it.
+pub(crate) fn in_other_words(error: &ConnectError) -> Option<ConnectError> {
+    neighbour::has_made(error).then(|| match error.code {
+        ErrorCode::Unavailable => {
+            ConnectError::unavailable("Something that the method needs does not answer.")
+        }
+        ErrorCode::DeadlineExceeded => {
+            ConnectError::deadline_exceeded("Something that the method needs took too long.")
+        }
+        _ => ConnectError::internal("Something that the method needs failed."),
+    })
+}
+
+/// What goes out in place of an error that an extension has given.
+pub(crate) fn of_an_extension(error: ConnectError) -> ConnectError {
+    let Some(other) = in_other_words(&error) else {
+        return error;
+    };
+    let (code, name) = (error.code.as_str(), name(&error));
+    error!(code, name, "an extension gave on an error of a neighbour");
+    other
+}
+
 /// Lets only those names out that the method declares, and says of which service they are, also when
 /// the logic has one from an extension.
 ///
@@ -130,18 +153,10 @@ impl Interceptor for Problems {
         let Err(error) = &mut answer else {
             return answer;
         };
-        if neighbour::has_made(error) {
+        if let Some(other) = in_other_words(error) {
             let (code, name) = (error.code.as_str(), name(error));
             error!(code, name, "the logic gave on an error of a neighbour");
-            return Err(match error.code {
-                ErrorCode::Unavailable => {
-                    ConnectError::unavailable("Something that the method needs does not answer.")
-                }
-                ErrorCode::DeadlineExceeded => ConnectError::deadline_exceeded(
-                    "Something that the method needs took too long.",
-                ),
-                _ => ConnectError::internal("Something that the method needs failed."),
-            });
+            return Err(other);
         }
         let Some((place, mut info)) = find(error) else {
             return answer;

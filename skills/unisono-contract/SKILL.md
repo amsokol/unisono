@@ -17,6 +17,7 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 ## What a method says
 
 - **Who may call it:** `(unisono.signin.v1.callers)`, always.
+- **For whom it is,** when not everybody who is signed in may call it: with the option that the application has for rights. Its extension refuses the others, and can leave the tool out of the list that their agents get. unisono has no such option of its own.
 - **That it only reads:** `idempotency_level = NO_SIDE_EFFECTS`, and only when it changes nothing at all. Such a method is dropped in the middle when its caller hangs up.
 - **What it is for:** the comment says what it does, when to use it, and which method gives what it asks for. An agent chooses by it.
 - **The errors that a caller acts on,** and no others: `(unisono.problem.v1.problems)`. A name says what is wrong, `NO_COPY_LEFT`, and not what to do.
@@ -48,6 +49,7 @@ A person does not watch the screens any more: they tell their agent what they ca
 - **A field of an answer that is always there, without `required`.** Every caller then handles its absence, and nobody notices when it is gone.
 - **An enum for a list that grows all the time.** One more value breaks nobody, but every caller has to learn it. Such a list is data: a string, and a method that gives the list.
 - **`in` or `const` at an enum of an answer.** It promises that no other value ever comes. To keep out the zero, write `not_in: [0]`.
+- **A secret in the comment of a service.** Every agent that sees one of its tools or events is told the whole comment, so what only some may know does not stand there.
 - **Everything as a tool.** An agent gets whole tasks, not the steps of one.
 - **A method that waits for a person, or for minutes.** The call ends before. It begins the work and says so.
 - **An error for work that has ended badly.** The end is a state, also a bad one. An error of the method that tells how the work stands only means that it could not tell.

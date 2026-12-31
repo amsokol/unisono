@@ -11,7 +11,7 @@ mod program {
         num::NonZeroU32,
         process,
         sync::{
-            Arc, Mutex,
+            Arc, Mutex, OnceLock,
             atomic::{AtomicUsize, Ordering::Relaxed},
         },
         time::{Duration, Instant},
@@ -1243,6 +1243,64 @@ mod program {
             "{said}"
         );
         assert!(!said.contains("Somebody"), "{said}");
+    }
+
+    /// Whoever asks for the tools does not hear why there is no list, and here is where to look.
+    #[tokio::test]
+    async fn the_log_says_why_an_agent_got_no_list() {
+        /// Asks a neighbour who sees what, and that one is broken.
+        #[derive(Clone, Default)]
+        struct Shows(Arc<OnceLock<BooksServiceClient<Neighbour>>>);
+        impl Interceptor for Shows {}
+        #[async_trait]
+        impl Extension for Shows {
+            async fn visible_in_mcp(
+                &self,
+                _: &Extensions,
+                methods: Vec<Arc<Method>>,
+            ) -> Result<Vec<Arc<Method>>, ConnectError> {
+                let asked = GetBookRequest::default().with_id("gone");
+                self.0.get().unwrap().get_book(asked).await?;
+                Ok(methods)
+            }
+        }
+
+        let Some(said) = said_by("the_log_says_why_an_agent_got_no_list") else {
+            let shows = Shows::default();
+            let extensions: Vec<Arc<dyn Extension>> =
+                vec![Arc::new(log::Calls::new()), Arc::new(shows.clone())];
+            let running = Running::start_as(extensions, |program| {
+                let books = program.component(Arc::new(Logic).register(Router::new()))?;
+                let client = program.nearby(&books).client(BooksServiceClient::new);
+                assert!(shows.0.set(client).is_ok());
+                Ok(books)
+            });
+            let running = running.await;
+            let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+            let call = running.post("/mcp", list.to_string());
+            let answer = call.header("traceparent", PARENT).send().await.unwrap();
+            assert_eq!(answer.status(), 503);
+            return;
+        };
+        let lines: Vec<_> = lines_of(&said).collect();
+        let why = "an extension gave on an error of a neighbour";
+        let line = lines.iter().find(|line| line["message"] == why).unwrap();
+        let call = &line["spans"][0];
+        assert_eq!(line["code"], "unavailable", "{said}");
+        assert_eq!(line["target"], "unisono::problem", "{said}");
+        assert_eq!(
+            (&call["method"], &call["trace"]),
+            (&json!("/mcp"), &json!(NUMBER)),
+            "{said}"
+        );
+        // The message is a call too, and its line says how it ended.
+        let ended = lines.iter().any(|line| {
+            line["spans"][0]["method"] == "/mcp"
+                && line["message"] != why
+                && line["code"] == "unavailable"
+        });
+        assert!(ended, "{said}");
+        assert!(!said.contains(PRIVATE), "{said}");
     }
 
     #[tokio::test]

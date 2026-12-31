@@ -35,6 +35,7 @@ use crate::{
     panic::Panics,
     places::Places,
     problem::Problems,
+    visible::Asks,
     work::Work,
 };
 
@@ -473,12 +474,19 @@ async fn pass(
         }
     };
     parts.extensions.insert(place);
+    let asks = Asks::new(program, head.extensions().clone(), until);
+    parts.extensions.insert(asks.visible());
     // The method learns how much of the time is left.
     let left = until.saturating_duration_since(Instant::now());
     say_time(&mut parts.headers, left);
     let answer = next.run(Request::from_parts(parts, message.into()));
     let answer = timeout(program.bounds.at_most, answer).await;
-    answer.map_err(|_| ConnectError::deadline_exceeded("The call took too long."))
+    let answer = answer.map_err(|_| took_too_long())?;
+    asks.failed().map_or(Ok(answer), Err)
+}
+
+pub(crate) fn took_too_long() -> ConnectError {
+    ConnectError::deadline_exceeded("The call took too long.")
 }
 
 /// The header by which whoever calls over Connect says how many milliseconds they wait.

@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'MCP for Go no longer promises to tell an agent when its list of tools changes, listChanged, nor to send it lines of a log, logging: it never did either. An agent that asks for the list again gets the new one, as before.'
+time: 2026-12-31T02:42:45.696784639+01:00

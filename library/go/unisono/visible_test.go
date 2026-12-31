@@ -1,0 +1,258 @@
+package unisono_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
+	"github.com/amsokol/unisono/library/go/unisono"
+)
+
+// What an agent gets to see of a program.
+
+// shows is an extension that answers in its own way what of these methods is seen.
+type shows struct {
+	unisono.BaseExtension
+
+	seen *seen
+	name string
+	says func(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error)
+}
+
+type enteredKey struct{}
+
+func (s shows) InterceptHead(ctx context.Context, _ *unisono.Call) (context.Context, error) {
+	return context.WithValue(ctx, enteredKey{}, "entered"), nil
+}
+
+func (s shows) VisibleInMCP(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+	names := make([]string, 0, len(methods))
+	for _, method := range methods {
+		names = append(names, method.Path[strings.LastIndex(method.Path, "/")+1:])
+	}
+	slices.Sort(names)
+	s.seen.note(s.name + " " + ctx.Value(enteredKey{}).(string) + ": " + strings.Join(names, " "))
+	return s.says(ctx, methods)
+}
+
+func ordered(server *connect.Server) {
+	booksv1.RegisterOrdersServiceHandler(server, booksv1.UnimplementedOrdersServiceHandler{})
+}
+
+// asksMCP sends a message without parameters to the address of MCP.
+func asksMCP(t *testing.T, address, method string, params string) string {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+"/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	request.Header.Set("Content-Type", "application/json")
+	return answerTo(t, request)
+}
+
+const greeting = `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"agent","version":"1"}}`
+
+// toolsAndWords are the names of the tools, and the first words of what the program is about.
+func toolsAndWords(t *testing.T, address string) string {
+	t.Helper()
+	var list struct {
+		Result struct {
+			Tools        []struct{ Name string }
+			Instructions string
+		}
+	}
+	var names []string
+	for method, params := range map[string]string{"tools/list": "{}", "initialize": greeting} {
+		said := asksMCP(t, address, method, params)
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(said, "200 application/json ")), &list); err != nil {
+			t.Fatalf("%s: %v", said, err)
+		}
+	}
+	for _, tool := range list.Result.Tools {
+		names = append(names, tool.Name)
+	}
+	for part := range strings.SplitSeq(list.Result.Instructions, "\n\n") {
+		first, _, _ := strings.Cut(strings.TrimPrefix(part, "The "), " ")
+		names = append(names, first)
+	}
+	return strings.Join(names, " ")
+}
+
+func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {
+	t.Parallel()
+	const everything = "FindBooks GetBook GetOrder OrderBook"
+	// left gives back the methods with these names, and all at once whatever another one has left out.
+	var known []*unisono.Method
+	left := func(names string) func(context.Context, []*unisono.Method) ([]*unisono.Method, error) {
+		return func(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+			if known == nil {
+				known = slices.Clone(methods)
+			}
+			var found []*unisono.Method
+			for _, method := range known {
+				if slices.Contains(strings.Fields(names), method.Path[strings.LastIndex(method.Path, "/")+1:]) {
+					found = append(found, method)
+				}
+			}
+			// What it was given is its own.
+			clear(methods)
+			return found, nil
+		}
+	}
+	for _, one := range []struct{ first, second, given, sees string }{
+		{everything, everything, everything, everything + " books wishes"},
+		{"GetBook GetOrder OrderBook", everything, "GetBook GetOrder OrderBook", "GetBook GetOrder OrderBook books wishes"},
+		{"GetBook GetOrder", "FindBooks GetBook", "GetBook GetOrder", "GetBook books"},
+		{"GetOrder", "GetBook", "GetOrder", " "},
+		{"", everything, "", " "},
+	} {
+		known = nil
+		noted := &seen{}
+		program := around(t, shows{seen: noted, name: "first", says: left(one.first)}, shows{seen: noted, name: "second", says: left(one.second)})
+		address := open(t, program, component(t, program, logic{}.books, ordered))
+		if sees := toolsAndWords(t, address); strings.TrimSpace(sees) != strings.TrimSpace(one.sees) {
+			t.Errorf("%q and then %q: an agent sees %q", one.first, one.second, sees)
+		}
+		// Once for the list, and once for what the program is about.
+		noted.expect(t, one.first, "first entered: "+everything, "second entered: "+one.given,
+			"first entered: "+everything, "second entered: "+one.given)
+		// A tool that is hidden is called as ever: whether it may be, is asked elsewhere.
+		if said := asksMCP(t, address, "tools/call", `{"name":"FindBooks","arguments":{}}`); !strings.HasPrefix(said, "200 ") || strings.Contains(said, "no such tool") {
+			t.Error(said)
+		}
+	}
+}
+
+// Else an agent would get the whole list, or one that is empty, for the time in which nobody can say it.
+func TestAnAgentGetsNoListWhenNobodyCanSayWhatItSees(t *testing.T) {
+	t.Parallel()
+	type says = func(context.Context, []*unisono.Method) ([]*unisono.Method, error)
+	for _, one := range []struct {
+		says         says
+		said, listen string
+	}{
+		{func(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+			return methods, connect.NewError(connect.CodeUnavailable, "Nobody can say what you may see.")
+		}, `503 application/json {"code":"unavailable","message":"Nobody can say what you may see."}`, "/mcp unavailable"},
+		{func(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+			return methods, connect.NewError(connect.CodeDataLoss, private).WithRemote()
+		}, `500 application/json {"code":"internal","message":"Something that the method needs failed."}`, "/mcp internal"},
+		{
+			func(context.Context, []*unisono.Method) ([]*unisono.Method, error) { return nil, errors.New(private) },
+			`500 application/json {"code":"unknown"}`, "/mcp unknown",
+		},
+		{
+			func(context.Context, []*unisono.Method) ([]*unisono.Method, error) { panic(private) },
+			`500 application/json {"code":"internal","message":"The call broke."}`, "/mcp internal",
+		},
+		{func(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+			<-ctx.Done()
+			return methods, ctx.Err()
+		}, `504 application/json {"code":"deadline_exceeded","message":"The call took too long."}`, "/mcp stopped deadline_exceeded"},
+	} {
+		noted := &seen{}
+		program := around(t, follows{seen: noted}, shows{seen: &seen{}, says: one.says})
+		address := open(t, program, component(t, program, logic{}.books))
+		for method, params := range map[string]string{"tools/list": "{}", "initialize": greeting} {
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+"/mcp",
+				strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Accept", "application/json, text/event-stream")
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Connect-Timeout-Ms", "500")
+			begun := time.Now()
+			if said := answerTo(t, request); said != one.said || time.Since(begun) > 3*time.Second {
+				t.Errorf("%s: %s", method, said)
+			}
+			noted.expect(t, one.listen, one.listen)
+		}
+	}
+	if said := logged.lines(t, map[string]string{"part": "unisono/problem", "method": "/mcp", "code": "data_loss"}); len(said) != 2 {
+		t.Errorf("the log does not say why: %v", said)
+	}
+}
+
+// Who may do what may be known to a neighbour, and it has to learn who asks, as with any other call.
+func TestANeighbourIsAskedInTheNameOfWhoeverAsks(t *testing.T) {
+	t.Parallel()
+	program := around(t, names{})
+	for way, neighbour := range everyWay(t, program, component(t, program, whose{}.component)) {
+		reader := booksv1.NewBooksServiceClient(neighbour)
+		var asked, limited atomic.Value
+		showing := around(t, names{}, shows{seen: &seen{}, says: func(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+			answer, err := reader.GetBook(ctx, wanted("good"))
+			asked.Store(answer.GetBook().GetTitle())
+			until, has := ctx.Deadline()
+			limited.Store(has && time.Until(until) <= 5*time.Second)
+			// What the extension gives may be made anew.
+			one := *methods[0]
+			return []*unisono.Method{&one}, err
+		}})
+		address := open(t, showing, component(t, showing, logic{}.books))
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range map[string]string{
+			"Accept": "application/json, text/event-stream", "Content-Type": "application/json", "Name": "ann", "Connect-Timeout-Ms": "5000",
+		} {
+			request.Header.Set(name, value)
+		}
+		if said := answerTo(t, request); strings.Count(said, `"inputSchema"`) != 1 {
+			t.Errorf("%s: %s", way, said)
+		}
+		if asked.Load() != "ann>/mcp>"+getBook || limited.Load() != true {
+			t.Errorf("%s: it was asked in the name of %v, and in the time of the message: %v", way, asked.Load(), limited.Load())
+		}
+	}
+}
+
+func TestNobodyIsAskedAnyLongerWhenTheAgentHangsUp(t *testing.T) {
+	t.Parallel()
+	asked, ended := make(chan struct{}), make(chan error)
+	noted := &seen{}
+	program := around(t, follows{seen: noted}, shows{seen: &seen{}, says: func(ctx context.Context, _ []*unisono.Method) ([]*unisono.Method, error) {
+		asked <- struct{}{}
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return nil, ctx.Err()
+	}})
+	address := open(t, program, component(t, program, logic{}.books))
+	for method, params := range map[string]string{"tools/list": "{}", "initialize": greeting} {
+		ctx, leave := context.WithCancel(t.Context())
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, address+"/mcp",
+			strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set("Content-Type", "application/json")
+		go func() { <-asked; leave() }()
+		if response, err := http.DefaultClient.Do(request); err == nil {
+			_ = response.Body.Close()
+			t.Errorf("%s: it was answered", method)
+		}
+		select {
+		case why := <-ended:
+			if !errors.Is(why, context.Canceled) {
+				t.Errorf("%s: %v", method, why)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: it is still asked", method)
+		}
+		noted.expect(t, method, "/mcp stopped canceled")
+	}
+}

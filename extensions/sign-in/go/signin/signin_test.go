@@ -16,6 +16,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -665,4 +666,102 @@ func TestAnAgentFindsTheDocumentByTheAddressOfMCP(t *testing.T) {
 			t.Errorf("%+v", settings)
 		}
 	}
+}
+
+// rights is an extension of an application: who may call a method, and who sees that it is there, stands in the token.
+type rights struct{ unisono.BaseExtension }
+
+func (rights) InterceptHead(ctx context.Context, call *unisono.Call) (context.Context, error) {
+	if call.Method == nil || has(ctx, "calls", call.Method) {
+		return ctx, nil
+	}
+	return ctx, connect.NewError(connect.CodePermissionDenied, "You may not do this.")
+}
+
+func (rights) VisibleInMCP(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+	var seen []*unisono.Method
+	for _, method := range methods {
+		if has(ctx, "calls", method) || has(ctx, "sees", method) {
+			seen = append(seen, method)
+		}
+	}
+	return seen, nil
+}
+
+func has(ctx context.Context, right string, method *unisono.Method) bool {
+	caller, err := signin.CallerOf(ctx)
+	if err != nil {
+		return false
+	}
+	methods, _ := caller.Claims[right].([]any)
+	return slices.Contains(methods, any(method.Path[strings.LastIndex(method.Path, "/")+1:]))
+}
+
+// To see a method and to call it are two rights: whoever collects the tools of all programs sees them, and calls none.
+func TestTwoPeopleSeeDifferentTools(t *testing.T) {
+	t.Parallel()
+	issuer := startIssuer(t)
+	program, signIn := newProgram(t, issuer, rights{})
+	address := serve(t, program, put(t, program, func(server *connect.Server) {
+		booksv1.RegisterBooksServiceHandler(server, booksv1.UnimplementedBooksServiceHandler{})
+		booksv1.RegisterOrdersServiceHandler(server, booksv1.UnimplementedOrdersServiceHandler{})
+	}), signIn) + "/mcp"
+	const books, orders = "The books of the library", "The wishes for books"
+	for who, one := range map[string]struct {
+		calls, sees   []string
+		tools, called string
+		about         []string
+	}{
+		"a reader":      {[]string{"FindBooks"}, nil, "FindBooks", "FindBooks", []string{books}},
+		"an orderer":    {[]string{"FindBooks", "OrderBook"}, nil, "FindBooks OrderBook", "FindBooks OrderBook", []string{books, orders}},
+		"the register":  {nil, []string{"FindBooks", "GetBook", "OrderBook", "GetOrder"}, "FindBooks GetBook GetOrder OrderBook", "", []string{books, orders}},
+		"whoever comes": {nil, nil, "", "", nil},
+	} {
+		claims := issuer.Claims()
+		claims["calls"], claims["sees"] = one.calls, one.sees
+		agent := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil)
+		session, err := agent.Connect(t.Context(), &mcp.StreamableClientTransport{
+			Endpoint: address, DisableStandaloneSSE: true, HTTPClient: &http.Client{Transport: bearer(key().Sign(claims))},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		about := session.InitializeResult().Instructions
+		for _, words := range []string{books, orders} {
+			if strings.Contains(about, words) != slices.Contains(one.about, words) {
+				t.Errorf("%s is told %q", who, about)
+			}
+		}
+		list, err := session.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tools, called []string
+		for _, tool := range list.Tools {
+			tools = append(tools, tool.Name)
+		}
+		// Whoever has heard of a tool elsewhere is refused by the same extension.
+		for _, name := range []string{"FindBooks", "GetBook", "GetOrder", "OrderBook"} {
+			answer, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text, _ := answer.Content[0].(*mcp.TextContent); !answer.IsError || !strings.HasPrefix(text.Text, "permission_denied: ") {
+				called = append(called, name)
+			}
+		}
+		if strings.Join(tools, " ") != one.tools || strings.Join(called, " ") != one.called {
+			t.Errorf("%s sees %q and calls %q", who, tools, called)
+		}
+		_ = session.Close()
+	}
+}
+
+// bearer sends every call with this token.
+type bearer string
+
+func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	request.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(request)
 }

@@ -14,9 +14,11 @@ mod events;
 mod input;
 mod server;
 mod tasks;
+mod visible;
 
 pub use client::McpTransport;
 pub use server::{LARGEST_MESSAGE, Server, ToolError};
+pub use visible::Visible;
 
 /// The key in `_meta` under which the description of a tool names its method, and so does the call of
 /// a program: `/library.books.v1.BooksService/GetBook`. By it a method is known also when it is no

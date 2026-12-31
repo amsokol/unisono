@@ -1,5 +1,7 @@
 //! What carries out the options of the contracts.
 
+use std::sync::Arc;
+
 use connectrpc::{ConnectError, Interceptor, RequestHead, async_trait};
 use http::{Extensions, HeaderMap};
 
@@ -70,5 +72,26 @@ pub trait Extension: Interceptor {
     /// `intercept_unary`.
     async fn refused(&self, head: &RequestHead<'_>, error: &ConnectError) {
         let _ = (head, error);
+    }
+
+    /// Gives of these methods those that whoever asks gets to see as tools and events of MCP. It is
+    /// asked when an agent wants a list of them, or what the program is about: once, for the whole
+    /// list, with what the interceptors know of the message at the address of MCP. The next extension
+    /// gets what this one has left, so a method is shown that none of them leaves out. A neighbour that
+    /// it calls is asked in the name of whoever asks.
+    ///
+    /// It protects nothing: whoever knows the name of a tool can call it, and is refused by
+    /// `intercept_head` as ever.
+    ///
+    /// # Errors
+    ///
+    /// When nobody can say it. Whoever asks gets this error, and no list.
+    async fn visible_in_mcp(
+        &self,
+        asking: &Extensions,
+        methods: Vec<Arc<Method>>,
+    ) -> Result<Vec<Arc<Method>>, ConnectError> {
+        let _ = asking;
+        Ok(methods)
     }
 }

@@ -1,9 +1,9 @@
 //! The side that answers.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     convert::Infallible,
-    future::{pending, ready},
+    future::pending,
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -31,9 +31,9 @@ use rmcp::{
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
         CreateTaskResult, CustomRequest, CustomResult, DiscoverResult, ErrorCode as McpErrorCode,
-        GetTaskParams, GetTaskResult, Implementation, JsonObject, ListToolsResult, MetaObject,
-        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
-        UpdateTaskParams,
+        GetTaskParams, GetTaskResult, Implementation, InitializeRequestParams, InitializeResult,
+        JsonObject, ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion,
+        ServerCapabilities, ServerConfig, Tool, UpdateTaskParams,
     },
     service::RequestContext,
     transport::{
@@ -52,6 +52,7 @@ use crate::{
     events::{self, Delivery, Event, Poll},
     input::unknown_field,
     tasks::{GoesOn, Id},
+    visible::Visible,
 };
 
 /// The most bytes that a message may bring, when the server does not say it. It is read into JSON
@@ -79,7 +80,7 @@ pub enum ToolError {
 pub struct Server {
     itself: Implementation,
     /// What an agent is told before it looks at any tool: of each service that has some.
-    about: Vec<String>,
+    about: Vec<Told>,
     /// In the order in which they were given.
     tools: Vec<Tool>,
     /// The path of the method that each tool is.
@@ -91,6 +92,14 @@ pub struct Server {
     /// Every method by its path, also one that is no tool.
     methods: HashMap<String, Methods>,
     largest_message: usize,
+}
+
+/// A service with something for agents.
+#[derive(Clone)]
+struct Told {
+    instructions: String,
+    /// The paths of its methods that are tools or events, each once.
+    methods: Vec<String>,
 }
 
 /// What answers the calls of Connect.
@@ -124,7 +133,8 @@ impl Server {
     /// `ConnectRpcService`, alone or with layers of tower around it. Those are tools that the
     /// description names, which may speak of more. The others an agent does not hear of, and a
     /// program with the transport of this crate calls them too. What the contract says of a service
-    /// that has tools or events is a part of the instructions of the server.
+    /// that has tools or events is a part of the instructions of the server. Whoever stands before the
+    /// server can leave some of it out for whoever asks, with [`Visible`].
     ///
     /// The description may say that the work of a tool goes on after the answer, and which other method
     /// tells how it stands. A client that knows the tasks of MCP gets one then, and each time that it
@@ -176,8 +186,7 @@ impl Server {
             .map(|path| (format!("/{}", path.as_ref()), service.clone()))
             .collect();
         for tool in read.tools {
-            let method = tool.meta.as_ref().and_then(|meta| meta.get(METHOD));
-            let path = method.and_then(Value::as_str).ok_or_else(|| {
+            let path = method_of(&tool).ok_or_else(|| {
                 ToolError::Description(format!("{} does not name its method", tool.name))
             })?;
             if !added.contains_key(path) {
@@ -209,11 +218,21 @@ impl Server {
             self.events.push(event);
         }
         for About { name, instructions } in read.services {
-            let methods = format!("/{name}/");
-            let events = self.events.iter().map(|event| &event.method);
-            let mut told = self.paths.values().chain(events);
-            if told.any(|path| added.contains_key(path) && path.starts_with(&methods)) {
-                self.about.push(instructions);
+            let service = format!("/{name}/");
+            let events = self.events.iter().map(|event| &*event.method);
+            let told = self.tools.iter().filter_map(method_of).chain(events);
+            let mut methods: Vec<String> = Vec::new();
+            for path in told {
+                let is_its_own = added.contains_key(path) && path.starts_with(&service);
+                if is_its_own && !methods.iter().any(|method| method == path) {
+                    methods.push(path.to_owned());
+                }
+            }
+            if !methods.is_empty() {
+                self.about.push(Told {
+                    instructions,
+                    methods,
+                });
             }
         }
         self.methods.extend(added);
@@ -248,6 +267,11 @@ impl Server {
     }
 }
 
+/// The path of the method that the tool is.
+fn method_of(tool: &Tool) -> Option<&str> {
+    tool.meta.as_ref()?.get(METHOD)?.as_str()
+}
+
 /// What the description says of the work of a tool that goes on after the answer.
 fn goes_on(tool: &Tool) -> Result<Option<GoesOn>, ToolError> {
     let said = tool.meta.as_ref().and_then(|meta| meta.get(GOES_ON));
@@ -258,10 +282,19 @@ fn goes_on(tool: &Tool) -> Result<Option<GoesOn>, ToolError> {
     })
 }
 
-/// That whoever calls has to sign in. MCP wants it as an answer of HTTP and not of the tool, or an
-/// agent does not begin to sign in.
+/// What is told as an answer of HTTP and not of MCP: that whoever calls has to sign in, or an agent does not
+/// begin to, and that nobody can say what they get to see.
 #[derive(Clone, Default)]
 struct Refused(Arc<Mutex<Option<ConnectError>>>);
+
+impl Refused {
+    /// Lets the message of whoever has asked be answered with this error.
+    fn with(asked: Option<&Parts>, error: &ConnectError) {
+        if let Some(refused) = asked.and_then(|asked| asked.extensions.get::<Self>()) {
+            *refused.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(error.clone());
+        }
+    }
+}
 
 async fn refuse_strangers(mut request: Request, next: Next) -> Response {
     let refused = Refused::default();
@@ -282,39 +315,51 @@ async fn refuse_strangers(mut request: Request, next: Next) -> Response {
 struct Handler(Arc<Server>);
 
 impl ServerHandler for Handler {
+    /// Without what the services say of themselves: that depends on who asks.
     fn get_info(&self) -> ServerConfig {
         let mut can = ServerCapabilities::builder().enable_tools();
         if !self.0.goes_on.is_empty() {
             can = can.enable_tasks();
         }
-        let config = ServerConfig::new(can.build()).with_server_info(self.0.itself.clone());
-        if self.0.about.is_empty() {
-            return config;
-        }
-        config.with_instructions(self.0.about.join("\n\n"))
+        ServerConfig::new(can.build()).with_server_info(self.0.itself.clone())
+    }
+
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        // As rmcp does it.
+        context.peer.set_peer_info(request.clone());
+        let mut config = self.negotiate_initialize(&request)?;
+        config.instructions = self.instructions(&context).await?;
+        Ok(config)
     }
 
     /// Whoever asks this speaks a version that has events. An older one is greeted by `initialize`, and
     /// is told of none.
-    fn discover(
+    async fn discover(
         &self,
-        _: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<DiscoverResult, ErrorData>> + Send {
+        context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, ErrorData> {
         let mut config = self.get_info();
+        config.instructions = self.instructions(&context).await?;
         if !self.0.events.is_empty() {
             let extensions = config.capabilities.extensions.get_or_insert_default();
             extensions.insert(events::EXTENSION.to_owned(), JsonObject::new());
         }
         let versions = self.supported_protocol_versions().into_owned();
-        ready(Ok(DiscoverResult::from_server_info(versions, config)))
+        Ok(DiscoverResult::from_server_info(versions, config))
     }
 
-    fn list_tools(
+    async fn list_tools(
         &self,
         _: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> + Send {
-        ready(Ok(ListToolsResult::with_all_items(self.0.tools.clone())))
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let method = |tool: &Tool| method_of(tool).map(str::to_owned).into_iter().collect();
+        let tools = shown(&self.0.tools, method, &context).await?;
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -409,8 +454,10 @@ impl ServerHandler for Handler {
         let delivery = match &*method {
             _ if self.0.events.is_empty() || is_older(&context) => None,
             "events/list" => {
-                let all: Vec<_> = self.0.events.iter().map(|event| &event.described).collect();
-                let all = json!({ "resultType": "complete", "events": all });
+                let method = |event: &Event| vec![event.method.clone()];
+                let events = shown(&self.0.events, method, &context).await?;
+                let events: Vec<_> = events.into_iter().map(|event| event.described).collect();
+                let all = json!({ "resultType": "complete", "events": events });
                 return Ok(CustomResult::new(all));
             }
             "events/poll" => Some("poll"),
@@ -442,6 +489,16 @@ impl ServerHandler for Handler {
 }
 
 impl Handler {
+    /// What the services say of themselves of which whoever asks gets to see something.
+    async fn instructions(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<Option<String>, ErrorData> {
+        let about = shown(&self.0.about, |told| told.methods.clone(), context).await?;
+        let about: Vec<_> = about.into_iter().map(|told| told.instructions).collect();
+        Ok((!about.is_empty()).then(|| about.join("\n\n")))
+    }
+
     /// Asks the method what has happened since the cursor.
     async fn poll(
         &self,
@@ -479,6 +536,34 @@ impl Handler {
         let told = poll.told(event, after, answer);
         told.map_err(|why| ErrorData::internal_error(why, None))
     }
+}
+
+/// Those of all of which whoever asks gets to see a method.
+async fn shown<One: Clone + Sync>(
+    all: &[One],
+    methods: impl Fn(&One) -> Vec<String>,
+    context: &RequestContext<RoleServer>,
+) -> Result<Vec<One>, ErrorData> {
+    let asked = context.extensions.get::<Parts>();
+    let visible = asked.and_then(|asked| asked.extensions.get::<Visible>());
+    let Some(visible) = visible.filter(|_| !all.is_empty()) else {
+        return Ok(all.to_vec());
+    };
+    let with_methods: Vec<_> = all.iter().map(|one| (one, methods(one))).collect();
+    let every = with_methods.iter().flat_map(|(_, methods)| methods.clone());
+    let seen = tokio::select! {
+        seen = visible.of(every.collect()) => seen,
+        // Nobody reads what is said now.
+        () = context.ct.cancelled() => Err(ConnectError::canceled("The caller has hung up.")),
+    };
+    let seen = seen.map_err(|error| {
+        Refused::with(asked, &error);
+        ErrorData::internal_error(text(&error), None)
+    })?;
+    let seen: HashSet<_> = seen.into_iter().collect();
+    let shown = with_methods.into_iter();
+    let shown = shown.filter(|(_, methods)| methods.iter().any(|method| seen.contains(method)));
+    Ok(shown.map(|(one, _)| one.clone()).collect())
 }
 
 /// Asks the method as [`ask`] does, with what an agent sends. `wrong` says that it has a field which is
@@ -551,9 +636,8 @@ async fn ask(
     };
     if let Err(error) = &answer
         && error.code == ErrorCode::Unauthenticated
-        && let Some(refused) = asked.and_then(|asked| asked.extensions.get::<Refused>())
     {
-        *refused.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(error.clone());
+        Refused::with(asked, error);
     }
     answer
 }
@@ -596,7 +680,9 @@ async fn answer(
 
 fn extensions(asked: Option<&Parts>) -> Extensions {
     let mut extensions = asked.map_or_else(Extensions::new, |asked| asked.extensions.clone());
+    // These are for the message of MCP alone.
     extensions.remove::<Refused>();
+    extensions.remove::<Visible>();
     extensions
 }
 

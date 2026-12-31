@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -29,6 +31,8 @@ import (
 // the transport of this package calls the other methods too, and an agent does not hear of them.
 // What the contract says of a service that has tools is a part of the instructions of the server.
 //
+// Everybody who asks gets the same tools, unless whoever stands before the handler says otherwise: [WithVisible].
+//
 // A call passes the interceptors of the server, as one over any other protocol does. The limits
 // that a contract sets with protovalidate stand in the schemas that an agent gets, and nothing here
 // checks them: that is done by an interceptor of the server, for every protocol.
@@ -38,7 +42,7 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 		has[spec.Procedure] = spec
 	}
 	var described []description
-	var about []string
+	var about []service
 	for _, written := range descriptions {
 		var read description
 		if err := json.Unmarshal(written, &read); err != nil {
@@ -49,8 +53,15 @@ func NewHandler(server *connect.Server, name, version string, descriptions ...[]
 	}
 	taken := map[string]bool{}
 	tools := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{
-		Instructions: strings.Join(about, "\n\n"),
+		// Whoever stands in between and keeps a list may not give it to somebody else.
+		SetCacheable: func(_ context.Context, _ mcp.Request, how *mcp.Cacheable) { how.CacheScope = "private" },
+		// By itself the SDK promises to tell when the list changes, and nothing here does.
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+		// The whole list comes at once: a mark for the next page has the name of a tool in it, which may be hidden.
+		PageSize: math.MaxInt32,
 	})
+	// It stands inside of the one below, which answers the calls.
+	tools.AddReceivingMiddleware(showing(about))
 	tools.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 			asked, isCall := request.(*mcp.CallToolRequest)
@@ -127,16 +138,24 @@ type description struct {
 	} `json:"tools"`
 }
 
-// about gives what an agent is told before it looks at any tool: of each service that has some
-// here.
-func (d description) about(has map[string]connect.Spec) (told []string) {
-	for _, service := range d.Services {
+// A service is what an agent is told of one before it looks at any tool, and those of its methods that are tools.
+type service struct {
+	instructions string
+	methods      []string
+}
+
+// about gives each service that has some here.
+func (d description) about(has map[string]connect.Spec) (told []service) {
+	for _, one := range d.Services {
+		var methods []string
 		for _, tool := range d.Tools {
 			method, _ := tool.Meta[methodKey].(string)
-			if _, found := has[method]; found && strings.HasPrefix(method, "/"+service.Name+"/") {
-				told = append(told, service.Instructions)
-				break
+			if _, found := has[method]; found && strings.HasPrefix(method, "/"+one.Name+"/") {
+				methods = append(methods, method)
 			}
+		}
+		if len(methods) > 0 {
+			told = append(told, service{one.Instructions, methods})
 		}
 	}
 	return told
@@ -167,8 +186,19 @@ func refusePages(next http.Handler) http.Handler {
 // A refusal says that whoever calls has to sign in. MCP wants it as an answer of HTTP and not of
 // the tool, or an agent does not begin to sign in.
 type refusal struct {
+	// Up to MCP 2025-03-26 several messages may come as one, and are answered at the same time.
+	mu      sync.Mutex
 	err     *connect.Error
 	headers *connect.Header
+}
+
+// is keeps the first one.
+func (r *refusal) is(err *connect.Error, headers *connect.Header) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err == nil {
+		r.err, r.headers = err, headers
+	}
 }
 
 type (
@@ -185,6 +215,8 @@ func refuseStrangers(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), refusalKey{}, refused)
 		ctx = context.WithValue(ctx, peerKey{}, r.RemoteAddr)
 		next.ServeHTTP(held, r.WithContext(ctx))
+		refused.mu.Lock()
+		defer refused.mu.Unlock()
 		if refused.err == nil {
 			held.send(w)
 			return
@@ -229,7 +261,7 @@ func call(server *connect.Server, spec connect.Spec, codec jsonCodec) mcp.ToolHa
 		stream := &serverStream{ctx: ctx, codec: codec, input: asked.Params.Arguments}
 		if said := answer(ctx, server, info, stream); said != nil {
 			if refused, held := ctx.Value(refusalKey{}).(*refusal); held && said.Code() == connect.CodeUnauthenticated {
-				refused.err, refused.headers = said, info.ResponseHeader()
+				refused.is(said, info.ResponseHeader())
 			}
 			return &mcp.CallToolResult{
 				IsError: true,
