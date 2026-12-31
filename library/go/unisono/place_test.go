@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -114,21 +115,30 @@ func TestNothingIsDoneForACallerWhoLeavesBeforeThereIsAPlace(t *testing.T) {
 				first := make(chan error, 1)
 				go func() { first <- asked(t.Context(), clients["Connect"], takeCopy, "deaf") }()
 				_ = soon(t, "the first work", logic.begun)
-				ctx, leave := context.WithTimeout(t.Context(), patience)
-				expected := connect.CodeDeadlineExceeded
-				if hangsUp {
-					time.AfterFunc(patience/2, leave)
-					expected = connect.CodeCanceled
-				}
-				if err := asked(ctx, client, path, "a-book"); connect.CodeOf(err) != expected {
-					t.Errorf("%s: %v", which, err)
-				}
-				leave()
-				// Whoever waits no longer leaves too, and that may be known here a moment before the time is over.
-				heard := told.all(t, 1)
-				if len(heard) != 1 || !strings.HasPrefix(heard[0], "it refused ") || hangsUp && heard[0] != "it refused canceled of it" {
-					t.Errorf("%s: %q", which, heard)
-				}
+				patiently(t, func(waits time.Duration) bool {
+					limit, expected := 2*waits, connect.CodeCanceled
+					if !hangsUp {
+						limit, expected = waits, connect.CodeDeadlineExceeded
+					}
+					ctx, leave := context.WithTimeout(t.Context(), limit)
+					defer leave()
+					if hangsUp {
+						time.AfterFunc(waits/2, leave)
+					}
+					if err := asked(ctx, client, path, "a-book"); connect.CodeOf(err) != expected {
+						t.Errorf("%s: %v", which, err)
+					}
+					// Whoever waits no longer leaves too, and that may be known here a moment before the time is over.
+					heard := told.all(t, 1)
+					if len(heard) == 0 {
+						// It has not even come.
+						return false
+					}
+					if len(heard) != 1 || !strings.HasPrefix(heard[0], "it refused ") || hangsUp && heard[0] != "it refused canceled of it" {
+						t.Errorf("%s: %q", which, heard)
+					}
+					return true
+				})
 				logic.goes <- struct{}{}
 				if err := soon(t, "the first one", first); err != nil {
 					t.Errorf("%s: %v", which, err)
@@ -202,23 +212,28 @@ func isToldThatItsTimeIsOver(t *testing.T, atMCP bool) {
 // The time that a call has waited for its place is a part of what its caller gives it.
 func TestTheTimeOfACallDoesNotBeginAnewWithItsPlace(t *testing.T) {
 	t.Parallel()
-	logic, _, _, clients := slowly(t, unisono.WithCallsAtOnce(1))
-	for protocol, client := range clients {
-		go func() { _ = asked(t.Context(), clients["Connect"], takeCopy, "deaf") }()
-		_ = soon(t, "the first work", logic.begun)
-		const gives, waits = 5 * time.Second, 600 * time.Millisecond
-		begun := time.Now()
-		time.AfterFunc(waits, func() { logic.goes <- struct{}{} })
-		ctx, end := context.WithTimeout(t.Context(), gives)
-		if err := asked(ctx, client, getBook, "a-book"); err != nil {
-			t.Errorf("%s: %v", protocol, err)
-		}
-		end()
-		one := soon(t, "the work, which has had its place,", logic.begun)
-		if until := one.until.Sub(begun); until > gives+waits*2/3 {
-			t.Errorf("%s: it has time until %s", protocol, until)
-		}
+	// So long that a busy machine is not taken for the wait.
+	const gives, waits = 20 * time.Second, 3 * time.Second
+	var all sync.WaitGroup
+	for protocol := range everyProtocol(t, "http://library.test") {
+		all.Go(func() {
+			logic, _, _, clients := slowly(t, unisono.WithCallsAtOnce(1))
+			go func() { _ = asked(t.Context(), clients["Connect"], takeCopy, "deaf") }()
+			<-logic.begun
+			begun := time.Now()
+			time.AfterFunc(waits, func() { logic.goes <- struct{}{} })
+			ctx, end := context.WithTimeout(t.Context(), gives)
+			defer end()
+			if err := asked(ctx, clients[protocol], getBook, "a-book"); err != nil {
+				t.Errorf("%s: %v", protocol, err)
+				return
+			}
+			if until := (<-logic.begun).until.Sub(begun); until > gives+waits*2/3 {
+				t.Errorf("%s: it has time until %s", protocol, until)
+			}
+		})
 	}
+	all.Wait()
 }
 
 // The one that needs its answer has the only place.
@@ -295,7 +310,7 @@ func TestWhatNoMethodAnswersIsRefusedBeforeItIsRead(t *testing.T) {
 			if !strings.HasPrefix(said, "HTTP/1.1 "+one.says) {
 				t.Errorf("%s %s as %s: %s", one.verb, one.path, one.form, said)
 			}
-			if took := time.Since(begun); took > 2*time.Second {
+			if took := time.Since(begun); took > 10*time.Second {
 				t.Errorf("%s %s as %s: after %s", one.verb, one.path, one.form, took)
 			}
 			switch one.says {

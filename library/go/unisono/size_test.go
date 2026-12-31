@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -188,7 +189,9 @@ func TestACallIsAsLargeAsWhatIsPackedInIt(t *testing.T) {
 // Or a program could take a large message from everybody but its neighbours.
 func TestAnAnswerOfANeighbourMayBeAsLargeAsTheProgramSays(t *testing.T) {
 	t.Parallel()
-	other, there := noting(t)
+	// To read them takes long on a busy machine.
+	inTime := unisono.WithTimeForACall(5*time.Minute, 5*time.Minute)
+	other, there := noting(t, inTime)
 	address := open(t, other, there)
 	var ways sync.WaitGroup
 	defer ways.Wait()
@@ -196,7 +199,7 @@ func TestAnAnswerOfANeighbourMayBeAsLargeAsTheProgramSays(t *testing.T) {
 		most  int
 		takes bool
 	}{{4 << 20, false}, {48 << 20, true}} {
-		program, here := noting(t, unisono.WithLargestMessage(one.most))
+		program, here := noting(t, inTime, unisono.WithLargestMessage(one.most))
 		connected, err := program.At(address)
 		if err != nil {
 			t.Fatal(err)

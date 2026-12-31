@@ -339,12 +339,19 @@ func TestMessagesInOneAnotherAreWeighedInTheirTime(t *testing.T) {
 	if weight.JSONExceeds([]byte(strings.Repeat(`{"nestedType": [`, deep/16)), messages, 10_000*1000) {
 		t.Error("messages in one another weigh more in JSON than are read")
 	}
-	// Each of them is looked for only once.
-	half := append(bytes.Repeat(begin, 9_000), bytes.Repeat([]byte{2 << 3, 0}, deep/2)...)
-	begun := time.Now()
-	weight.ProtoExceeds(half, groups, math.MaxInt)
-	if took := time.Since(begun); took > time.Second {
-		t.Errorf("a group that has much in it takes %s", took)
+	// The end of each is looked for only once, so what lies in many of them takes about as long as what lies in one.
+	takes := func(groupsAround int) time.Duration {
+		half := append(bytes.Repeat(begin, groupsAround), bytes.Repeat([]byte{2 << 3, 0}, deep/8)...)
+		least := time.Duration(math.MaxInt64)
+		for range 3 {
+			begun := time.Now()
+			weight.ProtoExceeds(half, groups, math.MaxInt)
+			least = min(least, time.Since(begun))
+		}
+		return least
+	}
+	if once, deeply := takes(1), takes(2_000); deeply > 10*once {
+		t.Errorf("much in a group takes %s, and %s in 2000", once, deeply)
 	}
 }
 

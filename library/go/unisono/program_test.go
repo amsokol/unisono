@@ -725,7 +725,7 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 			t.Fatal(err)
 		}
 		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Connect-Timeout-Ms", "50")
+		request.Header.Set("Connect-Timeout-Ms", "500")
 		if told := answerTo(t, request); told != answer {
 			t.Errorf("%s: %s", how, told)
 		}

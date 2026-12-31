@@ -279,7 +279,7 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 		case answer.status == http.StatusMethodNotAllowed:
 			// So MCP says that it sends nothing by itself, and every agent asks for that.
 		case isMessage && request.Context().Err() != nil:
-			said = ended(ctx.Err())
+			said = over(ctx)
 		default:
 			said = answer.err()
 		}

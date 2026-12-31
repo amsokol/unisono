@@ -485,7 +485,7 @@ func TestACallWhoseTimeEndsWhileTheProgramSignsIn(t *testing.T) {
 		own:    signin.NewOwnToken(issuer.URL, "library-nightly", "a secret"),
 	}.books)
 	for protocol, client := range protocols(serve(t, program, readers, signIn), "") {
-		ctx, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		ctx, end := context.WithTimeout(t.Context(), 500*time.Millisecond)
 		_, err := booksv1.NewBooksServiceClient(client).FindBooks(ctx, booksv1.FindBooksRequest_builder{Title: proto.String("own")}.Build())
 		end()
 		if connect.CodeOf(err) != connect.CodeDeadlineExceeded {

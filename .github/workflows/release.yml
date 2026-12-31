@@ -50,7 +50,7 @@ jobs:
     name: Gate on linux-x64
     needs: version
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,8 +63,9 @@ jobs:
         uses: ./.github/actions/mise
 
       - name: Gate
-        # Every check tells what is wrong, and not only the one that fails first.
-        run: mise run --continue-on-error gate
+        # Every check tells what is wrong, and not only the one that fails first. One at a time: some
+        # tests measure how long a call takes, and here a compiler beside them takes all the cores.
+        run: mise run --jobs 1 --continue-on-error gate
 
   systems:
     name: Tests on ${{ matrix.name }}
@@ -91,8 +92,9 @@ jobs:
         uses: ./.github/actions/mise
 
       - name: Test
-        # Each of them tells what is wrong, and not only the one that fails first.
-        run: mise run --continue-on-error test
+        # Each of them tells what is wrong, and not only the one that fails first. One at a time, as
+        # in the gate.
+        run: mise run --jobs 1 --continue-on-error test
 
       - name: Look whether the generated files come out the same
         # The plugins of buffa and connect-rust are not made for Windows on ARM: mise.toml.

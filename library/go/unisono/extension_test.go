@@ -56,7 +56,7 @@ func (s *seen) note(step string) {
 // all gives so many steps, and more when there are more. The answer may be there a moment before the last.
 func (s *seen) all(t *testing.T, many int) []string {
 	t.Helper()
-	for range 200 {
+	for range 500 {
 		s.mu.Lock()
 		enough := len(s.steps) >= many
 		s.mu.Unlock()
@@ -295,7 +295,7 @@ func TestAnExtensionKnowsByWhichProtocolACallCame(t *testing.T) {
 	}
 }
 
-// chains notes in which chain a call is, and how many tenths of a second it has.
+// chains notes in which chain a call is, and whether it has more time than its message leaves it.
 type chains struct {
 	unisono.BaseExtension
 
@@ -307,7 +307,7 @@ func (c chains) InterceptHead(ctx context.Context, call *unisono.Call) (context.
 	c.note(trace.ID)
 	if call.Method == nil {
 		time.Sleep(200 * time.Millisecond)
-	} else if until, limited := ctx.Deadline(); !limited || time.Until(until) > 810*time.Millisecond {
+	} else if until, limited := ctx.Deadline(); !limited || time.Until(until) > 2810*time.Millisecond {
 		c.note("it has more time than its message")
 	}
 	return ctx, nil
@@ -357,7 +357,7 @@ func TestAToolBelongsToItsMessage(t *testing.T) {
 	}
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Connect-Timeout-Ms", "1000")
+	request.Header.Set("Connect-Timeout-Ms", "3000")
 	// Whoever waits a little longer than they have said hears that it took too long.
 	if said := answerTo(t, request); !strings.HasPrefix(said, "200 ") || !strings.Contains(said, "deadline_exceeded: ") {
 		t.Error(said)

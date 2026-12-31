@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
@@ -31,7 +32,7 @@ func (p *Program) problems(next connect.ServerFunc) connect.ServerFunc {
 		line := slog.With("part", "unisono/problem", "method", method.Path)
 		switch {
 		case ctx.Err() != nil && isEnd(err, said):
-			return ended(ctx.Err())
+			return over(ctx)
 		case said == nil:
 			// Only the log can say where to look.
 			line.ErrorContext(ctx, "the logic gave an error that tells whoever calls nothing", "types", typesOf(err))
@@ -79,7 +80,7 @@ func goesOut(ctx context.Context, path string, err error) error {
 	said := problem.Find(err)
 	switch {
 	case ctx.Err() != nil && isEnd(err, said):
-		return ended(ctx.Err())
+		return over(ctx)
 	case said == nil:
 		logPlain(ctx, path, err)
 	case said.IsRemote():
@@ -123,6 +124,18 @@ func ended(why error) *connect.Error {
 		return connect.NewError(connect.CodeDeadlineExceeded, "The call took too long.").WithCause(why)
 	}
 	return connect.NewError(connect.CodeCanceled, "The call broke off.").WithCause(why)
+}
+
+// over is the error of a call whose context has ended.
+func over(ctx context.Context) *connect.Error { return ended(whyOver(ctx)) }
+
+// whyOver says that the time is over whenever it is. On a busy machine net/http takes the caller of a call that has not
+// arrived in its time for one who has gone, before the context has heard of the time, and then that says "canceled".
+func whyOver(ctx context.Context) error {
+	if until, limited := ctx.Deadline(); limited && !time.Now().Before(until) {
+		return context.DeadlineExceeded
+	}
+	return ctx.Err()
 }
 
 // typesOf gives those of an error and of all that it was made of. Its words may quote what a caller sent.

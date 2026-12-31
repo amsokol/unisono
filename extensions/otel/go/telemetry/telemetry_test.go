@@ -168,12 +168,13 @@ func TestNobodyWaitsForACollector(t *testing.T) { //nolint:paralleltest // See w
 			for range 50 {
 				call(t.Context(), t, method, `{"id":"a-book"}`, nil)
 			}
-			if took := time.Since(begun); took > time.Second {
+			// To wait once would be 5 seconds.
+			if took := time.Since(begun); took > 4*time.Second {
 				t.Errorf("the calls took %s", took)
 			}
 			begun = time.Now()
 			seen.sends.Finish()
-			if took := time.Since(begun); took > 5500*time.Millisecond {
+			if took := time.Since(begun); took > 8*time.Second {
 				t.Errorf("the end took %s", took)
 			}
 			if said := seen.log.String(); strings.Count(said, "the last steps and lines did not reach the collector of OpenTelemetry") != 1 {

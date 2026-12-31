@@ -84,8 +84,8 @@ func (p *place) leave() {
 
 // tooLate is what a caller is told whose time was over, or who had gone, before the work began.
 func tooLate(ctx context.Context) *connect.Error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(whyOver(ctx), context.DeadlineExceeded) {
 		return connect.NewError(connect.CodeDeadlineExceeded, "The time for the call was over before it began. Nothing was done.")
 	}
-	return ended(ctx.Err())
+	return over(ctx)
 }

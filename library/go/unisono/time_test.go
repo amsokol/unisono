@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"runtime"
 	"strings"
@@ -129,13 +130,35 @@ func again(asks func() error) (err error) {
 	return err
 }
 
-// patience is how long a caller waits whose call has to begin, also when the machine is busy.
+// patience is how long a caller waits whose call has to begin.
 const patience = 300 * time.Millisecond
+
+// patiently does this with patience, and with twice as much each time that the work has not begun before it was over: a
+// busy machine needs longer for that.
+func patiently(t *testing.T, does func(waits time.Duration) (hasBegun bool)) {
+	t.Helper()
+	for waits := patience; waits < time.Minute; waits *= 2 {
+		if does(waits) {
+			return
+		}
+	}
+	t.Error("the work never begins in time")
+}
+
+// ofIt is the work of a call that is over, or nil when it has not begun.
+func (s slow) ofIt() *work {
+	select {
+	case one := <-s.begun:
+		return one
+	case <-time.After(time.Second):
+		return nil
+	}
+}
 
 // isAbout holds a time against what is expected. A busy machine is late, and never early.
 func isAbout(t *testing.T, what string, took, expected time.Duration) {
 	t.Helper()
-	if took < expected-30*time.Millisecond || took > expected+time.Second {
+	if took < expected-30*time.Millisecond || took > expected+5*time.Second {
 		t.Errorf("%s: %s, and %s is expected", what, took, expected)
 	}
 }
@@ -200,24 +223,31 @@ func TestTheProgramSaysHowLongACallMayTake(t *testing.T) {
 
 func TestWorkThatLooksAtItsContextIsBrokenOffInTime(t *testing.T) {
 	t.Parallel()
-	const usually, atMost = patience, patience + 200*time.Millisecond
-	logic, program, there, clients := slowly(t, unisono.WithTimeForACall(usually, atMost))
-	clients["memory"] = program.Nearby(there)
-	for protocol, client := range clients {
-		for _, path := range []string{getBook, takeCopy} {
-			begun, expected := time.Now(), usually
-			if protocol == "memory" {
-				expected = atMost
-			}
-			if err := asked(t.Context(), client, path, "for-ever"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
-				t.Errorf("%s, %s: %v", protocol, path, err)
-			}
-			isAbout(t, protocol+", "+path, time.Since(begun), expected)
-			if err := soon(t, "the end", soon(t, "the work", logic.begun).ended); !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("%s, %s: the work ends with %v", protocol, path, err)
+	patiently(t, func(usually time.Duration) bool {
+		atMost := usually + 200*time.Millisecond
+		logic, program, there, clients := slowly(t, unisono.WithTimeForACall(usually, atMost))
+		clients["memory"] = program.Nearby(there)
+		for protocol, client := range clients {
+			for _, path := range []string{getBook, takeCopy} {
+				begun, expected := time.Now(), usually
+				if protocol == "memory" {
+					expected = atMost
+				}
+				if err := asked(t.Context(), client, path, "for-ever"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+					t.Errorf("%s, %s: %v", protocol, path, err)
+				}
+				isAbout(t, protocol+", "+path, time.Since(begun), expected)
+				one := logic.ofIt()
+				if one == nil {
+					return false
+				}
+				if err := soon(t, "the end", one.ended); !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("%s, %s: the work ends with %v", protocol, path, err)
+				}
 			}
 		}
-	}
+		return true
+	})
 }
 
 // Whoever waits for less hears sooner that it takes too long, and that is all.
@@ -226,17 +256,23 @@ func TestNoCallerMakesTheTimeOfAChangeShorter(t *testing.T) {
 	logic, program, there, clients := slowly(t)
 	clients["memory"] = program.Nearby(there)
 	for protocol, client := range clients {
-		ctx, end := context.WithTimeout(t.Context(), patience)
-		if err := asked(ctx, client, takeCopy, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
-			t.Errorf("%s: %v", protocol, err)
-		}
-		end()
-		one := soon(t, "the work", logic.begun)
-		if err := one.ctx.Err(); err != nil {
-			t.Errorf("%s: the work has to end too: %v", protocol, err)
-		}
-		logic.goes <- struct{}{}
-		_ = soon(t, "the end", one.ended)
+		patiently(t, func(waits time.Duration) bool {
+			ctx, end := context.WithTimeout(t.Context(), waits)
+			defer end()
+			if err := asked(ctx, client, takeCopy, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+				t.Errorf("%s: %v", protocol, err)
+			}
+			one := logic.ofIt()
+			if one == nil {
+				return false
+			}
+			if err := one.ctx.Err(); err != nil {
+				t.Errorf("%s: the work has to end too: %v", protocol, err)
+			}
+			logic.goes <- struct{}{}
+			_ = soon(t, "the end", one.ended)
+			return true
+		})
 	}
 }
 
@@ -299,32 +335,43 @@ func (a asksSlowly) TakeCopy(ctx context.Context, request *booksv1.TakeCopyReque
 // Three calls, each of which needs the next.
 func TestAChainOfCallsEndsInTheTimeOfTheFirst(t *testing.T) {
 	t.Parallel()
-	const works = 400 * time.Millisecond
-	last := newSlow()
+	// So long that a busy machine is not taken for one of them.
+	const works = 2 * time.Second
 	program := library(t)
-	for way, third := range everyWay(t, program, component(t, program, last.component)) {
-		second := everyWay(t, program, component(t, program, asksSlowly{there: third, works: works}.component))[way]
-		first := everyWay(t, program, component(t, program, asksSlowly{there: second, works: works}.component))[way]
-		begun := time.Now()
-		ctx, end := context.WithTimeout(t.Context(), 5*time.Second)
-		if err := asked(ctx, first, getBook, "a-book"); err != nil {
-			t.Errorf("%s: %v", way, err)
-		}
-		end()
-		// Anew at each step it would have twice as much more.
-		if until := (<-last.begun).until.Sub(begun); until > 5*time.Second+works || until < 4*time.Second {
-			t.Errorf("%s: the last one has time until %s", way, until)
-		}
-		ctx, end = context.WithTimeout(t.Context(), 2*works+patience)
-		if err := asked(ctx, first, getBook, "for-ever"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
-			t.Errorf("%s: %v", way, err)
-		}
-		end()
-		over := time.Now()
-		_ = soon(t, "the end", soon(t, "the last work", last.begun).ended)
-		if took := time.Since(over); took > 500*time.Millisecond {
-			t.Errorf("%s: the last work goes on for %s", way, took)
-		}
+	for _, way := range []string{"through memory", "over Connect", "over MCP"} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			last := newSlow()
+			third := everyWay(t, program, component(t, program, last.component))[way]
+			second := everyWay(t, program, component(t, program, asksSlowly{there: third, works: works}.component))[way]
+			first := everyWay(t, program, component(t, program, asksSlowly{there: second, works: works}.component))[way]
+			begun := time.Now()
+			ctx, end := context.WithTimeout(t.Context(), 20*time.Second)
+			if err := asked(ctx, first, getBook, "a-book"); err != nil {
+				t.Fatal(err)
+			}
+			end()
+			// Anew at each step it would have twice as much more.
+			if until := (<-last.begun).until.Sub(begun); until > 20*time.Second+works || until < 19*time.Second {
+				t.Errorf("the last one has time until %s", until)
+			}
+			patiently(t, func(waits time.Duration) bool {
+				ctx, end := context.WithTimeout(t.Context(), 2*works+waits)
+				defer end()
+				if err := asked(ctx, first, getBook, "for-ever"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+					t.Error(err)
+				}
+				over, one := time.Now(), last.ofIt()
+				if one == nil {
+					return false
+				}
+				_ = soon(t, "the end", one.ended)
+				if took := time.Since(over); took > works {
+					t.Errorf("the last work goes on for %s", took)
+				}
+				return true
+			})
+		})
 	}
 }
 
@@ -334,19 +381,25 @@ func TestAChangeGivesItsNeighbourTheTimeOfItsOwnWork(t *testing.T) {
 	last, program := newSlow(), library(t)
 	for way, there := range everyWay(t, program, component(t, program, last.component)) {
 		first := program.Nearby(component(t, program, asksSlowly{there: there}.component))
-		ctx, end := context.WithTimeout(t.Context(), patience)
-		begun := time.Now()
-		if err := asked(ctx, first, takeCopy, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
-			t.Errorf("%s: %v", way, err)
-		}
-		end()
-		one := soon(t, "the work of the neighbour", last.begun)
-		isAbout(t, way, one.until.Sub(begun), 30*time.Second)
-		if err := one.ctx.Err(); err != nil {
-			t.Errorf("%s: the neighbour has to end too: %v", way, err)
-		}
-		last.goes <- struct{}{}
-		_ = soon(t, "the end", one.ended)
+		patiently(t, func(waits time.Duration) bool {
+			ctx, end := context.WithTimeout(t.Context(), waits)
+			defer end()
+			begun := time.Now()
+			if err := asked(ctx, first, takeCopy, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+				t.Errorf("%s: %v", way, err)
+			}
+			one := last.ofIt()
+			if one == nil {
+				return false
+			}
+			isAbout(t, way, one.until.Sub(begun), 30*time.Second)
+			if err := one.ctx.Err(); err != nil {
+				t.Errorf("%s: the neighbour has to end too: %v", way, err)
+			}
+			last.goes <- struct{}{}
+			_ = soon(t, "the end", one.ended)
+			return true
+		})
 	}
 }
 
@@ -354,17 +407,15 @@ func TestWhoeverAsksANeighbourMayWaitForLess(t *testing.T) {
 	t.Parallel()
 	last, program := newSlow(), library(t)
 	for way, there := range everyWay(t, program, component(t, program, last.component)) {
-		for waits, expected := range map[time.Duration]time.Duration{2 * time.Second: 2 * time.Second, time.Hour: 5 * time.Second} {
+		for waits, expected := range map[time.Duration]time.Duration{10 * time.Second: 10 * time.Second, time.Hour: 20 * time.Second} {
 			first := program.Nearby(component(t, program, asksSlowly{there: there, waits: waits}.component))
-			ctx, end := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, end := context.WithTimeout(t.Context(), 20*time.Second)
 			begun := time.Now()
 			if err := asked(ctx, first, getBook, "a-book"); err != nil {
-				t.Errorf("%s: %v", way, err)
+				t.Fatalf("%s: %v", way, err)
 			}
 			end()
-			if until := (<-last.begun).until.Sub(begun); until > expected+time.Second || until < expected-time.Second {
-				t.Errorf("%s: the neighbour of one that waits for %s has %s", way, waits, until)
-			}
+			isAbout(t, fmt.Sprintf("%s, a neighbour of one that waits for %s", way, waits), (<-last.begun).until.Sub(begun), expected)
 		}
 	}
 }
@@ -545,6 +596,59 @@ func TestACallThatNeverArrivesIsLetGo(t *testing.T) {
 	}
 }
 
+// overtaken is the context of a call whose connection net/http has ended when its time was over, a moment before the
+// context itself has heard of the time: so it goes on a busy machine.
+type overtaken struct {
+	context.Context //nolint:containedctx // It is one.
+
+	until time.Time
+	gone  chan struct{}
+}
+
+func (o overtaken) Deadline() (time.Time, bool) { return o.until, true }
+func (o overtaken) Done() <-chan struct{}       { return o.gone }
+
+func (o overtaken) Err() error {
+	select {
+	case <-o.gone:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
+// Whoever calls and still listens would take the one for an end that somebody wanted.
+func TestATimeThatIsOverIsToldAsThatWhoeverHearsOfItFirst(t *testing.T) {
+	t.Parallel()
+	for name, one := range map[string]struct {
+		id     string
+		others int
+	}{
+		"at work":           {id: "for-ever"},
+		"work that is deaf": {id: "deaf"},
+		"before a place":    {id: "a-book", others: 1},
+	} {
+		logic, _, routes := slowRoutes(t, unisono.WithCallsAtOnce(1), unisono.WithTimeToWait(time.Minute))
+		asks := func(ctx context.Context, id string) *httptest.ResponseRecorder {
+			said := httptest.NewRecorder()
+			request := httptest.NewRequestWithContext(ctx, http.MethodPost, getBook, strings.NewReader(fmt.Sprintf(`{"id": %q}`, id)))
+			request.Header.Set("Content-Type", inJSON)
+			routes.ServeHTTP(said, request)
+			return said
+		}
+		for range one.others {
+			go asks(t.Context(), "deaf")
+			_ = soon(t, "the other call", logic.begun)
+		}
+		call := overtaken{Context: t.Context(), until: time.Now().Add(patience), gone: make(chan struct{})}
+		time.AfterFunc(patience, func() { close(call.gone) })
+		if said := asks(call, one.id); said.Code != http.StatusGatewayTimeout || !strings.Contains(said.Body.String(), "deadline_exceeded") {
+			t.Errorf("%s: %d %s", name, said.Code, said.Body)
+		}
+		close(logic.goes)
+	}
+}
+
 // hangsUp lets a call begin, leaves it, and tells how its work has ended.
 func hangsUp(t *testing.T, logic slow, client *connect.Client, path, id string) error {
 	t.Helper()
@@ -585,14 +689,20 @@ func TestTheLogicLearnsThatNobodyWaitsAnyMore(t *testing.T) {
 			}
 		}
 		// It is so for whoever waits no longer too. The answer may still reach them in the last moment.
-		ctx, end := context.WithTimeout(t.Context(), patience)
-		_ = asked(ctx, client, takeCopy, "until-nobody-waits")
-		end()
-		one := soon(t, "the work", logic.begun)
-		_ = soon(t, "the end of the work", one.ended)
-		if err := one.ctx.Err(); err != nil && !errors.Is(err, context.Canceled) {
-			t.Errorf("%s: the time of the change is over: %v", protocol, err)
-		}
+		patiently(t, func(waits time.Duration) bool {
+			ctx, end := context.WithTimeout(t.Context(), waits)
+			defer end()
+			_ = asked(ctx, client, takeCopy, "until-nobody-waits")
+			one := logic.ofIt()
+			if one == nil {
+				return false
+			}
+			_ = soon(t, "the end of the work", one.ended)
+			if err := one.ctx.Err(); err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("%s: the time of the change is over: %v", protocol, err)
+			}
+			return true
+		})
 	}
 	if unisono.HungUp(context.Background()) != nil {
 		t.Error("nobody can hang up where nobody has called")
@@ -636,114 +746,149 @@ func TestAnOlderAgentWhoseConnectionBreaksHasNotHungUp(t *testing.T) {
 // Go stops no goroutine, so nobody waits for one that does not stop by itself.
 func TestWhoeverCallsHearsInTimeOfWorkThatDoesNotLookAtItsContext(t *testing.T) {
 	t.Parallel()
-	const usually = patience
-	logic, program, there, clients := slowly(t, unisono.WithTimeForACall(usually, usually), unisono.WithCallsAtOnce(1), unisono.WithTimeToWait(0))
-	nearby := program.Nearby(there)
-	lines := func(path string) int {
+	patiently(t, func(usually time.Duration) bool {
+		logic, program, there, clients := slowly(t, unisono.WithTimeForACall(usually, usually), unisono.WithCallsAtOnce(1), unisono.WithTimeToWait(0))
+		for protocol, client := range clients {
+			for _, path := range []string{getBook, takeCopy} {
+				if !isDeaf(t, logic, client, protocol, path, usually) {
+					return false
+				}
+			}
+		}
+		// A neighbour that does not stop holds up nobody either.
+		if err := asked(t.Context(), program.Nearby(there), getBook, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+			t.Errorf("memory: %v", err)
+		}
+		if logic.ofIt() == nil {
+			return false
+		}
+		logic.goes <- struct{}{}
+		return true
+	})
+}
+
+// isDeaf asks for work that does not look at its context, and lets it go. It tells whether the work has begun in time.
+func isDeaf(t *testing.T, logic slow, client *connect.Client, protocol, path string, usually time.Duration) bool {
+	t.Helper()
+	lines := func() int {
 		return len(logged.lines(t, map[string]string{
 			"level": "WARN", "part": "unisono/work", "method": path, "msg": "the work of a call goes on after its time, and keeps its place",
 		}))
 	}
-	for protocol, client := range clients {
-		for _, path := range []string{getBook, takeCopy} {
-			before, begun := lines(path), time.Now()
-			if err := asked(t.Context(), client, path, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
-				t.Errorf("%s, %s: %v", protocol, path, err)
+	before, begun := lines(), time.Now()
+	if err := asked(t.Context(), client, path, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+		t.Errorf("%s, %s: %v", protocol, path, err)
+	}
+	isAbout(t, protocol+", "+path, time.Since(begun), usually)
+	one := logic.ofIt()
+	if one == nil {
+		return false
+	}
+	// It takes memory for as long as it goes on, and the next call would take more.
+	next := connect.CodeOf(asked(t.Context(), client, path, "a-book"))
+	if next != connect.CodeUnavailable && next != connect.CodeDeadlineExceeded {
+		t.Errorf("%s, %s: its place is free: %v", protocol, path, next)
+	}
+	if path == takeCopy && (protocol == "Connect" || protocol == "MCP") {
+		if err := again(func() error {
+			if more := lines() - before; more != 1 {
+				return fmt.Errorf("the log has %d lines of it", more)
 			}
-			isAbout(t, protocol+", "+path, time.Since(begun), usually)
-			one := soon(t, "the work", logic.begun)
-			// It takes memory for as long as it goes on, and the next call would take more.
-			if err := asked(t.Context(), client, path, "a-book"); connect.CodeOf(err) != connect.CodeUnavailable {
-				t.Errorf("%s, %s: its place is free: %v", protocol, path, err)
-			}
-			if path == takeCopy && (protocol == "Connect" || protocol == "MCP") {
-				time.Sleep(1200 * time.Millisecond)
-				if more := lines(path) - before; more != 1 {
-					t.Errorf("%s: the log has %d lines of it", protocol, more)
-				}
-			}
-			logic.goes <- struct{}{}
-			_ = soon(t, "the end", one.ended)
-			if err := again(func() error { return asked(t.Context(), client, path, "a-book") }); err != nil {
-				t.Errorf("%s, %s: its place is not free again: %v", protocol, path, err)
-			}
-			_ = soon(t, "the work", logic.begun)
+			return nil
+		}); err != nil {
+			t.Errorf("%s: %v", protocol, err)
 		}
 	}
-	// A neighbour that does not stop holds up nobody either.
-	if err := asked(t.Context(), nearby, getBook, "deaf"); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
-		t.Errorf("memory: %v", err)
-	}
 	logic.goes <- struct{}{}
+	_ = soon(t, "the end", one.ended)
+	if err := again(func() error { return asked(t.Context(), client, path, "a-book") }); err != nil {
+		t.Errorf("%s, %s: its place is not free again: %v", protocol, path, err)
+	}
+	// The answer to one of them may have come too late.
+	for len(logic.begun) > 0 {
+		<-logic.begun
+	}
+	return next == connect.CodeUnavailable
 }
 
 // deaf says what an agent gets to see only when it is let go.
 type deaf struct {
 	unisono.BaseExtension
-	goes chan struct{}
+
+	asked, goes chan struct{}
 }
 
 func (d deaf) VisibleInMCP(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
+	d.asked <- struct{}{}
 	<-d.goes
 	return methods, nil
 }
 
 func TestWhoeverCallsHearsInTimeOfAnExtensionThatDoesNotLookAtItsContext(t *testing.T) {
 	t.Parallel()
-	const usually = patience
-	goes := make(chan struct{})
-	program, err := unisono.NewProgram("library", "0.0.0", both, append([]unisono.Extension{deaf{goes: goes}}, all...),
-		unisono.WithTimeForACall(usually, usually), unisono.WithCallsAtOnce(1), unisono.WithTimeToWait(0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := open(t, program, component(t, program, logic{}.books))
-	begun := time.Now()
-	if said := post(t, address+"/mcp", inJSON, listTools); !strings.HasPrefix(said, "504 ") || !strings.Contains(said, "deadline_exceeded") {
-		t.Error(said)
-	}
-	isAbout(t, "the list", time.Since(begun), usually)
-	if said := post(t, address+"/mcp", inJSON, listTools); !strings.HasPrefix(said, "503 ") {
-		t.Errorf("its place is free: %s", said)
-	}
-	close(goes)
-	if err := again(func() error {
-		if said := post(t, address+"/mcp", inJSON, listTools); !strings.HasPrefix(said, "200 ") {
-			return errors.New(said)
+	patiently(t, func(usually time.Duration) bool {
+		asked, goes := make(chan struct{}, 100), make(chan struct{})
+		program, err := unisono.NewProgram("library", "0.0.0", both, append([]unisono.Extension{deaf{asked: asked, goes: goes}}, all...),
+			unisono.WithTimeForACall(usually, usually), unisono.WithCallsAtOnce(1), unisono.WithTimeToWait(0))
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	}); err != nil {
-		t.Errorf("its place is not free again: %v", err)
-	}
+		address := open(t, program, component(t, program, logic{}.books))
+		begun := time.Now()
+		if said := post(t, address+"/mcp", inJSON, listTools); !strings.HasPrefix(said, "504 ") || !strings.Contains(said, "deadline_exceeded") {
+			t.Error(said)
+		}
+		isAbout(t, "the list", time.Since(begun), usually)
+		hasBegun := len(asked) > 0
+		if said := post(t, address+"/mcp", inJSON, listTools); hasBegun && !strings.HasPrefix(said, "503 ") {
+			t.Errorf("its place is free: %s", said)
+		}
+		close(goes)
+		if err := again(func() error {
+			if said := post(t, address+"/mcp", inJSON, listTools); !strings.HasPrefix(said, "200 ") {
+				return errors.New(said)
+			}
+			return nil
+		}); err != nil {
+			t.Errorf("its place is not free again: %v", err)
+		}
+		return hasBegun
+	})
 }
 
 // What an extension had to say of the call goes out though its work has not ended, and what the logic says with its
 // answer goes with that.
 func TestTheHeadersOfAnAnswerGoWithIt(t *testing.T) {
 	t.Parallel()
-	program, err := unisono.NewProgram("library", "0.0.0", both, append([]unisono.Extension{stamps{}}, all...),
-		unisono.WithTimeForACall(patience, patience))
-	if err != nil {
-		t.Fatal(err)
-	}
-	logic := newSlow()
-	defer close(logic.goes)
-	clients := everyProtocol(t, open(t, program, component(t, program, logic.component)))
-	delete(clients, "MCP")
-	for protocol, client := range clients {
-		for id, expected := range map[string]connect.Code{"stamped": 0, "deaf": connect.CodeDeadlineExceeded} {
-			ctx, info := connect.NewClientContext(t.Context())
-			if err := asked(ctx, client, getBook, id); (err == nil) != (expected == 0) || err != nil && connect.CodeOf(err) != expected {
-				t.Errorf("%s, %s: %v", protocol, id, err)
-			}
-			if until := info.ResponseHeader().Get("Opened-Until"); until != "18:00" {
-				t.Errorf("%s, %s: %q", protocol, id, until)
-			}
-			if of, after := info.ResponseHeader().Get("Shelf"), info.ResponseTrailer().Get("Room"); id == "stamped" && (of != "3" || after != "7") {
-				t.Errorf("%s: %q, %q", protocol, of, after)
+	patiently(t, func(waits time.Duration) bool {
+		program, err := unisono.NewProgram("library", "0.0.0", both, append([]unisono.Extension{stamps{}}, all...), unisono.WithTimeForACall(waits, waits))
+		if err != nil {
+			t.Fatal(err)
+		}
+		logic := newSlow()
+		defer close(logic.goes)
+		clients := everyProtocol(t, open(t, program, component(t, program, logic.component)))
+		delete(clients, "MCP")
+		for protocol, client := range clients {
+			for id, expected := range map[string]connect.Code{"stamped": 0, "deaf": connect.CodeDeadlineExceeded} {
+				ctx, info := connect.NewClientContext(t.Context())
+				err := asked(ctx, client, getBook, id)
+				if logic.ofIt() == nil || expected == 0 && connect.CodeOf(err) == connect.CodeDeadlineExceeded {
+					return false
+				}
+				if (err == nil) != (expected == 0) || err != nil && connect.CodeOf(err) != expected {
+					t.Errorf("%s, %s: %v", protocol, id, err)
+				}
+				if until := info.ResponseHeader().Get("Opened-Until"); until != "18:00" {
+					t.Errorf("%s, %s: %q", protocol, id, until)
+				}
+				if of, after := info.ResponseHeader().Get("Shelf"), info.ResponseTrailer().Get("Room"); id == "stamped" && (of != "3" || after != "7") {
+					t.Errorf("%s: %q, %q", protocol, of, after)
+				}
 			}
 		}
-	}
+		return true
+	})
 }
 
 // A method that may be asked twice changes something too.
@@ -795,16 +940,27 @@ func TestTheEndOfAChangeIsToldWhenItHasEnded(t *testing.T) {
 	program := around(t, follows{seen: noted})
 	there := component(t, program, logic.component)
 	for protocol, client := range everyProtocol(t, open(t, program, there)) {
-		ctx, end := context.WithTimeout(t.Context(), patience)
-		_ = asked(ctx, client, takeCopy, "deaf")
-		end()
-		// That of the message, in which the call was a step, has come.
-		message := noted.all(t, 0)
-		if protocol == "MCP" && len(message) != 1 || protocol != "MCP" && len(message) != 0 {
-			t.Errorf("%s: %q before the end", protocol, message)
-		}
-		logic.goes <- struct{}{}
-		noted.expect(t, protocol, takeCopy+" ok")
+		patiently(t, func(waits time.Duration) bool {
+			ctx, end := context.WithTimeout(t.Context(), waits)
+			defer end()
+			_ = asked(ctx, client, takeCopy, "deaf")
+			hasBegun := logic.ofIt() != nil
+			// That of the message, in which the call was a step, has come.
+			messages := 0
+			if protocol == "MCP" {
+				messages = 1
+			}
+			message := noted.all(t, messages)
+			if !hasBegun {
+				return false
+			}
+			if len(message) != messages {
+				t.Errorf("%s: %q before the end", protocol, message)
+			}
+			logic.goes <- struct{}{}
+			noted.expect(t, protocol, takeCopy+" ok")
+			return true
+		})
 	}
 }
 

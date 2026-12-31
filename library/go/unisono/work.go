@@ -82,7 +82,7 @@ func carryOut[Answer any](
 	case <-done:
 	case <-ctx.Done():
 		if first.CompareAndSwap(false, true) {
-			return none, ended(ctx.Err()), false
+			return none, over(ctx), false
 		}
 		<-done
 	}

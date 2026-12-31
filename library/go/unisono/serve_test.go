@@ -565,12 +565,19 @@ func TestTheProgramWaitsForACallOfItsOwn(t *testing.T) {
 	})
 }
 
-// slowlyRead is a connection that brings a megabyte in a second.
-type slowlyRead struct{ net.Conn }
+// slowlyRead is a connection that brings a megabyte in a second. What a busy machine has slept too long it makes up for:
+// otherwise it would be slower than the program waits.
+type slowlyRead struct {
+	net.Conn
 
-func (s slowlyRead) Read(into []byte) (int, error) {
+	begun time.Time
+	read  int
+}
+
+func (s *slowlyRead) Read(into []byte) (int, error) {
 	read, err := s.Conn.Read(into)
-	time.Sleep(time.Duration(read) * time.Second / (1 << 20))
+	s.read += read
+	time.Sleep(time.Until(s.begun.Add(time.Duration(s.read) * time.Second / (1 << 20))))
 	return read, err
 }
 
@@ -596,7 +603,7 @@ func TestAStopDoesNotCutOffWhoeverReadsSlowly(t *testing.T) {
 			go func() { ends <- program.Serve(ctx, listener, routes) }()
 			transport := &http.Transport{Protocols: protocols, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				call, err := (&net.Dialer{}).DialContext(ctx, network, address)
-				return slowlyRead{call}, err
+				return &slowlyRead{Conn: call, begun: time.Now()}, err
 			}}
 			defer transport.CloseIdleConnections()
 			answer, err := (&http.Client{Transport: transport}).Get("http://" + listener.Addr().String() + "/much")

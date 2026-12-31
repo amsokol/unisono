@@ -309,17 +309,30 @@ async fn the_collector_learns_nothing_that_is_said_in_a_call_or_in_the_environme
     }
 }
 
-/// The library is there for its readers, and the collector only for whoever looks after it.
-async fn nobody_waits(collector: &Collector) {
-    let library = Library::ready(Form::Apart, collector).await;
+/// How long it takes to lend a book so often, each time in a chain of its own.
+async fn lends_often(library: &Library) -> Duration {
     let input = json!({ "bookId": NOVEL });
     let begun = Instant::now();
     for number in 0..200 {
         let parent = chain(number + 1).1;
         library.call_in(&parent, LEND_BOOK, &input).await.good();
     }
-    let took = begun.elapsed().as_secs();
-    assert!(took < 5, "{took} seconds");
+    begun.elapsed()
+}
+
+/// A slow machine needs seconds for so many calls, so they are held against those of a library that
+/// sends nothing to anybody.
+async fn takes_no_longer(library: &Library, form: Form) {
+    let without = lends_often(&Library::open(form).await).await;
+    let took = lends_often(library).await;
+    let most = 2 * without + Duration::from_secs(4);
+    assert!(took < most, "{took:?}, and {without:?} without a collector");
+}
+
+/// The library is there for its readers, and the collector only for whoever looks after it.
+async fn nobody_waits(collector: &Collector) {
+    let library = Library::ready(Form::Apart, collector).await;
+    takes_no_longer(&library, Form::Apart).await;
     // Whoever looks after the program reads it there, once for the steps and once for the lines.
     let told = until(async || {
         let log = library.log("loans");
@@ -329,6 +342,7 @@ async fn nobody_waits(collector: &Collector) {
     #[cfg(unix)]
     {
         let mut library = library;
+        let input = json!({ "bookId": NOVEL });
         library.call_in(&chain(1).1, LEND_BOOK, &input).await.good();
         let begun = Instant::now();
         assert!(library.tell_to_stop("loans").await.success());
@@ -367,14 +381,7 @@ async fn nobody_waits_for_a_collector_that_is_slow() {
     let collector = Collector::start().await;
     collector.behave(Behaviour::Slow(Duration::from_secs(1)));
     let library = Library::ready(Form::Together, &collector).await;
-    let input = json!({ "bookId": NOVEL });
-    let begun = Instant::now();
-    for number in 0..200 {
-        let parent = chain(number + 1).1;
-        library.call_in(&parent, LEND_BOOK, &input).await.good();
-    }
-    let took = begun.elapsed().as_secs();
-    assert!(took < 5, "{took} seconds");
+    takes_no_longer(&library, Form::Together).await;
     let all = |collector: &Collector| (collector.steps().len() == 600).then_some(());
     collector.until(all).await;
 }

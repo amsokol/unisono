@@ -62,6 +62,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - MCP for Go: whoever names a value that an enum does not have hears so. Before, a call of a program went on as if nobody had set the field, and the answer was one to another question, such as all books for a genre that is not there.
 - MCP for Go no longer promises to tell an agent when its list of tools changes, listChanged, nor to send it lines of a log, logging: it never did either. An agent that asks for the list again gets the new one, as before.
 - A traceparent with flags that this version of W3C Trace Context does not have goes on without them, as the standard wants. A program in Rust that makes no steps of its own sent them on as they came.
+- Go: a call whose time is over says deadline_exceeded on a busy machine too, and not now and then canceled.
 
 ### Internal
 
@@ -70,6 +71,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - ROADMAP.md has a task for both languages: an agent sees only the tools and events that are for whoever asks. To see a method and to call it are two rights.
 - The example is there in Go too, with its three programs. mise run test:outside, a part of the gate, runs the tests from outside with them.
 - mise run measure shows how long a call between two components takes in Go too, and test:application sets up an application in Go as the README says.
+- The tests that measure time give a slow machine the room that it needs: they hold it against a run without what they look for, or against numbers that are further apart.
 
 ## 0.7.3 - 2026-12-30
 

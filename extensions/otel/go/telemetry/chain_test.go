@@ -46,6 +46,9 @@ const (
 	later = 300 * time.Millisecond
 )
 
+// afterwards is what the logic still does when it has answered. Its line belongs to the log of its own test.
+var afterwards sync.WaitGroup
+
 // watched is a program whose steps and lines go to a collector. Its log takes only warnings, and the steps do not depend on
 // that.
 type watched struct {
@@ -90,6 +93,7 @@ func watchAt(t *testing.T, collector *telemetrytest.Collector, settings telemetr
 	written := slog.NewTextHandler(seen.log, &slog.HandlerOptions{Level: slog.LevelWarn})
 	slog.SetDefault(slog.New(unisono.NewLogHandler(sends.LogHandler(written))))
 	t.Cleanup(func() {
+		afterwards.Wait()
 		sends.Finish()
 		slog.SetDefault(before)
 	})
@@ -150,10 +154,10 @@ func (logic) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*boo
 	slog.ErrorContext(ctx, "in the call")
 	slog.InfoContext(ctx, "of no interest")
 	lookAtTheShelf(ctx)
-	go func() {
+	afterwards.Go(func() {
 		time.Sleep(later)
 		slog.ErrorContext(ctx, "after the answer")
-	}()
+	})
 	if request.GetId() == "slow" {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -340,7 +344,7 @@ func TestAChangeStaysInItsChainWhenItsCallerHasLeft(t *testing.T) { //nolint:par
 func TestAReadWhoseCallerHasLeftEndsThere(t *testing.T) { //nolint:paralleltest // See watch.
 	seen := watch(t)
 	id, parent := chain(3, "01")
-	ctx, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	ctx, end := context.WithTimeout(t.Context(), time.Second)
 	defer end()
 	call(ctx, t, seen.program(t)+"/"+getBook, `{"id":"slow"}`, map[string]string{"Traceparent": parent})
 	seen.expect(t, id, "test server "+getBook+" canceled", "  test internal look at the shelf")

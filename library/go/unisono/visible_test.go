@@ -189,7 +189,7 @@ func TestAnAgentGetsNoListWhenNobodyCanSayWhatItSees(t *testing.T) {
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Connect-Timeout-Ms", "500")
 			begun := time.Now()
-			if said := answerTo(t, request); said != one.said || time.Since(begun) > 3*time.Second {
+			if said := answerTo(t, request); said != one.said || time.Since(begun) > 10*time.Second {
 				t.Errorf("%s: %s", method, said)
 			}
 			noted.expect(t, one.listen, one.listen)
