@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Go: a call whose time is over says deadline_exceeded on a busy machine too, and not now and then canceled.'
+time: 2026-12-31T08:14:21.219640006+01:00

@@ -1,0 +1,3 @@
+kind: Added
+body: 'MCP for Rust and Go: whoever stands before the server can say which tools and events this caller gets to see, with connectrpc_mcp::Visible among the extensions of the request, and in Go with connectmcp.WithVisible around its context. So a list of the server in Go says now that it is for one person, cacheScope private, as that in Rust does.'
+time: 2026-12-31T02:25:47.443890541+01:00

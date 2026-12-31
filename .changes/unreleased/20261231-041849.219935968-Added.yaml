@@ -1,0 +1,3 @@
+kind: Added
+body: 'Go: a program answers by itself, program.Serve(ctx, listener, routes), over HTTP/1.1 and HTTP/2, until ctx ends. The calls that have begun then have 20 seconds to finish, and a connection without a call goes after 100 seconds: WithTimeToFinish and WithTimeToRest say other numbers. unisono.Live() and unisono.Ready(check) tell the system that runs it how it is. unisono.AtMost makes the log take fewer lines of one part of the program. A panic at an address of the application is written down by its place alone, without what it says.'
+time: 2026-12-31T04:18:49.219935968+01:00

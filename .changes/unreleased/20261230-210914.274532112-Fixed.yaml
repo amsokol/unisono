@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'MCP for Go: every error that the transport for a client makes, such as when nobody answers, is now marked as one of a remote call, as the other transports of connect-go do. A method that gave such an error on sent its words to its own caller.'
+time: 2026-12-30T21:09:14.274532112+01:00
