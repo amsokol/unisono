@@ -61,6 +61,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - ROADMAP.md has a plan for events between components, in eight tasks: an event without MCP, a component that listens to another one, a question that waits, a stream and a call back.
 - Rules for the work here: name the cause before you mend an error, and a plan that is hard to take back is read by fresh eyes before there is code. The message of a commit says what came of its review. The plan for events is mended after such a reading.
 - The example has a third component, the notices: it writes to those who wait for a book that has come back, and tells their agents. The books tell `book.returned`, and the loans `loan.begun`, which only a component with a permission hears.
+- ROADMAP.md: inside one program an event comes to its listener at once, and a question that waits leaves the plan.
 
 ## 0.9.2 - 2026-12-31
 
