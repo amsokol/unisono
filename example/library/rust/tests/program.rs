@@ -34,7 +34,10 @@ mod program {
         interceptor::{UnaryRequest, UnaryResponse},
     };
     use connectrpc_types::google::rpc::ErrorInfo;
-    use http::{Extensions, HeaderMap, HeaderValue, Uri, header::WWW_AUTHENTICATE};
+    use http::{
+        Extensions, HeaderMap, HeaderValue, Uri,
+        header::{CONTENT_ENCODING, WWW_AUTHENTICATE},
+    };
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -1646,6 +1649,30 @@ mod program {
         }
         while let Some(way) = ways.join_next().await {
             way.unwrap();
+        }
+    }
+
+    /// In memory it saves nothing, and takes time twice.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_answer_is_compressed_for_the_network_and_not_in_memory() {
+        let other = Running::start_set_beside(
+            |program| program.with_largest_message(48 << 20),
+            axum::Router::new(),
+        );
+        let other = other.await;
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
+        let program = program.unwrap().with_largest_message(48 << 20);
+        let logic = program.component(Arc::new(Logic).register(Router::new()));
+        let there = format!("http://{}", other.address).parse().unwrap();
+        for (how, neighbour, packed) in [
+            ("in memory", program.nearby(&logic.unwrap()), None),
+            ("over Connect", program.at(there).unwrap(), Some("gzip")),
+        ] {
+            let books = neighbour.client(BooksServiceClient::new);
+            let asked = GetBookRequest::default().with_id("huge");
+            let answer = books.get_book(asked).await.unwrap();
+            let said = answer.headers().get(CONTENT_ENCODING);
+            assert_eq!(said.map(|said| said.to_str().unwrap()), packed, "{how}");
         }
     }
 

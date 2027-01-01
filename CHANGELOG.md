@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Fixed
+
+- In Rust an answer of 1 KiB or more to a component in the same program is not compressed on its way through memory. One of 40 KB, which took 340 microseconds, takes 120.
+
 ### Internal
 
 - `Cargo.lock` has hyper-util 0.1.23.

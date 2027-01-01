@@ -330,7 +330,7 @@ option (unisono.authz.v1.to_see).needs = "loans.see";
 
 **An answer is checked always,** next to the logic and inside of all extensions, so the work of an answer that breaks the contract can still be undone. Whoever calls hears only that something is wrong inside; the log has the fields.
 
-**A message is checked where it lies.** Of proto nothing is copied for it: the check of an answer of 43 KB takes 15 microseconds of the 135 that the whole call takes between two components of one program, and took three times as much when the message was unpacked for it. `mise run measure` shows the whole call. JSON is unpacked for the check and once more for the logic, because the code that connect-rust generates takes only bytes. A call of more than 16 KiB is read once before them, in both forms, to see what its parts take. In Go every message is unpacked once, for both, and the same call takes about three times as long; a small one takes less than 20 microseconds, and 4 in Rust.
+**A message is checked where it lies.** Of proto nothing is copied for it: the check of an answer of 43 KB takes 15 microseconds of the 120 that the whole call takes between two components of one program, and took three times as much when the message was unpacked for it. `mise run measure` shows the whole call. In memory no answer is compressed: gzip would take longer than all the rest. JSON is unpacked for the check and once more for the logic, because the code that connect-rust generates takes only bytes. A call of more than 16 KiB is read once before them, in both forms, to see what its parts take. In Go every message is unpacked once, for both, and the same call takes more than three times as long; a small one takes less than 20 microseconds, and 4 in Rust.
 
 ## MCP
 

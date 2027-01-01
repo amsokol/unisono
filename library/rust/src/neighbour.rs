@@ -9,7 +9,7 @@ use std::{
 
 use axum::body::Bytes;
 use connectrpc::{
-    CodecFormat, ConnectError, ErrorCode, Payload, Protocol,
+    CodecFormat, CompressionRegistry, ConnectError, ErrorCode, Payload, Protocol,
     client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
 };
 use connectrpc_mcp::McpTransport;
@@ -79,7 +79,10 @@ impl Neighbour {
 
     pub(crate) fn nearby(program: &Program, component: &Component) -> Self {
         let place = Place::Here(program.answers(component));
-        Self::new(program, place, Uri::from_static("http://nearby"))
+        let mut nearby = Self::new(program, place, Uri::from_static("http://nearby"));
+        // No network is saved anything, and with gzip an answer of 40 KB takes three times as long.
+        nearby.config = nearby.config.with_compression(CompressionRegistry::new());
+        nearby
     }
 
     pub(crate) fn at(program: &Program, address: Uri) -> Result<Self, StartError> {
