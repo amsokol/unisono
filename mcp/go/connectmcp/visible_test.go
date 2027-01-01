@@ -63,7 +63,7 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	const getBook, getOrder = "/library.books.v1.BooksService/GetBook", "/library.books.v1.OrdersService/GetOrder"
-	const listDecisions = "/library.books.v1.OrdersService/ListOrderDecisions"
+	const listReturned, listDecisions = "/library.books.v1.BooksService/ListReturnedBooks", "/library.books.v1.OrdersService/ListOrderDecisions"
 	var mu sync.Mutex
 	var asked [][]string
 	// lists gives what was asked for since the last time.
@@ -105,8 +105,8 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 	const orders = "The wishes for books that the library does not have yet."
 	const everything = "FindBooks GetBook GetOrder OrderBook"
 	for person, sees := range map[string]struct{ tools, events, about string }{
-		"nobody says": {everything, "order.decided", books + "\n\n" + orders},
-		"the head":    {everything, "order.decided", books + "\n\n" + orders},
+		"nobody says": {everything, "book.returned order.decided", books + "\n\n" + orders},
+		"the head":    {everything, "book.returned order.decided", books + "\n\n" + orders},
 		"a reader":    {"GetBook", "", books},
 		"an orderer":  {"GetOrder", "", orders},
 		"a listener":  {"", "order.decided", orders},
@@ -127,7 +127,7 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 				if err := json.Unmarshal([]byte(said), &answer); err != nil || status != http.StatusOK {
 					t.Fatalf("%s, %s: %d %s", person, method, status, said)
 				}
-				expected := []string{"/library.books.v1.BooksService/FindBooks", getBook, getOrder, listDecisions, "/library.books.v1.OrdersService/OrderBook"}
+				expected := []string{"/library.books.v1.BooksService/FindBooks", getBook, listReturned, getOrder, listDecisions, "/library.books.v1.OrdersService/OrderBook"}
 				if list, isList := map[string]*[]struct{ Name string }{
 					"tools/list": answer.Result.Tools, "events/list": answer.Result.Events,
 				}[method]; isList {
@@ -139,9 +139,9 @@ func TestWhoeverStandsBeforeTheHandlerSaysWhatIsShown(t *testing.T) {
 						names = append(names, one.Name)
 					}
 					seen := sees.tools
-					expected = slices.DeleteFunc(expected, func(name string) bool { return name == listDecisions })
+					expected = slices.DeleteFunc(expected, func(name string) bool { return name == listReturned || name == listDecisions })
 					if method == "events/list" {
-						seen, expected = sees.events, []string{listDecisions}
+						seen, expected = sees.events, []string{listReturned, listDecisions}
 					}
 					if got := strings.Join(names, " "); got != seen {
 						t.Errorf("%s, %s: sees %q", person, method, got)
@@ -255,12 +255,20 @@ func TestMessagesThatComeTogetherGetOneError(t *testing.T) {
 func TestTheServerPromisesNoWordThatTheListHasChanged(t *testing.T) {
 	t.Parallel()
 	address := shows(t, func(_ context.Context, methods []string) ([]string, error) { return methods, nil })
-	for method, version := range map[string]string{"server/discover": newest, "initialize": "2025-06-18"} {
+	for version, expected := range map[string]string{
+		newest: `{"extensions":{"io.modelcontextprotocol/events":{}},"tools":{}}`,
+		// It knows nothing of events.
+		"2025-06-18": `{"tools":{}}`,
+	} {
+		method := "server/discover"
+		if version != newest {
+			method = "initialize"
+		}
 		_, said := asksMCP(t, address, "anybody", method, version)
 		var answer struct {
 			Result struct{ Capabilities json.RawMessage }
 		}
-		if err := json.Unmarshal([]byte(said), &answer); err != nil || string(answer.Result.Capabilities) != `{"tools":{}}` {
+		if err := json.Unmarshal([]byte(said), &answer); err != nil || string(answer.Result.Capabilities) != expected {
 			t.Errorf("%s: %s, %v", method, said, err)
 		}
 	}

@@ -37,6 +37,9 @@ Every change of unisono, newest first. The whole repository has one version: the
 - A program calls a neighbour at `https://…` too, in Rust and in Go, over Connect and over MCP. The system says whether the certificate of the neighbour is good: on Windows and macOS by its functions, on Linux by its list. Where it has none, a program with such a neighbour does not start.
 - When a neighbour cannot be reached, the log says `at` which address and `why`, such as that nobody listens there or that its certificate is not good.
 - A program chooses what it calls a neighbour over: `program.at(…)?.over_http1()?`, `.over_http2()?` or `.over_grpc()?` in Rust, `program.At("http://…", unisono.OverHTTP1())`, `OverHTTP2()` or `OverGRPC()` in Go. When it chooses nothing, it is Connect over HTTP/1.1. Two that cannot be together, such as gRPC and MCP, are an error at the start.
+- A program listens to the events of a neighbour, in the same program or in another: `program.listen::<ListReturnedBooks>(&own, &books, notices)?` in Rust, `program.Listen(own, books.ListReturnedBooks, notices.Returned())` in Go. The component has three functions: where its mark is, what to do with what is new, and how to begin. The program asks, tries again and stops. An event may come twice, and when the mark moves in one transaction with the work, that is done once, also when programs are stopped or run in several copies. `listen_until` and `ListenUntil` begin and end a listener while the program runs, such as one for each organisation. For this the code of a contract in Rust has more in it: write the generated files again.
+- An extension can stay with each question of a listener and the work that comes of it: `follow_round` in Rust, `FollowRound` in Go. With telemetry each of them is a chain of its own, `hear book.returned`, and the lines of the log that belong to a listener have the part `unisono::listen`, in Go `unisono/listen`.
+- The skills say how a component listens to another one, with code for a database in Rust and in Go that keeps the mark and the work in one transaction.
 
 ### Changed
 
@@ -50,12 +53,14 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - In Rust an answer of 1 KiB or more to a component in the same program is not compressed on its way through memory. One of 40 KB, which took 340 microseconds, takes 120.
 - MCP for Rust: the client says the `content-type` of a call once. It said it twice, which a strict server or a proxy may refuse.
+- In Rust a program that the system gives no connections any more ends after its time to finish at the latest, 20 seconds, also when calls are still at work, and gives that error. It waited for them without an end of its own.
 
 ### Internal
 
 - `Cargo.lock` has hyper-util 0.1.23.
 - ROADMAP.md has a plan for events between components, in eight tasks: an event without MCP, a component that listens to another one, a question that waits, a stream and a call back.
 - Rules for the work here: name the cause before you mend an error, and a plan that is hard to take back is read by fresh eyes before there is code. The message of a commit says what came of its review. The plan for events is mended after such a reading.
+- The example has a third component, the notices: it writes to those who wait for a book that has come back, and tells their agents. The books tell `book.returned`, and the loans `loan.begun`, which only a component with a permission hears.
 
 ## 0.9.2 - 2026-12-31
 

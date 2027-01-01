@@ -24,6 +24,7 @@ func UnisonoContract() contract.Contract {
 			{Of: "google.protobuf.MethodOptions", Number: 50134, Name: "unisono.mcp.v1.event"},
 			{Of: "google.protobuf.MethodOptions", Number: 50140, Name: "unisono.authz.v1.to_call"},
 			{Of: "google.protobuf.MethodOptions", Number: 50141, Name: "unisono.authz.v1.to_see"},
+			{Of: "google.protobuf.MethodOptions", Number: 50150, Name: "unisono.event.v1.tells"},
 			{Of: "google.protobuf.MethodOptions", Number: 50200, Name: "library.journal.v1.journaled"},
 			{Of: "google.protobuf.OneofOptions", Number: 1159, Name: "buf.validate.oneof"},
 		},
@@ -124,6 +125,39 @@ func UnisonoContract() contract.Contract {
       }
     },
     {
+      "name": "ReturnBook",
+      "description": "Takes back a book that whoever calls has.\n\nErrors: LOAN_NOT_FOUND",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookId": {
+            "type": "string",
+            "title": "book_id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The number of the book."
+          }
+        },
+        "title": "ReturnBookRequest",
+        "required": [
+          "bookId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "title": "ReturnBookResponse"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.loans.v1.LoansService/ReturnBook"
+      }
+    },
+    {
       "name": "ListLoans",
       "description": "The books that whoever calls has now.",
       "inputSchema": {
@@ -216,4 +250,25 @@ func (p LoansServiceLendBookProblem) With(err error) *connect.Error {
 // newer than this program and has learned another name.
 func LoansServiceLendBookProblemOf(err error) LoansServiceLendBookProblem {
 	return contract.ProblemOf(err, "library.loans.v1.LoansService", LoansServiceLendBookProblem_BOOK_NOT_THERE)
+}
+
+// LoansServiceReturnBookProblem is an error that `/library.loans.v1.LoansService/ReturnBook` names.
+type LoansServiceReturnBookProblem string
+
+const (
+	LoansServiceReturnBookProblem_LOAN_NOT_FOUND LoansServiceReturnBookProblem = "LOAN_NOT_FOUND"
+)
+
+// With gives an error this name in place of any that it has. Of an error of a neighbour the code and
+// the words stay, and nothing else goes out. One that is not of Connect gets the code "unknown" and
+// no words.
+func (p LoansServiceReturnBookProblem) With(err error) *connect.Error {
+	return contract.WithProblem(err, "library.loans.v1.LoansService", string(p))
+}
+
+// LoansServiceReturnBookProblemOf tells which of them an error is, and "" when it is none.
+// Then the neighbour is away, it has broken, the error is one of another service, or the neighbour is
+// newer than this program and has learned another name.
+func LoansServiceReturnBookProblemOf(err error) LoansServiceReturnBookProblem {
+	return contract.ProblemOf(err, "library.loans.v1.LoansService", LoansServiceReturnBookProblem_LOAN_NOT_FOUND)
 }

@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 )
@@ -17,6 +18,8 @@ import (
 type Shelf struct {
 	mu    sync.Mutex
 	books []*booksv1.Book
+	// Nobody changes one of them.
+	returned news[*booksv1.ReturnedBook]
 }
 
 // NewShelf gives a shelf with a few of them.
@@ -24,7 +27,7 @@ func NewShelf() *Shelf {
 	book := func(id, title, author string, genre booksv1.Genre, copies int32) *booksv1.Book {
 		return booksv1.Book_builder{Id: &id, Title: &title, Author: &author, Genre: &genre, Copies: &copies}.Build()
 	}
-	return &Shelf{books: []*booksv1.Book{
+	return &Shelf{returned: newNews[*booksv1.ReturnedBook](), books: []*booksv1.Book{
 		book("dracula", "Dracula", "Bram Stoker", booksv1.Genre_GENRE_NOVEL, 2),
 		book("pride-and-prejudice", "Pride and Prejudice", "Jane Austen", booksv1.Genre_GENRE_NOVEL, 1000),
 		book("songs-of-innocence", "Songs of Innocence", "William Blake", booksv1.Genre_GENRE_POETRY, 1),
@@ -63,6 +66,23 @@ func (s *Shelf) GetBook(_ context.Context, request *booksv1.GetBookRequest) (*bo
 	return booksv1.GetBookResponse_builder{Book: proto.CloneOf(book)}.Build(), nil
 }
 
+// ListReturnedBooks gives the books that have come back since the mark that whoever calls has.
+func (s *Shelf) ListReturnedBooks(_ context.Context, request *booksv1.ListReturnedBooksRequest) (*booksv1.ListReturnedBooksResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Whoever waits for a book that is not there would wait for ever.
+	if request.HasBookId() && s.find(request.GetBookId()) == nil {
+		return nil, booksv1.BooksServiceListReturnedBooksProblem_BOOK_NOT_FOUND.With(notFound())
+	}
+	events, mark, err := s.returned.since(request, func(one *booksv1.ReturnedBook) bool {
+		return !request.HasBookId() || one.GetBook().GetId() == request.GetBookId()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return booksv1.ListReturnedBooksResponse_builder{Events: events, Mark: &mark}.Build(), nil
+}
+
 // TakeCopy takes a copy of a book off the shelf.
 func (s *Shelf) TakeCopy(_ context.Context, request *booksv1.TakeCopyRequest) (*booksv1.TakeCopyResponse, error) {
 	s.mu.Lock()
@@ -77,6 +97,23 @@ func (s *Shelf) TakeCopy(_ context.Context, request *booksv1.TakeCopyRequest) (*
 	}
 	book.SetCopies(book.GetCopies() - 1)
 	return booksv1.TakeCopyResponse_builder{Book: proto.CloneOf(book)}.Build(), nil
+}
+
+// ReturnCopy puts a copy of a book back on the shelf. That it is there and that somebody is told of it is one step.
+func (s *Shelf) ReturnCopy(_ context.Context, request *booksv1.ReturnCopyRequest) (*booksv1.ReturnCopyResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	book := s.find(request.GetId())
+	if book == nil {
+		return nil, booksv1.CopiesServiceReturnCopyProblem_BOOK_NOT_FOUND.With(notFound())
+	}
+	book.SetCopies(book.GetCopies() + 1)
+	s.returned.add(func(number string) *booksv1.ReturnedBook {
+		return booksv1.ReturnedBook_builder{
+			EventId: proto.String("return-" + number), HappenedAt: timestamppb.Now(), Book: proto.CloneOf(book),
+		}.Build()
+	})
+	return booksv1.ReturnCopyResponse_builder{Book: proto.CloneOf(book)}.Build(), nil
 }
 
 // find gives the book itself, or nil: whoever answers with it takes a copy.

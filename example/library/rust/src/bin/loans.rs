@@ -3,7 +3,8 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use library::{Arguments, Books, Failed, Over, program, run, serve};
+use http::Uri;
+use library::{Arguments, Failed, Way, program, run, serve};
 use loans::Desk;
 use unisono::told_to_stop;
 use unisono_telemetry::Telemetry;
@@ -12,33 +13,25 @@ use unisono_telemetry::Telemetry;
 struct Loans {
     #[command(flatten)]
     arguments: Arguments,
+    /// The program with the books, such as `http://127.0.0.1:9001`.
+    #[arg(long)]
+    books: Uri,
     #[command(flatten)]
-    books: Books,
+    way: Way,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let Loans { arguments, books } = Loans::parse();
-    let work = |telemetry| start(&arguments, books, telemetry);
-    run("loans", &arguments, work).await
+    let all = Loans::parse();
+    run("loans", &all.arguments, |telemetry| start(&all, telemetry)).await
 }
 
-async fn start(
-    arguments: &Arguments,
-    books: Books,
-    telemetry: Option<Telemetry>,
-) -> Result<(), Failed> {
+async fn start(all: &Loans, telemetry: Option<Telemetry>) -> Result<(), Failed> {
+    let arguments = &all.arguments;
     let stop = told_to_stop();
     let (program, where_to_sign_in) = program("loans", arguments, telemetry).await?;
-    let neighbour = program.at(books.books)?;
-    let neighbour = match books.over {
-        None => neighbour,
-        Some(Over::Http1) => neighbour.over_http1()?,
-        Some(Over::Http2) => neighbour.over_http2()?,
-        Some(Over::Grpc) => neighbour.over_grpc()?,
-        Some(Over::Mcp) => neighbour.over_mcp("/mcp")?,
-    };
-    let loans = program.component(Desk::new(&neighbour).loans())?;
+    let books = all.way.to(&program, &all.books)?;
+    let loans = program.component(Desk::new(&books).loans())?;
     let open = program.open(&[loans])?;
     serve(&program, arguments, open.merge(where_to_sign_in), stop).await
 }

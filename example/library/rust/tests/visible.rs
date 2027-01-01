@@ -18,7 +18,7 @@ mod visible {
         orders_service::{GetOrder, ListOrderDecisions, OrderBook},
     };
     use buffa::{Message as _, MessageField};
-    use buffa_descriptor::generated::descriptor::FileDescriptorSet;
+    use buffa_descriptor::generated::descriptor::{FileDescriptorSet, MethodDescriptorProto};
     use buffa_types::google::protobuf::Timestamp;
     use connectrpc::{ConnectError, ErrorCode, Interceptor, RequestHead, Router, async_trait};
     use http::{Extensions, Uri, header::WWW_AUTHENTICATE};
@@ -390,10 +390,15 @@ mod visible {
     #[tokio::test]
     async fn an_event_that_is_not_for_agents() {
         const FOR_AGENTS: u32 = 50134;
+        let is_it =
+            |method: &MethodDescriptorProto| method.name.as_deref() == Some("ListOrderDecisions");
         let mut files =
             FileDescriptorSet::decode_from_slice(books_api::CONTRACT.descriptors).unwrap();
         let services = files.file.iter_mut().flat_map(|file| &mut file.service);
-        for method in services.flat_map(|service| &mut service.method) {
+        for method in services
+            .flat_map(|service| &mut service.method)
+            .filter(|one| is_it(one))
+        {
             if let Some(options) = method.options.as_option_mut() {
                 let said = &mut options.__buffa_unknown_fields;
                 said.retain(|option| option.number != FOR_AGENTS);
@@ -412,7 +417,8 @@ mod visible {
         );
 
         let mut description: Value = serde_json::from_str(untold.tools).unwrap();
-        description.as_object_mut().unwrap().remove("events");
+        let events = description["events"].as_array_mut().unwrap();
+        events.retain(|event| event["name"] != "order.decided");
         let program = started(Contract {
             tools: description.to_string().leak(),
             ..untold
@@ -456,7 +462,7 @@ mod visible {
         let tools = tools.text().await.unwrap();
         assert!(tools.contains("GetOrder"), "{tools}");
         assert!(!tools.contains("ListOrderDecisions"), "{tools}");
-        // It was the only event, and a program that has none for agents does not know the word.
+        // It is the only event here, and a program that has none for agents does not know the word.
         let events = running.asks("events/list", json!({})).send().await.unwrap();
         assert_eq!(events.status(), 404);
         let events = events.text().await.unwrap();

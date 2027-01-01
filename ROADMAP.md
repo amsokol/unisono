@@ -51,16 +51,23 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
 
 ### 3. A component listens to another one
 
-- [ ] _Show first:_ **a component hears the events of another one,** in the same program or in another, by asking. It gives three functions: where its mark is, what to do with what is new, and how to begin. The library asks, goes on, tries again and stops.
+- [x] _Show first:_ **a component hears the events of another one,** in the same program or in another, by asking. It gives three functions: where its mark is, what to do with what is new, and how to begin. The library asks, goes on, tries again and stops.
   - **The mark moves in the same transaction as the work.** The function gets the mark that was asked with and the new one. Of two copies that got the same events, the one that moves the mark first has done the work. The other one finds another mark there than the one that it has asked with, and leaves it.
+  - **Each listener has a mark of its own,** for its event and for its choice. Two that share one lose events in silence: one moves the mark, and the other takes that for a copy of itself. Another choice is another mark, and begins anew.
+  - **When two copies meet at the mark,** a database may send one of them away, with `40001` or `40P01`. That is no failure. The code of the component tells it from one, because unisono knows no database, and does the same transaction once more. The trial has shown that it is not enough to say there that the mark has not moved: somebody else who changes the same rows may be in the way too, and then the library waits longer and longer for a copy that is not there.
   - **The first mark is kept before anything else.** To begin is the same as to go on when the source no longer knows the mark: the library takes a fresh one, and the function then looks how things stand and keeps that together with the mark. The other way round it would miss what happens in between. A mark that only moves, without an event, is given to be kept too. If it stood in memory alone, a restart would lose what came before the first event.
-  - **After a failure it asks for fewer events,** down to one. So what comes before a bad event is done, and is not done again with it.
+  - **After a failure it asks for one event,** and for twice as many after each success. So what comes before a bad event is done, and is not done again with it. The pause grows from a second to a minute while it fails.
   - **The program says in whose name it listens,** with its [own token](ARCHITECTURE.md#an-extension), for nobody has called. What happens without one is shown too: a source for callers who are signed in refuses it.
-  - **Not every event is one for components.** `order.decided` gives each caller only what is theirs, so a component hears nothing of it, and no error says so. One for components asks for a [permission](ARCHITECTURE.md#who-may-do-what), and who does not have it is refused. That also keeps others out when the source is open because the listener lives in another program. The skill says it.
+  - **Not every event is one for components.** `order.decided` gives each caller only what is theirs, so a component hears nothing of it, and no error says so. `book.returned` belongs to nobody and hides nothing, so whoever is signed in hears it. One that says something of a person and is for components asks for a [permission](ARCHITECTURE.md#who-may-do-what), and who does not have it is refused. That also keeps others out when the source is open because the listener lives in another program. The skill says it.
+  - **The listener says which events it wants,** with the other fields of the question, in the types of the contract. `after` and `limit` belong to the library: whoever sets them is told so at the start.
+  - **Listeners come and go while the program runs.** An application for many organisations has the same listener once for each, with a mark of its own. So there is a function that listens until it is told to stop, and `listen` is the short form of it, for as long as the program answers. What the application puts around it, a `context` in Go and a `task_local` in Rust, is there for the question and for all three functions. One that stops or fails touches no other, and a program that stops waits for all of them.
+  - **A question that the source refuses ends the listener with that error:** there is no such book, or the choice is wrong, and to ask again changes nothing. When the source is away, or has not got the permission or the method yet, as while programs are replaced, the listener goes on trying. The short form has nobody to give the error to, so it says it in the log and tries again after a minute.
+  - **The listener says how many events it takes at once and how often it asks.** By itself it takes as many as the contract allows, and asks a second after an answer that was not full, and at once after a full one.
   - **The program says who listens to whom,** and writes it into the log when it starts. To listen to a method that tells no event does not compile in Rust, and keeps a program in Go from starting.
-  - _Decide:_ whether the work of a listener passes the extensions like a call. Proposed: no, for nobody has called. It gets a line in the log, a step in the chain, an end in time and a guard against a panic all the same.
-  - _Decide:_ what becomes of an event on which the listener fails again and again. Proposed: it stays there and says so loudly in the log. Only the logic may pass over it.
-  - **In the example** come `ReturnCopy`, `ListReturnedBooks` with the number of a book to choose by, the return of a book in the loans, and a component that writes to those who wait. Where it keeps the mark and the letters together without a database is shown too, and an event that only neighbours hear of: the tests from outside have none yet, because the example has none.
+  - **The work of a listener does not pass the extensions,** for nobody has called. It gets a line in the log, a step in the chain, an end in time and a guard against a panic all the same.
+  - **On an event that fails again and again the listener stays,** and says so loudly in the log. Only the logic may pass over it.
+  - **In the example** come `ReturnCopy`, the return of a book in the loans, and two events. `ListReturnedBooks` tells `book.returned`, with the number of a book to choose by, to agents and to components. `ListNewLoans` of the loans tells `loan.begun`, who has which book, and asks for the permission `loans.hear`: it is for components only. A new component, the notices, hears both. It writes to those who wait for a book, and to those who have got one until when they have it. Its letters are an event for the agent of each reader, for those who wait long. It keeps the marks and the letters together in a file.
+  - **The skill shows in code how the work and the mark are kept in one transaction of a database,** for the example has none, and how a second copy finds that it was too late. What stands there is tried against a real database first.
   - **README.md** no longer says that there are no events between components.
 
   **Done when** these pass, with source and listener in one program, in two, and in two of different languages:
@@ -68,9 +75,12 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
   - The listener is stopped in the middle and starts again: nothing is lost, and nothing is done twice.
   - Two copies of the listening program run at the same time, and each piece of work is done once.
   - The listener is stopped before it has heard of anything, Ben brings the book back, and after the start the letter is written.
+  - Anna waits for one book with its number, and her agent hears of that one and of no other.
+  - A listener for a book that is not there ends with the error of the source. One whose source is away, refuses it or has not got the method goes on, and hears as soon as that is over.
+  - The same listener runs for two organisations, and a third one comes while the program runs. Each has its own mark, and sees in the question and in its functions whose it is. One stops and one fails, and the third hears on.
   - A book that the library does not have is an error at once. Nobody hears anything without a token, and a listener without the permission is refused and does not wait in silence.
 
-  **Measured by hand, no part of the gate:** one listener with the same settings keeps up with 10 events in a second and with 10,000, with up to 1000 in an answer, in Go and in Rust.
+  **Measured by hand, no part of the gate:** one listener with the same settings keeps up with 10 events in a second and with 10,000, with up to 1000 in an answer, in Go and in Rust. Two copies of it keep their marks in PostgreSQL and in YugabyteDB as the skill shows, and under that load each event is done once. Done on 2027-01-01, with PostgreSQL 18.7 and YugabyteDB 2026.1.3.3, while one of the two copies was stopped and started again and something else changed the same rows: each event once, at every isolation level but one. At 10,000 a second 99 of 100 events were done within 30 ms with PostgreSQL and within 120 ms with YugabyteDB. The one is `SERIALIZABLE` in YugabyteDB while something else changes the same rows all the time: nothing is lost or done twice, but hardly anything gets through.
 
 ### 4. Two checks for the tests of an application
 
@@ -89,6 +99,7 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
   - **First a trial:** whether a function for each pair of event and question bears the numbers below. If not, the owner hears of it before the interface is shown.
   - **A mistake in that function may make an event late, and never lose it.** So the mark that somebody gets comes only from an answer of the method, and never from what was read for all.
   - **Those who wait have a limit of their own,** for the program and for each caller: they take no place, so one caller could open as many as they like. Whoever comes above it is answered at once, without an error. Who the caller is only an extension knows, so how it says that is shown too.
+  - **A program of our own may need a higher limit.** One that listens for a thousand organisations is one caller with a thousand questions for its source. To be answered at once would make it ask with pauses, and nobody would notice. So it is shown how the source gives a caller a higher limit, and both sides say in the log when somebody has come to it.
   - **An answer says whether the source has waited,** with the header [`Preference-Applied`](https://www.rfc-editor.org/rfc/rfc7240#section-3). When it has not, because it cannot or lets nobody wait any more, the listener asks again after a pause, not without end.
 
 - [ ] _Show first:_ **a program lets go of those who wait, before its proxy stops.** Now [the proxy stops first](ARCHITECTURE.md#a-program) and waits until no call is left, and with streams that stay open that never comes. So the program needs an earlier word. Those who wait then hear "nothing new" at once, new questions do not wait, and a listener ends the work that it has and asks no more. An answer that gets lost does no harm: the mark has not moved.
@@ -145,6 +156,18 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
   - **A refusal is tried again a few times,** and not for ever. With `410` an agent refuses this one event, as MCP says it. A foreign program ends its subscription with it, as Standard Webhooks says it.
 
   **Done when** all three ways bring the same events to an agent, to a component and to a foreign program, with breaks and refusals in the middle. With two copies of the program a subscription that is renewed at one and ended at the other brings each event once, and none after its end. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
+
+### 10. The checks say the same on a busy machine
+
+- [ ] **Nothing of the gate fails because something else runs beside it.** Seen on 2027-01-01, and not mended yet, because the cause comes first:
+  - `mise run protos` deletes `.cache/proto` and writes it anew. Whoever reads it at that moment, from another session in the same folder, finds nothing there.
+  - Some tests fail now and then when the machine is busy, also with `mise run --jobs 3 gate`. They come when the tests of a package run three times side by side and 40 loops without an end beside them.
+    - `TestNothingIsDoneForACallerWhoLeavesBeforeThereIsAPlace`, mostly. Its caller has 600 milliseconds and hangs up after 150, and a busy machine notices that only when the time is over. So the program rightly says `deadline_exceeded`, and the test expects `canceled`. Proposed: the test tries again with more time, as it does already for a call that has not even arrived.
+    - `TestAnAgentGetsNoListWhenNobodyCanSayWhatItSees`, `TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed`, `TestWhoeverCallsHearsInTimeOfAnExtensionThatDoesNotLookAtItsContext`, and in Rust `nothing_is_done_for_a_caller_who_leaves_before_there_is_a_place` and `a_chain_of_calls_ends_in_the_time_of_the_first`. The cause of these is not known yet.
+
+- [ ] **`lint:breaking` names a package that has lost all its messages.** buf 1.76.0 compares them only when the package still has one, so it was silent when `Event` and `Delivery` went out of `unisono.mcp.v1`.
+
+  **Done when** the gate is green ten times one after the other at full width, also with a second `mise run protos` beside it, and a contract that loses its last message is refused.
 
 ## Agents side by side
 

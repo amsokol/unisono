@@ -123,7 +123,8 @@ var (
 	// The method only reads. It takes `string after`, the mark that the last answer gave, and `int32
 	// limit`, how many events at most, any number up to a highest. It answers with `events`, a list of
 	// messages with the oldest first, which may be empty, and with `string mark`, from which the next
-	// question goes on. Without `after` it gives no events, only the mark of now. Each event has `string
+	// question goes on. Without `after` it gives no events, only the mark of now. Fewer events than `limit`
+	// say that there are no more, and whoever listens waits before they ask again. Each event has `string
 	// event_id`, which no other event ever has: by it one is known that comes twice. And it has
 	// `google.protobuf.Timestamp happened_at`.
 	//

@@ -188,7 +188,7 @@ mod start {
         let [books, _] = CONTRACTS;
         let mut tools: Value = serde_json::from_str(books.tools).unwrap();
         let events = tools.as_object_mut().unwrap().remove("events").unwrap();
-        assert_eq!(events[0]["name"], "order.decided");
+        assert_eq!(events[0]["name"], "book.returned");
         let silent = Contract {
             tools: tools.to_string().leak(),
             ..books
@@ -196,7 +196,7 @@ mod start {
         assert_eq!(
             why(program(&[silent], vec![journal().await, auth()])),
             "A contract cannot be read: its events are not the methods that it marks: \
-             /library.books.v1.OrdersService/ListOrderDecisions"
+             /library.books.v1.BooksService/ListReturnedBooks"
         );
     }
 

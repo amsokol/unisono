@@ -36,16 +36,28 @@ CRATES = {
     "framework": ("unisono", [], ""),
     "written/books": ("books-contract", ["framework"], "books/api/generated/rust"),
     "written/loans": ("loans-contract", ["framework"], "loans/api/generated/rust"),
+    "written/notices": ("notices-contract", ["framework"], "notices/api/generated/rust"),
     "parts/shelf": ("shelf", ["written/books"], "books/rust/src"),
     "parts/desk": ("desk", ["written/books", "written/loans"], "loans/rust/src"),
-    "server": ("server", ["parts/shelf", "parts/desk"], "library/rust/src"),
+    "parts/letters": (
+        "letters",
+        ["written/books", "written/loans", "written/notices"],
+        "notices/rust/src",
+    ),
+    "server": ("server", ["parts/shelf", "parts/desk", "parts/letters"], "library/rust/src"),
 }
 FRAMEWORK = "github.com/amsokol/unisono"
 # The settings by which buf writes the code in Go, and the code itself. In the application all of it
 # lies where it lies in the example.
 JOURNAL = "journal/go/buf.gen.yaml"
-SETTINGS = ["books/api/buf.gen.yaml", "loans/api/buf.gen.yaml", JOURNAL]
-CODE = ["books/go/books", "journal/go/journal", "library/go/programs", "loans/go/loans"]
+SETTINGS = [*(f"{name}/api/buf.gen.yaml" for name in ["books", "loans", "notices"]), JOURNAL]
+CODE = [
+    "books/go/books",
+    "journal/go/journal",
+    "library/go/programs",
+    "loans/go/loans",
+    "notices/go/notices",
+]
 DESK = "loans/go/loans/loans.go"
 
 
@@ -58,7 +70,7 @@ def shown(kind: str, word: str) -> str:
 
 def write_application(folder: Path, version: str) -> None:
     """Write its files: what the README shows, and contracts."""
-    for contracts in ["books/api", "loans/api", "journal"]:
+    for contracts in ["books/api", "loans/api", "notices/api", "journal"]:
         shutil.copytree(f"example/{contracts}/proto", folder / "contracts", dirs_exist_ok=True)
     tasks = shown("toml", "[tasks.").replace("<version>", version)
     modules = "version: v2\nmodules: [{ path: contracts }, { path: .cache/proto }]\n"

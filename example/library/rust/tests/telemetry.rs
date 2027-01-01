@@ -5,7 +5,7 @@
 mod telemetry {
     use std::{
         future::pending,
-        sync::{Arc, LazyLock, mpsc},
+        sync::{Arc, LazyLock, Mutex, mpsc},
         thread,
         time::Duration,
     };
@@ -13,10 +13,13 @@ mod telemetry {
     use books_api::{
         Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceClient, CopiesServiceExt,
         FindBooksRequest, FindBooksResponse, Genre, GetBookRequest, GetBookResponse,
-        TakeCopyRequest, TakeCopyResponse,
+        ListOrderDecisionsResponse, ListReturnedBooksRequest, ListReturnedBooksResponse,
+        ReturnCopyRequest, ReturnCopyResponse, TakeCopyRequest, TakeCopyResponse,
+        orders_service::ListOrderDecisions,
     };
     use connectrpc::{
-        Interceptor, RequestContext, RequestHead, Response, Router, ServiceRequest, ServiceResult,
+        ConnectError, Interceptor, RequestContext, RequestHead, Response, Router, ServiceRequest,
+        ServiceResult,
     };
     use http::HeaderMap;
     use serde_json::json;
@@ -27,8 +30,10 @@ mod telemetry {
     };
     use tracing::{Instrument as _, Span, debug, error, error_span, info, info_span};
     use unisono::{
-        End, Extension, Follow, InputCheck, Neighbour, Program,
+        CancellationToken, End, Extension, Follow, InputCheck, Listener, Neighbour, Nobody,
+        Program,
         log::{self, LevelFilter, Log},
+        test_support::stand_in,
     };
     use unisono_auth::{
         Auth, OwnToken,
@@ -42,6 +47,7 @@ mod telemetry {
     const FIND_BOOKS: &str = "library.books.v1.BooksService/FindBooks";
     const GET_BOOK: &str = "library.books.v1.BooksService/GetBook";
     const TAKE_COPY: &str = "library.books.v1.CopiesService/TakeCopy";
+    const LIST_DECISIONS: &str = "library.books.v1.OrdersService/ListOrderDecisions";
 
     /// What stands in the arguments of a function, and is nothing for anybody else.
     const PRIVATE: &str = "somebody@example.test";
@@ -73,7 +79,7 @@ mod telemetry {
     #[expect(
         refining_impl_trait,
         clippy::unused_async_trait_impl,
-        reason = "the answers borrow nothing, and one of them waits for nothing"
+        reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Logic {
         async fn find_books(
@@ -127,9 +133,21 @@ mod telemetry {
                 ..GetBookResponse::default()
             })
         }
+
+        async fn list_returned_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListReturnedBooksRequest>,
+        ) -> ServiceResult<ListReturnedBooksResponse> {
+            Response::ok(ListReturnedBooksResponse::default())
+        }
     }
 
-    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
     impl CopiesService for Logic {
         async fn take_copy(
             &self,
@@ -143,6 +161,14 @@ mod telemetry {
                 book: book().with_title("A title").into(),
                 ..TakeCopyResponse::default()
             })
+        }
+
+        async fn return_copy(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ReturnCopyRequest>,
+        ) -> ServiceResult<ReturnCopyResponse> {
+            Response::ok(ReturnCopyResponse::default())
         }
     }
 
@@ -353,6 +379,105 @@ mod telemetry {
         assert_eq!(SENT.0.chain(&of_the_gateway), ["test server POST /mcp"]);
     }
 
+    /// Is told something, breaks at the next thing, and is told to stop at the third.
+    struct Keeps {
+        mark: Mutex<String>,
+        stop: CancellationToken,
+    }
+
+    #[expect(clippy::unused_async_trait_impl, reason = "it waits for nothing")]
+    impl Listener<ListOrderDecisions> for Keeps {
+        type Error = ConnectError;
+
+        fn every(&self) -> Duration {
+            Duration::from_millis(1)
+        }
+
+        async fn mark(&self) -> Result<Option<String>, ConnectError> {
+            Ok(Some(self.mark.lock().unwrap().clone()))
+        }
+
+        async fn heard(
+            &self,
+            _: &str,
+            news: ListOrderDecisionsResponse,
+        ) -> Result<bool, ConnectError> {
+            let mark = news.mark.unwrap();
+            self.mark.lock().unwrap().clone_from(&mark);
+            match &mark[..] {
+                "0+" => error!("at work"),
+                "0++" => return Err(ConnectError::data_loss(PRIVATE)),
+                _ => self.stop.cancel(),
+            }
+            Ok(true)
+        }
+
+        async fn begin(&self, _: Option<&str>, _: &str) -> Result<bool, ConnectError> {
+            Ok(false)
+        }
+    }
+
+    /// Nobody has called, so each round begins a chain, also when the listener was begun in the step of
+    /// something else.
+    #[tokio::test]
+    async fn each_round_of_a_listener_is_a_chain_of_its_own() {
+        LazyLock::force(&SENT);
+        let extensions: Vec<Arc<dyn Extension>> = vec![
+            Arc::new(SENT.1.calls()),
+            Arc::new(log::Calls::new()),
+            Arc::new(Anything),
+            Arc::new(InputCheck),
+        ];
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
+        let orders = program.component(stand_in::<ListOrderDecisions>(|asked| {
+            let mark = asked.after.unwrap() + "+";
+            Ok(ListOrderDecisionsResponse::default().with_mark(mark))
+        }));
+        let orders = program.nearby(&orders.unwrap());
+        let stop = CancellationToken::new();
+        let listener = Keeps {
+            mark: Mutex::new("0".to_owned()),
+            stop: stop.clone(),
+        };
+        let begins = info_span!("begin", otel.kind = "internal");
+        let hears = program.listen_until(stop.cancelled_owned(), &Nobody, &orders, listener);
+        hears.instrument(begins).await.unwrap();
+
+        let line = |text: &'static str| {
+            SENT.0.until(move |collector: &Collector| {
+                collector.lines().into_iter().find(|line| line.text == text)
+            })
+        };
+        let works = line("at work").await;
+        let failed = line("the listener did not do its work").await;
+        let round = "test consumer hear order.decided".to_owned();
+        let asks = [
+            format!("  test client {LIST_DECISIONS}"),
+            format!("    test server {LIST_DECISIONS}"),
+        ];
+        for (line, round) in [(&works, round.clone()), (&failed, round + " data_loss!")] {
+            assert_eq!(line.fields["rpc.method"], LIST_DECISIONS, "{line:?}");
+            let (steps, _) = sent(&line.chain, 3, 0).await;
+            assert_eq!(
+                SENT.0.chain(&line.chain),
+                [&[round], &asks[..]].concat(),
+                "{line:?}"
+            );
+            let hears = steps.iter().find(|step| step.kind == "consumer").unwrap();
+            assert_eq!((&hears.id, &hears.parent[..]), (&line.step, ""));
+            for (name, value) in [
+                ("rpc.method", LIST_DECISIONS),
+                ("messaging.system.name", "unisono"),
+                ("messaging.operation.name", "hear"),
+                ("messaging.operation.type", "process"),
+                ("messaging.destination.name", "order.decided"),
+            ] {
+                assert_eq!(hears.attributes[name], value);
+            }
+        }
+        assert!(!SENT.0.raw().contains(PRIVATE));
+    }
+
     /// Takes a copy in the name of the program.
     struct InItsOwnName {
         copies: CopiesServiceClient<Neighbour>,
@@ -362,7 +487,7 @@ mod telemetry {
     #[expect(
         refining_impl_trait,
         clippy::unused_async_trait_impl,
-        reason = "the answers borrow nothing, and one of them waits for nothing"
+        reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for InItsOwnName {
         async fn find_books(
@@ -384,6 +509,14 @@ mod telemetry {
                 book: book().with_title("A title").into(),
                 ..GetBookResponse::default()
             })
+        }
+
+        async fn list_returned_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListReturnedBooksRequest>,
+        ) -> ServiceResult<ListReturnedBooksResponse> {
+            Response::ok(ListReturnedBooksResponse::default())
         }
     }
 

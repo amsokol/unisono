@@ -6,7 +6,9 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
     tools: include_str!("../../../../example/loans/api/generated/loans.mcp.json"),
     limits: &[
         ::unisono::Limits::of::<loans_service::LendBook>(),
+        ::unisono::Limits::of::<loans_service::ReturnBook>(),
         ::unisono::Limits::of::<loans_service::ListLoans>(),
+        ::unisono::Limits::of::<loans_service::ListNewLoans>(),
     ],
 };
 
@@ -40,6 +42,33 @@ pub mod loans_service {
         .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
     }
 
+    /// `/library.loans.v1.LoansService/ReturnBook` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ReturnBook {
+        LOAN_NOT_FOUND,
+    }
+
+    impl ::unisono::problem::Problem for ReturnBook {
+        const ALL: &'static [Self] = &[Self::LOAN_NOT_FOUND];
+        const SERVICE: &'static str = "library.loans.v1.LoansService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::LOAN_NOT_FOUND => "LOAN_NOT_FOUND",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for ReturnBook {
+        type Input = crate::messages::library::loans::v1::ReturnBookRequest;
+        type Answer = crate::messages::library::loans::v1::ReturnBookResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.loans.v1.LoansService/ReturnBook",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+    }
+
     /// `/library.loans.v1.LoansService/ListLoans` and the errors that it declares.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum ListLoans {}
@@ -61,5 +90,46 @@ pub mod loans_service {
             ::connectrpc::StreamType::Unary,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    /// `/library.loans.v1.LoansService/ListNewLoans` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ListNewLoans {}
+
+    impl ::unisono::problem::Problem for ListNewLoans {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.loans.v1.LoansService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for ListNewLoans {
+        type Input = crate::messages::library::loans::v1::ListNewLoansRequest;
+        type Answer = crate::messages::library::loans::v1::ListNewLoansResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.loans.v1.LoansService/ListNewLoans",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    impl ::unisono::Event for ListNewLoans {
+        const NAME: &'static str = "loan.begun";
+        const MOST: u32 = 1000;
+
+        fn is_new(question: &Self::Input) -> bool {
+            question.after.is_none() && question.limit.is_none()
+        }
+
+        fn ask(question: &mut Self::Input, after: ::core::option::Option<&str>, limit: i32) {
+            question.after = after.map(::core::convert::Into::into);
+            question.limit = ::core::option::Option::Some(limit);
+        }
+
+        fn told(news: &Self::Answer) -> (usize, &str) {
+            (news.events.len(), news.mark.as_deref().unwrap_or_default())
+        }
     }
 }

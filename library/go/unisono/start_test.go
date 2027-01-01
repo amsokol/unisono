@@ -315,7 +315,7 @@ func TestAContractWithAnEventThatNobodyDescribes(t *testing.T) {
 	silent.Tools = strings.Replace(silent.Tools, `"events"`, `"others"`, 1)
 	_, err := started([]unisono.Contract{silent}, all...)
 	refused(t, err, "a contract cannot be read: its events are not the methods that it marks: "+
-		"/library.books.v1.OrdersService/ListOrderDecisions")
+		"/library.books.v1.BooksService/ListReturnedBooks")
 }
 
 // protovalidate tells of a rule that is wrong only when it checks a message, so the first call would

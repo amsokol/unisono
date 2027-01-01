@@ -1,0 +1,285 @@
+openapi: "3.1.0"
+info:
+  title: "library.notices"
+  description: "The errors that an operation names come with a detail of the type google.rpc.ErrorInfo: its reason is the name. The names are in the schema `<service>.<method>Error`."
+  version: "v1"
+components:
+  schemas:
+    connect-protocol-version:
+      type: number
+      examples:
+        - 1
+      title: Connect-Protocol-Version
+      description: Define the version of the Connect protocol
+      const: 1
+    connect-timeout-header:
+      type: number
+      examples:
+        - 1000
+      title: Connect-Timeout-Ms
+      description: Define the timeout, in ms
+    connect.error:
+      type: object
+      properties:
+        code:
+          type: string
+          examples:
+            - not_found
+          enum:
+            - canceled
+            - unknown
+            - invalid_argument
+            - deadline_exceeded
+            - not_found
+            - already_exists
+            - permission_denied
+            - resource_exhausted
+            - failed_precondition
+            - aborted
+            - out_of_range
+            - unimplemented
+            - internal
+            - unavailable
+            - data_loss
+            - unauthenticated
+          description: The status code, which should be an enum value of [google.rpc.Code][google.rpc.Code].
+        message:
+          type: string
+          description: A developer-facing error message, which should be in English. Any user-facing error message should be localized and sent in the [google.rpc.Status.details][google.rpc.Status.details] field, or localized by the client.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/connect.error_details.Any'
+          description: A list of messages that carry the error details. There is no limit on the number of messages.
+      title: Connect Error
+      additionalProperties: true
+      description: 'Error type returned by Connect: https://connectrpc.com/docs/go/errors/#http-representation'
+    connect.error_details.Any:
+      type: object
+      properties:
+        type:
+          type: string
+          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`.'
+        value:
+          type: string
+          format: byte
+          description: The Protobuf message, serialized as bytes and base64-encoded. The specific message type is identified by the `type` field.
+        debug:
+          type: object
+          title: Debug
+          additionalProperties: true
+          description: Deserialized error detail payload. The 'type' field indicates the schema. This field is for easier debugging and should not be relied upon for application logic.
+      additionalProperties: true
+      description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message, with an additional debug field for ConnectRPC error details.
+    google.protobuf.Timestamp:
+      type: string
+      examples:
+        - "2023-01-15T01:30:15.01Z"
+        - "2024-12-25T12:00:00Z"
+      format: date-time
+      description: A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC.
+    library.notices.v1.Letter:
+      type: object
+      properties:
+        eventId:
+          type: string
+          title: event_id
+          description: Its number.
+        happenedAt:
+          title: happened_at
+          description: When it was written.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        subject:
+          type: string
+          not:
+            enum:
+              - SUBJECT_UNSPECIFIED
+          title: subject
+          description: |-
+            What it is about.
+
+            Known values: SUBJECT_BOOK_IS_BACK, SUBJECT_BOOK_IS_LENT. A newer service may give others.
+        bookId:
+          type: string
+          title: book_id
+          description: The number of the book.
+        title:
+          type: string
+          title: title
+          description: Its title.
+        due:
+          title: due
+          description: When the book has to be back. It is there only for a book that the reader has got.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: Letter
+      required:
+        - eventId
+        - happenedAt
+        - subject
+        - bookId
+        - title
+      description: A letter to a reader.
+    library.notices.v1.ListLettersRequest:
+      type: object
+      properties:
+        after:
+          type: string
+          title: after
+          maxLength: 40
+          description: The mark of the last answer. Without it there are no letters, only the mark of now.
+        limit:
+          type: integer
+          title: limit
+          maximum: 100
+          minimum: 1
+          format: int32
+          description: 'How many at most: 100, when it is not said.'
+      title: ListLettersRequest
+      additionalProperties: false
+    library.notices.v1.ListLettersResponse:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/library.notices.v1.Letter'
+          title: events
+          description: The letters, the oldest first.
+        mark:
+          type: string
+          title: mark
+          description: Where the next question goes on.
+      title: ListLettersResponse
+      required:
+        - mark
+    "library.notices.v1.NoticesService.WaitForBookError":
+      type: "string"
+      enum:
+        - "BOOK_NOT_FOUND"
+      description: "The errors that WaitForBook names. A newer service may know more of them."
+    library.notices.v1.Subject:
+      type: string
+      title: Subject
+      enum:
+        - SUBJECT_UNSPECIFIED
+        - SUBJECT_BOOK_IS_BACK
+        - SUBJECT_BOOK_IS_LENT
+      description: What a letter is about.
+    library.notices.v1.WaitForBookRequest:
+      type: object
+      properties:
+        bookId:
+          type: string
+          title: book_id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the book, as FindBooks gives it.
+      title: WaitForBookRequest
+      required:
+        - bookId
+      additionalProperties: false
+    library.notices.v1.WaitForBookResponse:
+      type: object
+      title: WaitForBookResponse
+  securitySchemes:
+    "bearer":
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+paths:
+  /library.notices.v1.NoticesService/ListLetters:
+    post:
+      tags:
+        - NoticesService
+      summary: ListLetters
+      description: |-
+        Tells when the library has written a letter to whoever calls. An agent subscribes to it and then hears
+        of each letter by itself, without any field. Letters from before are not told.
+      operationId: NoticesService_ListLetters
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.notices.v1.ListLettersRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.notices.v1.ListLettersResponse'
+      security:
+        - bearer: []
+  /library.notices.v1.NoticesService/WaitForBook:
+    post:
+      tags:
+        - NoticesService
+      summary: WaitForBook
+      description: |-
+        Lets the library write to whoever calls as soon as a copy of the book stands on the shelf, and at once
+        when there is one already. It is one letter for each wish, and the wish ends with it. Nobody keeps
+        the copy for them.
+
+        Errors: BOOK_NOT_FOUND
+      operationId: NoticesService_WaitForBook
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.notices.v1.WaitForBookRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.notices.v1.WaitForBookResponse'
+      security:
+        - bearer: []
+security: []
+tags:
+  - name: NoticesService
+    description: |-
+      The letters of the library to its readers: a book that they wait for is back, or how long they have
+       one. The library writes them by itself, also when nobody asks for a long time.

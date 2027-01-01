@@ -29,8 +29,13 @@ const (
 	BooksServiceFindBooksProcedure = "/library.books.v1.BooksService/FindBooks"
 	// BooksServiceGetBookProcedure is the procedure name of the BooksService's GetBook RPC.
 	BooksServiceGetBookProcedure = "/library.books.v1.BooksService/GetBook"
+	// BooksServiceListReturnedBooksProcedure is the procedure name of the BooksService's
+	// ListReturnedBooks RPC.
+	BooksServiceListReturnedBooksProcedure = "/library.books.v1.BooksService/ListReturnedBooks"
 	// CopiesServiceTakeCopyProcedure is the procedure name of the CopiesService's TakeCopy RPC.
 	CopiesServiceTakeCopyProcedure = "/library.books.v1.CopiesService/TakeCopy"
+	// CopiesServiceReturnCopyProcedure is the procedure name of the CopiesService's ReturnCopy RPC.
+	CopiesServiceReturnCopyProcedure = "/library.books.v1.CopiesService/ReturnCopy"
 )
 
 var (
@@ -50,6 +55,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	booksServiceListReturnedBooksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           File_library_books_v1_books_proto.Services().ByName("BooksService").Methods().ByName("ListReturnedBooks"),
+			Procedure:        BooksServiceListReturnedBooksProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 )
 
 // BooksServiceClient is a client for the library.books.v1.BooksService service.
@@ -59,6 +72,15 @@ type BooksServiceClient interface {
 	FindBooks(context.Context, *FindBooksRequest) (*FindBooksResponse, error)
 	// Gives one book by its number.
 	GetBook(context.Context, *GetBookRequest) (*GetBookResponse, error)
+	// Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.
+	//
+	// Before you subscribe, ask your person which book they wait for, and give its number: without one you
+	// hear of every book that comes back. Others may wait for the same book and be faster, so keep the
+	// subscription until your person has it, and then end it.
+	//
+	// What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
+	// stand on the shelf already.
+	ListReturnedBooks(context.Context, *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error)
 }
 
 // NewBooksServiceClient constructs a client for the library.books.v1.BooksService service. Multiple
@@ -74,6 +96,15 @@ type BooksServiceHandler interface {
 	FindBooks(context.Context, *FindBooksRequest) (*FindBooksResponse, error)
 	// Gives one book by its number.
 	GetBook(context.Context, *GetBookRequest) (*GetBookResponse, error)
+	// Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.
+	//
+	// Before you subscribe, ask your person which book they wait for, and give its number: without one you
+	// hear of every book that comes back. Others may wait for the same book and be faster, so keep the
+	// subscription until your person has it, and then end it.
+	//
+	// What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
+	// stand on the shelf already.
+	ListReturnedBooks(context.Context, *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error)
 }
 
 // RegisterBooksServiceHandler registers svc as the library.books.v1.BooksService implementation on
@@ -83,6 +114,7 @@ func RegisterBooksServiceHandler(server *connect.Server, svc BooksServiceHandler
 	server.Register(
 		connect.Method{Spec: booksServiceFindBooksSpec(), Handler: adapter.findBooks},
 		connect.Method{Spec: booksServiceGetBookSpec(), Handler: adapter.getBook},
+		connect.Method{Spec: booksServiceListReturnedBooksSpec(), Handler: adapter.listReturnedBooks},
 	)
 }
 
@@ -95,6 +127,10 @@ func (UnimplementedBooksServiceHandler) FindBooks(context.Context, *FindBooksReq
 
 func (UnimplementedBooksServiceHandler) GetBook(context.Context, *GetBookRequest) (*GetBookResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.BooksService.GetBook is not implemented")
+}
+
+func (UnimplementedBooksServiceHandler) ListReturnedBooks(context.Context, *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.BooksService.ListReturnedBooks is not implemented")
 }
 
 type booksServiceClient struct {
@@ -112,6 +148,14 @@ func (c *booksServiceClient) FindBooks(ctx context.Context, req *FindBooksReques
 func (c *booksServiceClient) GetBook(ctx context.Context, req *GetBookRequest) (*GetBookResponse, error) {
 	var res GetBookResponse
 	if err := c.client.CallUnary(ctx, booksServiceGetBookSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *booksServiceClient) ListReturnedBooks(ctx context.Context, req *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error) {
+	var res ListReturnedBooksResponse
+	if err := c.client.CallUnary(ctx, booksServiceListReturnedBooksSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -143,6 +187,18 @@ func (h booksServiceHandler) getBook(ctx context.Context, _ connect.Spec, stream
 	return stream.Send(res)
 }
 
+func (h booksServiceHandler) listReturnedBooks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ListReturnedBooksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListReturnedBooks(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
 var (
 	copiesServiceTakeCopySpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
@@ -151,12 +207,21 @@ var (
 			Procedure:  CopiesServiceTakeCopyProcedure,
 		}
 	})
+	copiesServiceReturnCopySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_library_books_v1_books_proto.Services().ByName("CopiesService").Methods().ByName("ReturnCopy"),
+			Procedure:  CopiesServiceReturnCopyProcedure,
+		}
+	})
 )
 
 // CopiesServiceClient is a client for the library.books.v1.CopiesService service.
 type CopiesServiceClient interface {
 	// Takes a copy of the book off the shelf.
 	TakeCopy(context.Context, *TakeCopyRequest) (*TakeCopyResponse, error)
+	// Puts a copy of the book back on the shelf.
+	ReturnCopy(context.Context, *ReturnCopyRequest) (*ReturnCopyResponse, error)
 }
 
 // NewCopiesServiceClient constructs a client for the library.books.v1.CopiesService service.
@@ -169,6 +234,8 @@ func NewCopiesServiceClient(client *connect.Client) CopiesServiceClient {
 type CopiesServiceHandler interface {
 	// Takes a copy of the book off the shelf.
 	TakeCopy(context.Context, *TakeCopyRequest) (*TakeCopyResponse, error)
+	// Puts a copy of the book back on the shelf.
+	ReturnCopy(context.Context, *ReturnCopyRequest) (*ReturnCopyResponse, error)
 }
 
 // RegisterCopiesServiceHandler registers svc as the library.books.v1.CopiesService implementation
@@ -177,6 +244,7 @@ func RegisterCopiesServiceHandler(server *connect.Server, svc CopiesServiceHandl
 	adapter := copiesServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: copiesServiceTakeCopySpec(), Handler: adapter.takeCopy},
+		connect.Method{Spec: copiesServiceReturnCopySpec(), Handler: adapter.returnCopy},
 	)
 }
 
@@ -185,6 +253,10 @@ type UnimplementedCopiesServiceHandler struct{}
 
 func (UnimplementedCopiesServiceHandler) TakeCopy(context.Context, *TakeCopyRequest) (*TakeCopyResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.CopiesService.TakeCopy is not implemented")
+}
+
+func (UnimplementedCopiesServiceHandler) ReturnCopy(context.Context, *ReturnCopyRequest) (*ReturnCopyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.CopiesService.ReturnCopy is not implemented")
 }
 
 type copiesServiceClient struct {
@@ -199,6 +271,14 @@ func (c *copiesServiceClient) TakeCopy(ctx context.Context, req *TakeCopyRequest
 	return &res, nil
 }
 
+func (c *copiesServiceClient) ReturnCopy(ctx context.Context, req *ReturnCopyRequest) (*ReturnCopyResponse, error) {
+	var res ReturnCopyResponse
+	if err := c.client.CallUnary(ctx, copiesServiceReturnCopySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 type copiesServiceHandler struct{ svc CopiesServiceHandler }
 
 func (h copiesServiceHandler) takeCopy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
@@ -207,6 +287,18 @@ func (h copiesServiceHandler) takeCopy(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.TakeCopy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h copiesServiceHandler) returnCopy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ReturnCopyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReturnCopy(ctx, &req)
 	if err != nil {
 		return err
 	}

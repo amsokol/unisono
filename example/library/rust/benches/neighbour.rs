@@ -10,7 +10,7 @@ use std::{
 
 use books_api::{
     Book, BooksService, BooksServiceClient, BooksServiceExt, FindBooksRequest, FindBooksResponse,
-    Genre, GetBookRequest, GetBookResponse,
+    Genre, GetBookRequest, GetBookResponse, ListReturnedBooksRequest, ListReturnedBooksResponse,
 };
 use buffa::Message as _;
 use connectrpc::{
@@ -35,7 +35,7 @@ struct Shelf(Vec<Book>);
 #[expect(
     refining_impl_trait,
     clippy::unused_async_trait_impl,
-    reason = "the answer borrows nothing, and neither of them waits for anything"
+    reason = "the answer borrows nothing, and none of them waits for anything"
 )]
 impl BooksService for Shelf {
     async fn find_books(
@@ -51,6 +51,14 @@ impl BooksService for Shelf {
         _: RequestContext,
         _: ServiceRequest<'_, GetBookRequest>,
     ) -> ServiceResult<GetBookResponse> {
+        Err(ConnectError::unimplemented("This is not measured."))
+    }
+
+    async fn list_returned_books(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, ListReturnedBooksRequest>,
+    ) -> ServiceResult<ListReturnedBooksResponse> {
         Err(ConnectError::unimplemented("This is not measured."))
     }
 }

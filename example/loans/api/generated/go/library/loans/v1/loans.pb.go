@@ -339,6 +339,128 @@ func (b0 LendBookResponse_builder) Build() *LendBookResponse {
 	return m0
 }
 
+type ReturnBookRequest struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_BookId      *string                `protobuf:"bytes,1,opt,name=book_id,json=bookId"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *ReturnBookRequest) Reset() {
+	*x = ReturnBookRequest{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReturnBookRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReturnBookRequest) ProtoMessage() {}
+
+func (x *ReturnBookRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ReturnBookRequest) GetBookId() string {
+	if x != nil {
+		if x.xxx_hidden_BookId != nil {
+			return *x.xxx_hidden_BookId
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *ReturnBookRequest) SetBookId(v string) {
+	x.xxx_hidden_BookId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 1)
+}
+
+func (x *ReturnBookRequest) HasBookId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *ReturnBookRequest) ClearBookId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_BookId = nil
+}
+
+type ReturnBookRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The number of the book.
+	BookId *string
+}
+
+func (b0 ReturnBookRequest_builder) Build() *ReturnBookRequest {
+	m0 := &ReturnBookRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.BookId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 1)
+		x.xxx_hidden_BookId = b.BookId
+	}
+	return m0
+}
+
+type ReturnBookResponse struct {
+	state         protoimpl.MessageState `protogen:"opaque.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReturnBookResponse) Reset() {
+	*x = ReturnBookResponse{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReturnBookResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReturnBookResponse) ProtoMessage() {}
+
+func (x *ReturnBookResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+type ReturnBookResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+}
+
+func (b0 ReturnBookResponse_builder) Build() *ReturnBookResponse {
+	m0 := &ReturnBookResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	return m0
+}
+
 type ListLoansRequest struct {
 	state         protoimpl.MessageState `protogen:"opaque.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -347,7 +469,7 @@ type ListLoansRequest struct {
 
 func (x *ListLoansRequest) Reset() {
 	*x = ListLoansRequest{}
-	mi := &file_library_loans_v1_loans_proto_msgTypes[3]
+	mi := &file_library_loans_v1_loans_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -359,7 +481,7 @@ func (x *ListLoansRequest) String() string {
 func (*ListLoansRequest) ProtoMessage() {}
 
 func (x *ListLoansRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_library_loans_v1_loans_proto_msgTypes[3]
+	mi := &file_library_loans_v1_loans_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,7 +513,7 @@ type ListLoansResponse struct {
 
 func (x *ListLoansResponse) Reset() {
 	*x = ListLoansResponse{}
-	mi := &file_library_loans_v1_loans_proto_msgTypes[4]
+	mi := &file_library_loans_v1_loans_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -403,7 +525,7 @@ func (x *ListLoansResponse) String() string {
 func (*ListLoansResponse) ProtoMessage() {}
 
 func (x *ListLoansResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_library_loans_v1_loans_proto_msgTypes[4]
+	mi := &file_library_loans_v1_loans_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -442,6 +564,378 @@ func (b0 ListLoansResponse_builder) Build() *ListLoansResponse {
 	return m0
 }
 
+type ListNewLoansRequest struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_After       *string                `protobuf:"bytes,1,opt,name=after"`
+	xxx_hidden_Limit       int32                  `protobuf:"varint,2,opt,name=limit"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *ListNewLoansRequest) Reset() {
+	*x = ListNewLoansRequest{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListNewLoansRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListNewLoansRequest) ProtoMessage() {}
+
+func (x *ListNewLoansRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ListNewLoansRequest) GetAfter() string {
+	if x != nil {
+		if x.xxx_hidden_After != nil {
+			return *x.xxx_hidden_After
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *ListNewLoansRequest) GetLimit() int32 {
+	if x != nil {
+		return x.xxx_hidden_Limit
+	}
+	return 0
+}
+
+func (x *ListNewLoansRequest) SetAfter(v string) {
+	x.xxx_hidden_After = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
+}
+
+func (x *ListNewLoansRequest) SetLimit(v int32) {
+	x.xxx_hidden_Limit = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 2)
+}
+
+func (x *ListNewLoansRequest) HasAfter() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *ListNewLoansRequest) HasLimit() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *ListNewLoansRequest) ClearAfter() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_After = nil
+}
+
+func (x *ListNewLoansRequest) ClearLimit() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_Limit = 0
+}
+
+type ListNewLoansRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The mark of the last answer. Without it there are no loans, only the mark of now.
+	After *string
+	// How many at most: 100, when it is not said.
+	Limit *int32
+}
+
+func (b0 ListNewLoansRequest_builder) Build() *ListNewLoansRequest {
+	m0 := &ListNewLoansRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.After != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
+		x.xxx_hidden_After = b.After
+	}
+	if b.Limit != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 2)
+		x.xxx_hidden_Limit = *b.Limit
+	}
+	return m0
+}
+
+type ListNewLoansResponse struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Events      *[]*NewLoan            `protobuf:"bytes,1,rep,name=events"`
+	xxx_hidden_Mark        *string                `protobuf:"bytes,2,opt,name=mark"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *ListNewLoansResponse) Reset() {
+	*x = ListNewLoansResponse{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListNewLoansResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListNewLoansResponse) ProtoMessage() {}
+
+func (x *ListNewLoansResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ListNewLoansResponse) GetEvents() []*NewLoan {
+	if x != nil {
+		if x.xxx_hidden_Events != nil {
+			return *x.xxx_hidden_Events
+		}
+	}
+	return nil
+}
+
+func (x *ListNewLoansResponse) GetMark() string {
+	if x != nil {
+		if x.xxx_hidden_Mark != nil {
+			return *x.xxx_hidden_Mark
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *ListNewLoansResponse) SetEvents(v []*NewLoan) {
+	x.xxx_hidden_Events = &v
+}
+
+func (x *ListNewLoansResponse) SetMark(v string) {
+	x.xxx_hidden_Mark = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 2)
+}
+
+func (x *ListNewLoansResponse) HasMark() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *ListNewLoansResponse) ClearMark() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_Mark = nil
+}
+
+type ListNewLoansResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The loans that have begun, the oldest first.
+	Events []*NewLoan
+	// Where the next question goes on.
+	Mark *string
+}
+
+func (b0 ListNewLoansResponse_builder) Build() *ListNewLoansResponse {
+	m0 := &ListNewLoansResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Events = &b.Events
+	if b.Mark != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 2)
+		x.xxx_hidden_Mark = b.Mark
+	}
+	return m0
+}
+
+// Somebody has got a book.
+type NewLoan struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_EventId     *string                `protobuf:"bytes,1,opt,name=event_id,json=eventId"`
+	xxx_hidden_HappenedAt  *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=happened_at,json=happenedAt"`
+	xxx_hidden_Reader      *string                `protobuf:"bytes,3,opt,name=reader"`
+	xxx_hidden_Loan        *Loan                  `protobuf:"bytes,4,opt,name=loan"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *NewLoan) Reset() {
+	*x = NewLoan{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NewLoan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NewLoan) ProtoMessage() {}
+
+func (x *NewLoan) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *NewLoan) GetEventId() string {
+	if x != nil {
+		if x.xxx_hidden_EventId != nil {
+			return *x.xxx_hidden_EventId
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *NewLoan) GetHappenedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_HappenedAt
+	}
+	return nil
+}
+
+func (x *NewLoan) GetReader() string {
+	if x != nil {
+		if x.xxx_hidden_Reader != nil {
+			return *x.xxx_hidden_Reader
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *NewLoan) GetLoan() *Loan {
+	if x != nil {
+		return x.xxx_hidden_Loan
+	}
+	return nil
+}
+
+func (x *NewLoan) SetEventId(v string) {
+	x.xxx_hidden_EventId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
+}
+
+func (x *NewLoan) SetHappenedAt(v *timestamppb.Timestamp) {
+	x.xxx_hidden_HappenedAt = v
+}
+
+func (x *NewLoan) SetReader(v string) {
+	x.xxx_hidden_Reader = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 4)
+}
+
+func (x *NewLoan) SetLoan(v *Loan) {
+	x.xxx_hidden_Loan = v
+}
+
+func (x *NewLoan) HasEventId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *NewLoan) HasHappenedAt() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_HappenedAt != nil
+}
+
+func (x *NewLoan) HasReader() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
+}
+
+func (x *NewLoan) HasLoan() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Loan != nil
+}
+
+func (x *NewLoan) ClearEventId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_EventId = nil
+}
+
+func (x *NewLoan) ClearHappenedAt() {
+	x.xxx_hidden_HappenedAt = nil
+}
+
+func (x *NewLoan) ClearReader() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 2)
+	x.xxx_hidden_Reader = nil
+}
+
+func (x *NewLoan) ClearLoan() {
+	x.xxx_hidden_Loan = nil
+}
+
+type NewLoan_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The number of the loan.
+	EventId *string
+	// When it was.
+	HappenedAt *timestamppb.Timestamp
+	// Who has got it, as their tokens name them.
+	Reader *string
+	// What they have got, and until when.
+	Loan *Loan
+}
+
+func (b0 NewLoan_builder) Build() *NewLoan {
+	m0 := &NewLoan{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.EventId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
+		x.xxx_hidden_EventId = b.EventId
+	}
+	x.xxx_hidden_HappenedAt = b.HappenedAt
+	if b.Reader != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 4)
+		x.xxx_hidden_Reader = b.Reader
+	}
+	x.xxx_hidden_Loan = b.Loan
+	return m0
+}
+
 var File_library_loans_v1_loans_proto protoreflect.FileDescriptor
 
 const file_library_loans_v1_loans_proto_rawDesc = "" +
@@ -455,42 +949,77 @@ const file_library_loans_v1_loans_proto_rawDesc = "" +
 	"\abook_id\x18\x01 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\x06bookId\x12\x1d\n" +
 	"\x04days\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\x1e(\x01R\x04days\"F\n" +
 	"\x10LendBookResponse\x122\n" +
-	"\x04loan\x18\x01 \x01(\v2\x16.library.loans.v1.LoanB\x06\xbaH\x03\xc8\x01\x01R\x04loan\"\x12\n" +
+	"\x04loan\x18\x01 \x01(\v2\x16.library.loans.v1.LoanB\x06\xbaH\x03\xc8\x01\x01R\x04loan\"H\n" +
+	"\x11ReturnBookRequest\x123\n" +
+	"\abook_id\x18\x01 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\x06bookId\"\x14\n" +
+	"\x12ReturnBookResponse\"\x12\n" +
 	"\x10ListLoansRequest\"A\n" +
 	"\x11ListLoansResponse\x12,\n" +
-	"\x05loans\x18\x01 \x03(\v2\x16.library.loans.v1.LoanR\x05loans2\xa4\x02\n" +
+	"\x05loans\x18\x01 \x03(\v2\x16.library.loans.v1.LoanR\x05loans\"V\n" +
+	"\x13ListNewLoansRequest\x12\x1d\n" +
+	"\x05after\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18(R\x05after\x12 \n" +
+	"\x05limit\x18\x02 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xe8\a(\x01R\x05limit\"e\n" +
+	"\x14ListNewLoansResponse\x121\n" +
+	"\x06events\x18\x01 \x03(\v2\x19.library.loans.v1.NewLoanR\x06events\x12\x1a\n" +
+	"\x04mark\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04mark\"\xc5\x01\n" +
+	"\aNewLoan\x12!\n" +
+	"\bevent_id\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\aeventId\x12C\n" +
+	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\n" +
+	"happenedAt\x12\x1e\n" +
+	"\x06reader\x18\x03 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x06reader\x122\n" +
+	"\x04loan\x18\x04 \x01(\v2\x16.library.loans.v1.LoanB\x06\xbaH\x03\xc8\x01\x01R\x04loan2\xba\x04\n" +
 	"\fLoansService\x12\xaa\x01\n" +
 	"\bLendBook\x12!.library.loans.v1.LendBookRequest\x1a\".library.loans.v1.LendBookResponse\"W\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_THERE\x90\xbd\x18\x01\xe2\xbd\x18\x1d\x1a\x0f\n" +
 	"\x04book\x12\abook_id\n" +
 	"\n" +
 	"loans.lend\xea\xbd\x18\v\n" +
-	"\tloans.see\xc2\xc1\x18\tBOOK_LENT\x12g\n" +
-	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\x11\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x01B\xd6\x01\n" +
+	"\tloans.see\xc2\xc1\x18\tBOOK_LENT\x12\x8a\x01\n" +
+	"\n" +
+	"ReturnBook\x12#.library.loans.v1.ReturnBookRequest\x1a$.library.loans.v1.ReturnBookResponse\"1\xf0\xbb\x18\x02¼\x18\x0eLOAN_NOT_FOUND\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x01\xc2\xc1\x18\rBOOK_RETURNED\x12g\n" +
+	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\x11\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x01\x12\x86\x01\n" +
+	"\fListNewLoans\x12%.library.loans.v1.ListNewLoansRequest\x1a&.library.loans.v1.ListNewLoansResponse\"'\x90\x02\x01\xf0\xbb\x18\x02\xe2\xbd\x18\f\n" +
+	"\n" +
+	"loans.hear\xb2\xbe\x18\f\n" +
+	"\n" +
+	"loan.begunB\xd6\x01\n" +
 	"\x14com.library.loans.v1B\n" +
-	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x1cunisono/authz/v1/authz.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
+	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x1cunisono/authz/v1/authz.protoz\x1cunisono/event/v1/event.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
-var file_library_loans_v1_loans_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_library_loans_v1_loans_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_library_loans_v1_loans_proto_goTypes = []any{
 	(*Loan)(nil),                  // 0: library.loans.v1.Loan
 	(*LendBookRequest)(nil),       // 1: library.loans.v1.LendBookRequest
 	(*LendBookResponse)(nil),      // 2: library.loans.v1.LendBookResponse
-	(*ListLoansRequest)(nil),      // 3: library.loans.v1.ListLoansRequest
-	(*ListLoansResponse)(nil),     // 4: library.loans.v1.ListLoansResponse
-	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
+	(*ReturnBookRequest)(nil),     // 3: library.loans.v1.ReturnBookRequest
+	(*ReturnBookResponse)(nil),    // 4: library.loans.v1.ReturnBookResponse
+	(*ListLoansRequest)(nil),      // 5: library.loans.v1.ListLoansRequest
+	(*ListLoansResponse)(nil),     // 6: library.loans.v1.ListLoansResponse
+	(*ListNewLoansRequest)(nil),   // 7: library.loans.v1.ListNewLoansRequest
+	(*ListNewLoansResponse)(nil),  // 8: library.loans.v1.ListNewLoansResponse
+	(*NewLoan)(nil),               // 9: library.loans.v1.NewLoan
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
 }
 var file_library_loans_v1_loans_proto_depIdxs = []int32{
-	5, // 0: library.loans.v1.Loan.due:type_name -> google.protobuf.Timestamp
-	0, // 1: library.loans.v1.LendBookResponse.loan:type_name -> library.loans.v1.Loan
-	0, // 2: library.loans.v1.ListLoansResponse.loans:type_name -> library.loans.v1.Loan
-	1, // 3: library.loans.v1.LoansService.LendBook:input_type -> library.loans.v1.LendBookRequest
-	3, // 4: library.loans.v1.LoansService.ListLoans:input_type -> library.loans.v1.ListLoansRequest
-	2, // 5: library.loans.v1.LoansService.LendBook:output_type -> library.loans.v1.LendBookResponse
-	4, // 6: library.loans.v1.LoansService.ListLoans:output_type -> library.loans.v1.ListLoansResponse
-	5, // [5:7] is the sub-list for method output_type
-	3, // [3:5] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	10, // 0: library.loans.v1.Loan.due:type_name -> google.protobuf.Timestamp
+	0,  // 1: library.loans.v1.LendBookResponse.loan:type_name -> library.loans.v1.Loan
+	0,  // 2: library.loans.v1.ListLoansResponse.loans:type_name -> library.loans.v1.Loan
+	9,  // 3: library.loans.v1.ListNewLoansResponse.events:type_name -> library.loans.v1.NewLoan
+	10, // 4: library.loans.v1.NewLoan.happened_at:type_name -> google.protobuf.Timestamp
+	0,  // 5: library.loans.v1.NewLoan.loan:type_name -> library.loans.v1.Loan
+	1,  // 6: library.loans.v1.LoansService.LendBook:input_type -> library.loans.v1.LendBookRequest
+	3,  // 7: library.loans.v1.LoansService.ReturnBook:input_type -> library.loans.v1.ReturnBookRequest
+	5,  // 8: library.loans.v1.LoansService.ListLoans:input_type -> library.loans.v1.ListLoansRequest
+	7,  // 9: library.loans.v1.LoansService.ListNewLoans:input_type -> library.loans.v1.ListNewLoansRequest
+	2,  // 10: library.loans.v1.LoansService.LendBook:output_type -> library.loans.v1.LendBookResponse
+	4,  // 11: library.loans.v1.LoansService.ReturnBook:output_type -> library.loans.v1.ReturnBookResponse
+	6,  // 12: library.loans.v1.LoansService.ListLoans:output_type -> library.loans.v1.ListLoansResponse
+	8,  // 13: library.loans.v1.LoansService.ListNewLoans:output_type -> library.loans.v1.ListNewLoansResponse
+	10, // [10:14] is the sub-list for method output_type
+	6,  // [6:10] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_library_loans_v1_loans_proto_init() }
@@ -504,7 +1033,7 @@ func file_library_loans_v1_loans_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_library_loans_v1_loans_proto_rawDesc), len(file_library_loans_v1_loans_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

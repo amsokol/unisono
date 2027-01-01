@@ -41,6 +41,8 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	}
 	line := slog.With("part", "unisono/serve")
 	line.InfoContext(ctx, "the program answers", "address", listener.Addr().String())
+	endListening := p.listeners.begin()
+	defer endListening()
 	callers := &callers{Listener: listener}
 	served, why := make(chan struct{}), error(nil)
 	go func() {
@@ -54,6 +56,7 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	case <-ctx.Done():
 		line.InfoContext(ctx, "the program stops")
 	}
+	endListening()
 	finishing, end := context.WithTimeout(context.WithoutCancel(ctx), p.bounds.toFinish)
 	defer end()
 	callers.stop()
@@ -64,6 +67,10 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 		end()
 	}
 	noneLeft(finishing, atWork)
+	// Their work calls neighbours in this program. As long as it answers elsewhere too, they hear on.
+	if p.listeners.haveStopped() && !noneLeft(finishing, &p.listeners.atWork) {
+		line.WarnContext(ctx, "listeners did not finish in time")
+	}
 	if !noneLeft(finishing, &p.places.atWork) {
 		line.WarnContext(ctx, "calls did not finish in time")
 	}

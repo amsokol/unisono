@@ -404,6 +404,112 @@ func UnisonoContract() contract.Contract {
   ],
   "events": [
     {
+      "name": "book.returned",
+      "description": "Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.\n\nBefore you subscribe, ask your person which book they wait for, and give its number: without one you\nhear of every book that comes back. Others may wait for the same book and be faster, so keep the\nsubscription until your person has it, and then end it.\n\nWhat came back before is not told. So subscribe first, and then look once with GetBook: a copy may\nstand on the shelf already.\n\nErrors: BOOK_NOT_FOUND",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookId": {
+            "type": "string",
+            "title": "book_id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "Only the book with this number, as FindBooks gives it. When it is not said, all books."
+          }
+        },
+        "title": "ListReturnedBooksRequest",
+        "additionalProperties": false
+      },
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "title": "event_id",
+            "description": "The number of the return."
+          },
+          "happenedAt": {
+            "title": "happened_at",
+            "description": "When it was.",
+            "$ref": "#/$defs/google.protobuf.Timestamp"
+          },
+          "book": {
+            "title": "book",
+            "description": "The book as it stood then. The copy may be lent again already.",
+            "$ref": "#/$defs/library.books.v1.Book"
+          }
+        },
+        "title": "ReturnedBook",
+        "required": [
+          "eventId",
+          "happenedAt",
+          "book"
+        ],
+        "description": "A copy of a book has come back. Who has had it is not told.",
+        "$defs": {
+          "google.protobuf.Timestamp": {
+            "type": "string",
+            "examples": [
+              "2023-01-15T01:30:15.01Z",
+              "2024-12-25T12:00:00Z"
+            ],
+            "format": "date-time",
+            "description": "A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (` + "`" + `Z` + "`" + `); input may use an offset from UTC."
+          },
+          "library.books.v1.Book": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "title": "id",
+                "description": "Its number."
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "description": "Its title."
+              },
+              "author": {
+                "type": "string",
+                "title": "author",
+                "description": "Who wrote it."
+              },
+              "copies": {
+                "type": "integer",
+                "title": "copies",
+                "format": "int32",
+                "description": "How many copies stand on the shelf."
+              },
+              "genre": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "GENRE_UNSPECIFIED"
+                  ]
+                },
+                "title": "genre",
+                "description": "Its genre.\n\nKnown values: GENRE_NOVEL, GENRE_POETRY. A newer service may give others."
+              }
+            },
+            "title": "Book",
+            "required": [
+              "id",
+              "title",
+              "author",
+              "copies",
+              "genre"
+            ],
+            "description": "A book of the library."
+          }
+        }
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.books.v1.BooksService/ListReturnedBooks",
+        "io.github.amsokol.unisono/limit": 1000
+      }
+    },
+    {
       "name": "order.decided",
       "description": "Tells when an order of whoever calls has been approved or refused, also one that was made on a page.\nAn agent subscribes to it and then hears of each decision by itself.\n\nBefore you subscribe, ask your person whether they want to hear of all their orders or only of some,\nand say in plain words what you will tell them of. For all of them one subscription without any\nfield is enough: begin no other. For one order give its number, and end the subscription when you\nhave heard of it, or when GetOrder says that it is decided already: an order is decided once.\n\nWhat was decided before is not told. So subscribe first, and then look once with GetOrder at the\norder that you wait for.\n\nErrors: ORDER_NOT_FOUND",
       "inputSchema": {
@@ -547,6 +653,27 @@ func BooksServiceGetBookProblemOf(err error) BooksServiceGetBookProblem {
 	return contract.ProblemOf(err, "library.books.v1.BooksService", BooksServiceGetBookProblem_BOOK_NOT_FOUND)
 }
 
+// BooksServiceListReturnedBooksProblem is an error that `/library.books.v1.BooksService/ListReturnedBooks` names.
+type BooksServiceListReturnedBooksProblem string
+
+const (
+	BooksServiceListReturnedBooksProblem_BOOK_NOT_FOUND BooksServiceListReturnedBooksProblem = "BOOK_NOT_FOUND"
+)
+
+// With gives an error this name in place of any that it has. Of an error of a neighbour the code and
+// the words stay, and nothing else goes out. One that is not of Connect gets the code "unknown" and
+// no words.
+func (p BooksServiceListReturnedBooksProblem) With(err error) *connect.Error {
+	return contract.WithProblem(err, "library.books.v1.BooksService", string(p))
+}
+
+// BooksServiceListReturnedBooksProblemOf tells which of them an error is, and "" when it is none.
+// Then the neighbour is away, it has broken, the error is one of another service, or the neighbour is
+// newer than this program and has learned another name.
+func BooksServiceListReturnedBooksProblemOf(err error) BooksServiceListReturnedBooksProblem {
+	return contract.ProblemOf(err, "library.books.v1.BooksService", BooksServiceListReturnedBooksProblem_BOOK_NOT_FOUND)
+}
+
 // CopiesServiceTakeCopyProblem is an error that `/library.books.v1.CopiesService/TakeCopy` names.
 type CopiesServiceTakeCopyProblem string
 
@@ -567,6 +694,27 @@ func (p CopiesServiceTakeCopyProblem) With(err error) *connect.Error {
 // newer than this program and has learned another name.
 func CopiesServiceTakeCopyProblemOf(err error) CopiesServiceTakeCopyProblem {
 	return contract.ProblemOf(err, "library.books.v1.CopiesService", CopiesServiceTakeCopyProblem_BOOK_NOT_FOUND, CopiesServiceTakeCopyProblem_NO_COPY_LEFT)
+}
+
+// CopiesServiceReturnCopyProblem is an error that `/library.books.v1.CopiesService/ReturnCopy` names.
+type CopiesServiceReturnCopyProblem string
+
+const (
+	CopiesServiceReturnCopyProblem_BOOK_NOT_FOUND CopiesServiceReturnCopyProblem = "BOOK_NOT_FOUND"
+)
+
+// With gives an error this name in place of any that it has. Of an error of a neighbour the code and
+// the words stay, and nothing else goes out. One that is not of Connect gets the code "unknown" and
+// no words.
+func (p CopiesServiceReturnCopyProblem) With(err error) *connect.Error {
+	return contract.WithProblem(err, "library.books.v1.CopiesService", string(p))
+}
+
+// CopiesServiceReturnCopyProblemOf tells which of them an error is, and "" when it is none.
+// Then the neighbour is away, it has broken, the error is one of another service, or the neighbour is
+// newer than this program and has learned another name.
+func CopiesServiceReturnCopyProblemOf(err error) CopiesServiceReturnCopyProblem {
+	return contract.ProblemOf(err, "library.books.v1.CopiesService", CopiesServiceReturnCopyProblem_BOOK_NOT_FOUND)
 }
 
 // OrdersServiceGetOrderProblem is an error that `/library.books.v1.OrdersService/GetOrder` names.

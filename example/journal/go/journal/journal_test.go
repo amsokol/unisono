@@ -27,6 +27,7 @@ import (
 // shelf stands in for the books. It has one of them, and as many copies as anybody wants.
 type shelf struct {
 	booksv1.UnimplementedBooksServiceHandler
+	booksv1.UnimplementedCopiesServiceHandler
 }
 
 func (s shelf) books(server *connect.Server)  { booksv1.RegisterBooksServiceHandler(server, s) }

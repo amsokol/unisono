@@ -134,7 +134,9 @@ func TestAnEventThatIsNotForAgents(t *testing.T) {
 	if err := json.Unmarshal([]byte(untold.Tools), &description); err != nil {
 		t.Fatal(err)
 	}
-	delete(description, "events")
+	description["events"] = slices.DeleteFunc(description["events"].([]any), func(event any) bool {
+		return event.(map[string]any)["name"] == "order.decided"
+	})
 	written, err := json.Marshal(description)
 	if err != nil {
 		t.Fatal(err)
@@ -159,15 +161,15 @@ func TestAnEventThatIsNotForAgents(t *testing.T) {
 	if tools := asksMCP(t, address, "tools/list", "{}"); strings.Contains(tools, "ListOrderDecisions") || !strings.Contains(tools, "GetOrder") {
 		t.Errorf("an agent has the tools %s", tools)
 	}
-	// It was the only event, and a program that has none for agents does not know the word.
-	if events := asksMCP(t, address, "events/list", ofTheNewest); !strings.HasPrefix(events, "404 ") || strings.Contains(events, "order.decided") {
+	if events := asksMCP(t, address, "events/list", ofTheNewest); !strings.Contains(events, "book.returned") || strings.Contains(events, "order.decided") {
 		t.Errorf("an agent hears of the events %s", events)
 	}
 }
 
 func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {
 	t.Parallel()
-	const tools, everything = "FindBooks GetBook GetOrder OrderBook", "FindBooks GetBook GetOrder ListOrderDecisions OrderBook"
+	const tools, events = "FindBooks GetBook GetOrder OrderBook", "ListOrderDecisions ListReturnedBooks"
+	const everything = "FindBooks GetBook GetOrder ListOrderDecisions ListReturnedBooks OrderBook"
 	// left gives back the methods with these names, and all at once whatever another one has left out.
 	known := map[string]*unisono.Method{}
 	left := func(names string) func(context.Context, []*unisono.Method) ([]*unisono.Method, error) {
@@ -187,7 +189,7 @@ func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {
 		}
 	}
 	for _, one := range []struct{ first, second, sees string }{
-		{everything, everything, tools + " order.decided books wishes"},
+		{everything, everything, tools + " book.returned order.decided books wishes"},
 		{"GetBook GetOrder OrderBook", everything, "GetBook GetOrder OrderBook books wishes"},
 		{"GetBook GetOrder", "FindBooks GetBook", "GetBook books"},
 		{"GetBook ListOrderDecisions", everything, "GetBook order.decided books wishes"},
@@ -204,7 +206,7 @@ func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {
 		}
 		// Once for each list, and once for what the program is about. The second hears of what the first has left.
 		var steps []string
-		for _, of := range []string{tools, "ListOrderDecisions", everything} {
+		for _, of := range []string{tools, events, everything} {
 			given := slices.DeleteFunc(strings.Fields(of), func(name string) bool { return !slices.Contains(strings.Fields(one.first), name) })
 			steps = append(steps, "first entered: "+of, "second entered: "+strings.Join(given, " "))
 		}

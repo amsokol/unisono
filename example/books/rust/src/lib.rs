@@ -10,22 +10,39 @@
     reason = "the interface lets the logic wait, and here is nothing to wait for"
 )]
 
+mod news;
 mod orders;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use books_api::{
     Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceExt, FindBooksRequest,
-    FindBooksResponse, Genre, GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse,
-    books_service::GetBook, copies_service::TakeCopy,
+    FindBooksResponse, Genre, GetBookRequest, GetBookResponse, ListReturnedBooksRequest,
+    ListReturnedBooksResponse, ReturnCopyRequest, ReturnCopyResponse, ReturnedBook,
+    TakeCopyRequest, TakeCopyResponse,
+    books_service::{GetBook, ListReturnedBooks},
+    copies_service::{ReturnCopy, TakeCopy},
 };
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
 use unisono::problem::Problem;
 
+use crate::news::News;
 pub use crate::orders::Orders;
 
 /// The shelf with the books.
-pub struct Shelf(Mutex<Vec<Book>>);
+pub struct Shelf(Mutex<Stock>);
+
+struct Stock {
+    books: Vec<Book>,
+    returned: News<ReturnedBook>,
+}
+
+impl Stock {
+    fn find(&mut self, number: Option<&str>) -> Option<&mut Book> {
+        let mut books = self.books.iter_mut();
+        books.find(|book| book.id.as_deref() == number)
+    }
+}
 
 impl Shelf {
     /// A shelf with a few of them.
@@ -37,7 +54,7 @@ impl Shelf {
                 .with_genre(genre)
                 .with_copies(copies)
         };
-        Arc::new(Self(Mutex::new(vec![
+        let books = vec![
             book("dracula", "Dracula", "Bram Stoker", Genre::GENRE_NOVEL, 2),
             book(
                 "pride-and-prejudice",
@@ -53,7 +70,9 @@ impl Shelf {
                 Genre::GENRE_POETRY,
                 1,
             ),
-        ])))
+        ];
+        let returned = News::new();
+        Arc::new(Self(Mutex::new(Stock { books, returned })))
     }
 
     /// The service for readers.
@@ -66,7 +85,7 @@ impl Shelf {
         CopiesServiceExt::register(Arc::clone(self), Router::new())
     }
 
-    fn all(&self) -> MutexGuard<'_, Vec<Book>> {
+    fn all(&self) -> MutexGuard<'_, Stock> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -90,7 +109,7 @@ impl BooksService for Shelf {
             of_genre && title.to_lowercase().contains(&part)
         };
         Response::ok(FindBooksResponse {
-            books: self.all().iter().filter(has_it).cloned().collect(),
+            books: self.all().books.iter().filter(has_it).cloned().collect(),
             ..FindBooksResponse::default()
         })
     }
@@ -100,12 +119,33 @@ impl BooksService for Shelf {
         _: RequestContext,
         request: ServiceRequest<'_, GetBookRequest>,
     ) -> ServiceResult<GetBookResponse> {
-        let books = self.all();
-        let book = books.iter().find(|book| book.id.as_deref() == request.id);
+        let mut stock = self.all();
+        let book = stock.find(request.id);
         let book = book.ok_or_else(|| not_found(GetBook::BOOK_NOT_FOUND))?;
         Response::ok(GetBookResponse {
             book: book.clone().into(),
             ..GetBookResponse::default()
+        })
+    }
+
+    async fn list_returned_books(
+        &self,
+        _: RequestContext,
+        request: ServiceRequest<'_, ListReturnedBooksRequest>,
+    ) -> ServiceResult<ListReturnedBooksResponse> {
+        let mut stock = self.all();
+        // Whoever waits for a book that is not there would wait for ever.
+        if request.book_id.is_some() && stock.find(request.book_id).is_none() {
+            return Err(not_found(ListReturnedBooks::BOOK_NOT_FOUND));
+        }
+        let fits = |one: &ReturnedBook| {
+            request.book_id.is_none() || one.book.id.as_deref() == request.book_id
+        };
+        let (events, mark) = stock.returned.since(request.after, request.limit, fits)?;
+        Response::ok(ListReturnedBooksResponse {
+            events: events.into_iter().cloned().collect(),
+            mark: Some(mark),
+            ..ListReturnedBooksResponse::default()
         })
     }
 }
@@ -116,10 +156,8 @@ impl CopiesService for Shelf {
         _: RequestContext,
         request: ServiceRequest<'_, TakeCopyRequest>,
     ) -> ServiceResult<TakeCopyResponse> {
-        let mut books = self.all();
-        let book = books
-            .iter_mut()
-            .find(|book| book.id.as_deref() == request.id);
+        let mut stock = self.all();
+        let book = stock.find(request.id);
         let book = book.ok_or_else(|| not_found(TakeCopy::BOOK_NOT_FOUND))?;
         let left = book.copies.unwrap_or_default();
         if left == 0 {
@@ -130,6 +168,29 @@ impl CopiesService for Shelf {
         Response::ok(TakeCopyResponse {
             book: book.clone().into(),
             ..TakeCopyResponse::default()
+        })
+    }
+
+    /// That the copy is there and that somebody is told of it is one step.
+    async fn return_copy(
+        &self,
+        _: RequestContext,
+        request: ServiceRequest<'_, ReturnCopyRequest>,
+    ) -> ServiceResult<ReturnCopyResponse> {
+        let mut stock = self.all();
+        let book = stock.find(request.id);
+        let book = book.ok_or_else(|| not_found(ReturnCopy::BOOK_NOT_FOUND))?;
+        book.copies = Some(book.copies.unwrap_or_default() + 1);
+        let book = book.clone();
+        stock.returned.add(|number, now| ReturnedBook {
+            event_id: Some(format!("return-{number}")),
+            happened_at: now.into(),
+            book: book.clone().into(),
+            ..ReturnedBook::default()
+        });
+        Response::ok(ReturnCopyResponse {
+            book: book.into(),
+            ..ReturnCopyResponse::default()
         })
     }
 }

@@ -20,6 +20,7 @@ const (
 	// The fields by which whoever listens goes on where they were. An agent does not hear of them: it says
 	// only which events it wants.
 	afterField, limitField = "after", "limit"
+	eventsField, markField = "events", "mark"
 	sayRequired            = "(buf.validate.field).required = true"
 )
 
@@ -89,11 +90,11 @@ func eventOf(method protoreflect.MethodDescriptor) (*tells, error) {
 		return nil, err
 	}
 	answer := method.Output()
-	marked, err := always(single(answer, "mark", protoreflect.StringKind))
+	marked, err := always(single(answer, markField, protoreflect.StringKind))
 	if err != nil {
 		return nil, err
 	}
-	list := answer.Fields().ByJSONName("events")
+	list := answer.Fields().ByJSONName(eventsField)
 	if !marked || list == nil || !list.IsList() || list.Message() == nil || answer.Fields().Len() != 2 {
 		return nil, fmt.Errorf("%s tells the event %s, so %s has a list of messages called events, "+
 			"and string mark with %s, and nothing else, for nobody would hear of it",
@@ -121,6 +122,28 @@ func eventOf(method protoreflect.MethodDescriptor) (*tells, error) {
 			method.FullName(), name, one.FullName(), sayRequired)
 	}
 	return &tells{name: name, method: method, one: one, limit: limit}, nil
+}
+
+// Told gives the name of the event that this method tells and how many of them it gives at most, with the fields by which
+// whoever listens goes on, and nil when it tells none.
+func Told(method protoreflect.MethodDescriptor) (*Event, error) {
+	told, err := eventOf(method)
+	if told == nil || err != nil {
+		return nil, err
+	}
+	asks, says := method.Input().Fields(), method.Output().Fields()
+	return &Event{
+		Name: told.name, Most: told.limit,
+		After: asks.ByJSONName(afterField), Limit: asks.ByJSONName(limitField),
+		Events: says.ByJSONName(eventsField), Mark: says.ByJSONName(markField),
+	}, nil
+}
+
+// An Event is what the code of a contract has to know of one.
+type Event struct {
+	Name                       string
+	Most                       int32
+	After, Limit, Events, Mark protoreflect.FieldDescriptor
 }
 
 // isForAgents tells whether an agent can subscribe to the event of this method.

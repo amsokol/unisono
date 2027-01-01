@@ -21,7 +21,7 @@ use uuid::Uuid;
 pub use tracing::Level;
 pub use tracing_subscriber::filter::LevelFilter;
 
-use crate::{End, Extension, Follow, Open, limits::wrong_fields, panic};
+use crate::{End, Extension, Follow, Open, Round, limits::wrong_fields, panic};
 
 /// Libraries that see whole calls with their tokens, and the least important lines that each may
 /// write, whatever the settings are. When they are asked for details, they write calls out; rmcp
@@ -267,6 +267,14 @@ impl Extension for Calls {
         }))
     }
 
+    fn follow_round(&self, round: &mut Round<'_>) -> Option<Box<dyn Follow>> {
+        let trace = round.known.get::<Trace>().cloned().or_else(Trace::new)?;
+        // The listener has said already which method it is.
+        let span = error_span!(target: "unisono::call", "round", trace = trace.id);
+        round.known.insert(trace);
+        Some(Box::new(Numbered(span)))
+    }
+
     async fn send(
         &self,
         answered: &Extensions,
@@ -283,6 +291,17 @@ impl Extension for Calls {
 }
 
 impl Interceptor for Calls {}
+
+/// Gives its number to all that is written in a round of a listener, and has no line of its own.
+struct Numbered(Span);
+
+impl Follow for Numbered {
+    fn span(&self) -> Option<Span> {
+        Some(self.0.clone())
+    }
+
+    fn ended(self: Box<Self>, _: End<'_>) {}
+}
 
 /// The line of a call.
 struct Line {

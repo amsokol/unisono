@@ -6,6 +6,14 @@ pub type OwnedLendBookRequestView = ::buffa::view::OwnedView<
 pub type OwnedLendBookResponseView = ::buffa::view::OwnedView<
     crate::proto::library::loans::v1::__buffa::view::LendBookResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ReturnBookRequestView<'static>>`.
+pub type OwnedReturnBookRequestView = ::buffa::view::OwnedView<
+    crate::proto::library::loans::v1::__buffa::view::ReturnBookRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ReturnBookResponseView<'static>>`.
+pub type OwnedReturnBookResponseView = ::buffa::view::OwnedView<
+    crate::proto::library::loans::v1::__buffa::view::ReturnBookResponseView<'static>,
+>;
 ///Shorthand for `OwnedView<ListLoansRequestView<'static>>`.
 pub type OwnedListLoansRequestView = ::buffa::view::OwnedView<
     crate::proto::library::loans::v1::__buffa::view::ListLoansRequestView<'static>,
@@ -13,6 +21,14 @@ pub type OwnedListLoansRequestView = ::buffa::view::OwnedView<
 ///Shorthand for `OwnedView<ListLoansResponseView<'static>>`.
 pub type OwnedListLoansResponseView = ::buffa::view::OwnedView<
     crate::proto::library::loans::v1::__buffa::view::ListLoansResponseView<'static>,
+>;
+///Shorthand for `OwnedView<ListNewLoansRequestView<'static>>`.
+pub type OwnedListNewLoansRequestView = ::buffa::view::OwnedView<
+    crate::proto::library::loans::v1::__buffa::view::ListNewLoansRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListNewLoansResponseView<'static>>`.
+pub type OwnedListNewLoansResponseView = ::buffa::view::OwnedView<
+    crate::proto::library::loans::v1::__buffa::view::ListNewLoansResponseView<'static>,
 >;
 impl ::connectrpc::Encodable<crate::proto::library::loans::v1::LendBookResponse>
 for crate::proto::library::loans::v1::__buffa::view::LendBookResponseView<'_> {
@@ -26,6 +42,40 @@ for crate::proto::library::loans::v1::__buffa::view::LendBookResponseView<'_> {
 impl ::connectrpc::Encodable<crate::proto::library::loans::v1::LendBookResponse>
 for ::buffa::view::OwnedView<
     crate::proto::library::loans::v1::__buffa::view::LendBookResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+    /// An `OwnedView` still holds the buffer it was decoded from, so
+    /// its large fields can be handed to the response body by
+    /// reference count instead of copied. The bare view impl above
+    /// cannot do this: it has borrows but no buffer to name.
+    fn encode_segments(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::connectrpc::EncodedBody, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body_segments(
+            self.reborrow(),
+            self.bytes(),
+            codec,
+        )
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::library::loans::v1::ReturnBookResponse>
+for crate::proto::library::loans::v1::__buffa::view::ReturnBookResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::library::loans::v1::ReturnBookResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::library::loans::v1::__buffa::view::ReturnBookResponseView<'static>,
 > {
     fn encode(
         &self,
@@ -82,6 +132,40 @@ for ::buffa::view::OwnedView<
         )
     }
 }
+impl ::connectrpc::Encodable<crate::proto::library::loans::v1::ListNewLoansResponse>
+for crate::proto::library::loans::v1::__buffa::view::ListNewLoansResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::library::loans::v1::ListNewLoansResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::library::loans::v1::__buffa::view::ListNewLoansResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+    /// An `OwnedView` still holds the buffer it was decoded from, so
+    /// its large fields can be handed to the response body by
+    /// reference count instead of copied. The bare view impl above
+    /// cannot do this: it has borrows but no buffer to name.
+    fn encode_segments(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::connectrpc::EncodedBody, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body_segments(
+            self.reborrow(),
+            self.bytes(),
+            codec,
+        )
+    }
+}
 /// Full service name for this service.
 pub const LOANS_SERVICE_SERVICE_NAME: &str = "library.loans.v1.LoansService";
 /// Static [`Spec`](::connectrpc::Spec) for the `LendBook` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
@@ -90,9 +174,21 @@ pub const LOANS_SERVICE_LEND_BOOK_SPEC: ::connectrpc::Spec = ::connectrpc::Spec:
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the `ReturnBook` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
+pub const LOANS_SERVICE_RETURN_BOOK_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/library.loans.v1.LoansService/ReturnBook",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// Static [`Spec`](::connectrpc::Spec) for the `ListLoans` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
 pub const LOANS_SERVICE_LIST_LOANS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/library.loans.v1.LoansService/ListLoans",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the `ListNewLoans` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
+pub const LOANS_SERVICE_LIST_NEW_LOANS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/library.loans.v1.LoansService/ListNewLoans",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
@@ -170,6 +266,29 @@ pub trait LoansService: ::std::marker::Send + ::std::marker::Sync + 'static {
             > + ::std::marker::Send + use<'a, Self>,
         >,
     > + ::std::marker::Send;
+    /// Takes back a book that whoever calls has.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn return_book<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::library::loans::v1::ReturnBookRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::library::loans::v1::ReturnBookResponse,
+            > + ::std::marker::Send + use<'a, Self>,
+        >,
+    > + ::std::marker::Send;
     /// The books that whoever calls has now.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -190,6 +309,30 @@ pub trait LoansService: ::std::marker::Send + ::std::marker::Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::library::loans::v1::ListLoansResponse,
+            > + ::std::marker::Send + use<'a, Self>,
+        >,
+    > + ::std::marker::Send;
+    /// Tells who has got which book. It is for the other parts of the library: it says what people read, so
+    /// whoever asks needs a permission for it, and no agent hears of it.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_new_loans<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::library::loans::v1::ListNewLoansRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::library::loans::v1::ListNewLoansResponse,
             > + ::std::marker::Send + use<'a, Self>,
         >,
     > + ::std::marker::Send;
@@ -254,6 +397,35 @@ impl<S: LoansService> LoansServiceExt for S {
                 },
             )
             .with_spec(LOANS_SERVICE_LEND_BOOK_SPEC)
+            .route_view(
+                LOANS_SERVICE_SERVICE_NAME,
+                "ReturnBook",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::library::loans::v1::__buffa::view::ReturnBookRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::library::loans::v1::ReturnBookRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.return_book(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::library::loans::v1::ReturnBookResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LOANS_SERVICE_RETURN_BOOK_SPEC)
             .route_view_idempotent(
                 LOANS_SERVICE_SERVICE_NAME,
                 "ListLoans",
@@ -283,6 +455,35 @@ impl<S: LoansService> LoansServiceExt for S {
                 },
             )
             .with_spec(LOANS_SERVICE_LIST_LOANS_SPEC)
+            .route_view_idempotent(
+                LOANS_SERVICE_SERVICE_NAME,
+                "ListNewLoans",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::library::loans::v1::__buffa::view::ListNewLoansRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::library::loans::v1::ListNewLoansRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_new_loans(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::library::loans::v1::ListNewLoansResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LOANS_SERVICE_LIST_NEW_LOANS_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -343,10 +544,22 @@ impl<T: LoansService> ::connectrpc::Dispatcher for LoansServiceServer<T> {
                         .with_spec(LOANS_SERVICE_LEND_BOOK_SPEC),
                 )
             }
+            "ReturnBook" => {
+                ::std::option::Option::Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LOANS_SERVICE_RETURN_BOOK_SPEC),
+                )
+            }
             "ListLoans" => {
                 ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
                         .with_spec(LOANS_SERVICE_LIST_LOANS_SPEC),
+                )
+            }
+            "ListNewLoans" => {
+                ::std::option::Option::Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(LOANS_SERVICE_LIST_NEW_LOANS_SPEC),
                 )
             }
             _ => ::std::option::Option::None,
@@ -387,6 +600,28 @@ impl<T: LoansService> ::connectrpc::Dispatcher for LoansServiceServer<T> {
                         >(format)
                 })
             }
+            "ReturnBook" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                ::std::boxed::Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::library::loans::v1::ReturnBookRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::library::loans::v1::__buffa::view::ReturnBookRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                        ctx.decode_options(),
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::library::loans::v1::ReturnBookRequest,
+                    >::from_parts(&req, &body);
+                    svc.return_book(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::library::loans::v1::ReturnBookResponse,
+                        >(format)
+                })
+            }
             "ListLoans" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
                 ::std::boxed::Box::pin(async move {
@@ -406,6 +641,28 @@ impl<T: LoansService> ::connectrpc::Dispatcher for LoansServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::library::loans::v1::ListLoansResponse,
+                        >(format)
+                })
+            }
+            "ListNewLoans" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                ::std::boxed::Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::library::loans::v1::ListNewLoansRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::library::loans::v1::__buffa::view::ListNewLoansRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                        ctx.decode_options(),
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::library::loans::v1::ListNewLoansRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_new_loans(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::library::loans::v1::ListNewLoansResponse,
                         >(format)
                 })
             }
@@ -593,6 +850,51 @@ where
             )
             .await
     }
+    /// Call the ReturnBook RPC. Sends a request to /library.loans.v1.LoansService/ReturnBook.
+    pub async fn return_book(
+        &self,
+        request: crate::proto::library::loans::v1::ReturnBookRequest,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::loans::v1::__buffa::view::ReturnBookResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.return_book_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ReturnBook RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn return_book_with_options(
+        &self,
+        request: crate::proto::library::loans::v1::ReturnBookRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::loans::v1::__buffa::view::ReturnBookResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LOANS_SERVICE_RETURN_BOOK_SPEC
+                    .with_origin(::connectrpc::SpecOrigin::Client),
+                request,
+                options,
+            )
+            .await
+    }
     /// Call the ListLoans RPC. Sends a request to /library.loans.v1.LoansService/ListLoans.
     pub async fn list_loans(
         &self,
@@ -632,6 +934,51 @@ where
                 &self.transport,
                 &self.config,
                 LOANS_SERVICE_LIST_LOANS_SPEC
+                    .with_origin(::connectrpc::SpecOrigin::Client),
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListNewLoans RPC. Sends a request to /library.loans.v1.LoansService/ListNewLoans.
+    pub async fn list_new_loans(
+        &self,
+        request: crate::proto::library::loans::v1::ListNewLoansRequest,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::loans::v1::__buffa::view::ListNewLoansResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_new_loans_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListNewLoans RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_new_loans_with_options(
+        &self,
+        request: crate::proto::library::loans::v1::ListNewLoansRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::loans::v1::__buffa::view::ListNewLoansResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LOANS_SERVICE_LIST_NEW_LOANS_SPEC
                     .with_origin(::connectrpc::SpecOrigin::Client),
                 request,
                 options,

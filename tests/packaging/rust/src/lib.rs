@@ -52,6 +52,7 @@ mod tests {
         CONTRACT,
         messages::library::loans::v1::{
             LendBookRequest, LendBookResponse, ListLoansRequest, ListLoansResponse,
+            ListNewLoansRequest, ListNewLoansResponse, ReturnBookRequest, ReturnBookResponse,
         },
         services::library::loans::v1::{LoansService, LoansServiceClient, LoansServiceExt},
     };
@@ -79,6 +80,22 @@ mod tests {
             _: ServiceRequest<'_, ListLoansRequest>,
         ) -> ServiceResult<ListLoansResponse> {
             Response::ok(ListLoansResponse::default())
+        }
+
+        async fn return_book(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ReturnBookRequest>,
+        ) -> ServiceResult<ReturnBookResponse> {
+            Response::ok(ReturnBookResponse::default())
+        }
+
+        async fn list_new_loans(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListNewLoansRequest>,
+        ) -> ServiceResult<ListNewLoansResponse> {
+            Response::ok(ListNewLoansResponse::default())
         }
     }
 

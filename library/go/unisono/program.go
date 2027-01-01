@@ -24,6 +24,7 @@ type Program struct {
 	mcp           string
 	bounds        bounds
 	places        *places
+	listeners     *listeners
 }
 
 // A Component is one that is ready to answer.
@@ -63,7 +64,7 @@ func NewProgram(name, version string, contracts []Contract, extensions []Extensi
 	}
 	program := &Program{
 		name: name, version: version, contracts: contracts, extensions: extensions, methods: known, mcp: "/mcp",
-		bounds: usual, places: &places{free: make(chan struct{}, 100), toWait: 10 * time.Second},
+		bounds: usual, places: &places{free: make(chan struct{}, 100), toWait: 10 * time.Second}, listeners: newListeners(),
 	}
 	for _, set := range options {
 		if err := set(program); err != nil {

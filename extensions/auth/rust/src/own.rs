@@ -18,7 +18,7 @@ use tokio::{
     time::Instant,
 };
 use tracing::{Instrument as _, info_span, warn};
-use unisono::{End, Follow};
+use unisono::{End, Follow, Identity};
 use unisono_question::whole;
 
 use crate::{
@@ -53,6 +53,16 @@ pub struct OwnToken {
     kept: Arc<std::sync::Mutex<Option<Kept>>>,
     /// Who holds the lock asks the issuer; the others wait for the result.
     turn: Arc<Mutex<Turn>>,
+}
+
+/// So a program hears the events of a neighbour in its own name, see [`Program::listen`](unisono::Program::listen).
+impl Identity for OwnToken {
+    async fn during<Work>(&self, work: Work) -> Work::Output
+    where
+        Work: Future<Output: Send> + Send,
+    {
+        Self::during(self, work).await
+    }
 }
 
 /// The issuer gives the program no token now. Why, stands also in the log.

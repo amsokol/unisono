@@ -14,6 +14,18 @@ pub type OwnedGetBookRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetBookResponseView = ::buffa::view::OwnedView<
     crate::proto::library::books::v1::__buffa::view::GetBookResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ListReturnedBooksRequestView<'static>>`.
+pub type OwnedListReturnedBooksRequestView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ListReturnedBooksRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<ListReturnedBooksResponseView<'static>>`.
+pub type OwnedListReturnedBooksResponseView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ListReturnedBooksResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<TakeCopyRequestView<'static>>`.
 pub type OwnedTakeCopyRequestView = ::buffa::view::OwnedView<
     crate::proto::library::books::v1::__buffa::view::TakeCopyRequestView<'static>,
@@ -21,6 +33,14 @@ pub type OwnedTakeCopyRequestView = ::buffa::view::OwnedView<
 ///Shorthand for `OwnedView<TakeCopyResponseView<'static>>`.
 pub type OwnedTakeCopyResponseView = ::buffa::view::OwnedView<
     crate::proto::library::books::v1::__buffa::view::TakeCopyResponseView<'static>,
+>;
+///Shorthand for `OwnedView<ReturnCopyRequestView<'static>>`.
+pub type OwnedReturnCopyRequestView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ReturnCopyRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ReturnCopyResponseView<'static>>`.
+pub type OwnedReturnCopyResponseView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ReturnCopyResponseView<'static>,
 >;
 impl ::connectrpc::Encodable<crate::proto::library::books::v1::FindBooksResponse>
 for crate::proto::library::books::v1::__buffa::view::FindBooksResponseView<'_> {
@@ -90,6 +110,42 @@ for ::buffa::view::OwnedView<
         )
     }
 }
+impl ::connectrpc::Encodable<crate::proto::library::books::v1::ListReturnedBooksResponse>
+for crate::proto::library::books::v1::__buffa::view::ListReturnedBooksResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::library::books::v1::ListReturnedBooksResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ListReturnedBooksResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+    /// An `OwnedView` still holds the buffer it was decoded from, so
+    /// its large fields can be handed to the response body by
+    /// reference count instead of copied. The bare view impl above
+    /// cannot do this: it has borrows but no buffer to name.
+    fn encode_segments(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::connectrpc::EncodedBody, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body_segments(
+            self.reborrow(),
+            self.bytes(),
+            codec,
+        )
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::library::books::v1::TakeCopyResponse>
 for crate::proto::library::books::v1::__buffa::view::TakeCopyResponseView<'_> {
     fn encode(
@@ -124,6 +180,40 @@ for ::buffa::view::OwnedView<
         )
     }
 }
+impl ::connectrpc::Encodable<crate::proto::library::books::v1::ReturnCopyResponse>
+for crate::proto::library::books::v1::__buffa::view::ReturnCopyResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::library::books::v1::ReturnCopyResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::ReturnCopyResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+    /// An `OwnedView` still holds the buffer it was decoded from, so
+    /// its large fields can be handed to the response body by
+    /// reference count instead of copied. The bare view impl above
+    /// cannot do this: it has borrows but no buffer to name.
+    fn encode_segments(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::connectrpc::EncodedBody, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body_segments(
+            self.reborrow(),
+            self.bytes(),
+            codec,
+        )
+    }
+}
 /// Full service name for this service.
 pub const BOOKS_SERVICE_SERVICE_NAME: &str = "library.books.v1.BooksService";
 /// Static [`Spec`](::connectrpc::Spec) for the `FindBooks` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
@@ -135,6 +225,12 @@ pub const BOOKS_SERVICE_FIND_BOOKS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec
 /// Static [`Spec`](::connectrpc::Spec) for the `GetBook` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
 pub const BOOKS_SERVICE_GET_BOOK_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/library.books.v1.BooksService/GetBook",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the `ListReturnedBooks` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
+pub const BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/library.books.v1.BooksService/ListReturnedBooks",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
@@ -236,6 +332,36 @@ pub trait BooksService: ::std::marker::Send + ::std::marker::Sync + 'static {
             > + ::std::marker::Send + use<'a, Self>,
         >,
     > + ::std::marker::Send;
+    /// Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.
+    ///
+    /// Before you subscribe, ask your person which book they wait for, and give its number: without one you
+    /// hear of every book that comes back. Others may wait for the same book and be faster, so keep the
+    /// subscription until your person has it, and then end it.
+    ///
+    /// What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
+    /// stand on the shelf already.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_returned_books<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::library::books::v1::ListReturnedBooksRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::library::books::v1::ListReturnedBooksResponse,
+            > + ::std::marker::Send + use<'a, Self>,
+        >,
+    > + ::std::marker::Send;
 }
 /// Extension trait for registering a service implementation with a Router.
 ///
@@ -326,6 +452,35 @@ impl<S: BooksService> BooksServiceExt for S {
                 },
             )
             .with_spec(BOOKS_SERVICE_GET_BOOK_SPEC)
+            .route_view_idempotent(
+                BOOKS_SERVICE_SERVICE_NAME,
+                "ListReturnedBooks",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::library::books::v1::__buffa::view::ListReturnedBooksRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::library::books::v1::ListReturnedBooksRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_returned_books(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::library::books::v1::ListReturnedBooksResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -392,6 +547,12 @@ impl<T: BooksService> ::connectrpc::Dispatcher for BooksServiceServer<T> {
                         .with_spec(BOOKS_SERVICE_GET_BOOK_SPEC),
                 )
             }
+            "ListReturnedBooks" => {
+                ::std::option::Option::Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC),
+                )
+            }
             _ => ::std::option::Option::None,
         }
     }
@@ -449,6 +610,28 @@ impl<T: BooksService> ::connectrpc::Dispatcher for BooksServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::library::books::v1::GetBookResponse,
+                        >(format)
+                })
+            }
+            "ListReturnedBooks" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                ::std::boxed::Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::library::books::v1::ListReturnedBooksRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::library::books::v1::__buffa::view::ListReturnedBooksRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                        ctx.decode_options(),
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::library::books::v1::ListReturnedBooksRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_returned_books(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::library::books::v1::ListReturnedBooksResponse,
                         >(format)
                 })
             }
@@ -678,6 +861,51 @@ where
             )
             .await
     }
+    /// Call the ListReturnedBooks RPC. Sends a request to /library.books.v1.BooksService/ListReturnedBooks.
+    pub async fn list_returned_books(
+        &self,
+        request: crate::proto::library::books::v1::ListReturnedBooksRequest,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::books::v1::__buffa::view::ListReturnedBooksResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_returned_books_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListReturnedBooks RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_returned_books_with_options(
+        &self,
+        request: crate::proto::library::books::v1::ListReturnedBooksRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::books::v1::__buffa::view::ListReturnedBooksResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC
+                    .with_origin(::connectrpc::SpecOrigin::Client),
+                request,
+                options,
+            )
+            .await
+    }
 }
 /// Full service name for this service.
 pub const COPIES_SERVICE_SERVICE_NAME: &str = "library.books.v1.CopiesService";
@@ -687,9 +915,15 @@ pub const COPIES_SERVICE_TAKE_COPY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the `ReturnCopy` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
+pub const COPIES_SERVICE_RETURN_COPY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/library.books.v1.CopiesService/ReturnCopy",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// The copies on the shelf, for those who lend them. It is a service of its own, so that a program
-/// can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,
-/// so it is no tool.
+/// can leave it closed to everybody outside. Its methods are steps of lending a book and no task of an
+/// agent, so they are no tools.
 ///
 /// # Implementing handlers
 ///
@@ -763,6 +997,29 @@ pub trait CopiesService: ::std::marker::Send + ::std::marker::Sync + 'static {
             > + ::std::marker::Send + use<'a, Self>,
         >,
     > + ::std::marker::Send;
+    /// Puts a copy of the book back on the shelf.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn return_copy<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::library::books::v1::ReturnCopyRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::library::books::v1::ReturnCopyResponse,
+            > + ::std::marker::Send + use<'a, Self>,
+        >,
+    > + ::std::marker::Send;
 }
 /// Extension trait for registering a service implementation with a Router.
 ///
@@ -824,6 +1081,35 @@ impl<S: CopiesService> CopiesServiceExt for S {
                 },
             )
             .with_spec(COPIES_SERVICE_TAKE_COPY_SPEC)
+            .route_view(
+                COPIES_SERVICE_SERVICE_NAME,
+                "ReturnCopy",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::library::books::v1::__buffa::view::ReturnCopyRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::library::books::v1::ReturnCopyRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.return_copy(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::library::books::v1::ReturnCopyResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(COPIES_SERVICE_RETURN_COPY_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -884,6 +1170,12 @@ impl<T: CopiesService> ::connectrpc::Dispatcher for CopiesServiceServer<T> {
                         .with_spec(COPIES_SERVICE_TAKE_COPY_SPEC),
                 )
             }
+            "ReturnCopy" => {
+                ::std::option::Option::Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(COPIES_SERVICE_RETURN_COPY_SPEC),
+                )
+            }
             _ => ::std::option::Option::None,
         }
     }
@@ -919,6 +1211,28 @@ impl<T: CopiesService> ::connectrpc::Dispatcher for CopiesServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::library::books::v1::TakeCopyResponse,
+                        >(format)
+                })
+            }
+            "ReturnCopy" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                ::std::boxed::Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::library::books::v1::ReturnCopyRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::library::books::v1::__buffa::view::ReturnCopyRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                        ctx.decode_options(),
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::library::books::v1::ReturnCopyRequest,
+                    >::from_parts(&req, &body);
+                    svc.return_copy(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::library::books::v1::ReturnCopyResponse,
                         >(format)
                 })
             }
@@ -1100,6 +1414,51 @@ where
                 &self.transport,
                 &self.config,
                 COPIES_SERVICE_TAKE_COPY_SPEC
+                    .with_origin(::connectrpc::SpecOrigin::Client),
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ReturnCopy RPC. Sends a request to /library.books.v1.CopiesService/ReturnCopy.
+    pub async fn return_copy(
+        &self,
+        request: crate::proto::library::books::v1::ReturnCopyRequest,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::books::v1::__buffa::view::ReturnCopyResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.return_copy_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ReturnCopy RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn return_copy_with_options(
+        &self,
+        request: crate::proto::library::books::v1::ReturnCopyRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::library::books::v1::__buffa::view::ReturnCopyResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                COPIES_SERVICE_RETURN_COPY_SPEC
                     .with_origin(::connectrpc::SpecOrigin::Client),
                 request,
                 options,

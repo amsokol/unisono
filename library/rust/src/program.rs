@@ -33,6 +33,7 @@ use crate::{
     current::{self, Call},
     follow::{End, Entry, Followed, Followers, refusal},
     limits::AnswerCheck,
+    listen::Listeners,
     log::Trace,
     panic::Panics,
     places::{Places, too_late},
@@ -102,6 +103,14 @@ pub enum StartError {
     /// A program has chosen two ways to a neighbour that are not there at once.
     #[error("{0} and {1} do not go together: take one of them away")]
     TwoWays(&'static str, &'static str),
+    /// A component cannot listen like this.
+    #[error("The listener to {method}: {why}")]
+    Listener {
+        /// The path of the method that tells the event.
+        method: String,
+        /// What is wrong with it.
+        why: String,
+    },
     /// The methods cannot be tools or events of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),
@@ -117,6 +126,7 @@ pub struct Program {
     mcp: Arc<str>,
     pub(crate) places: Places,
     pub(crate) bounds: Bounds,
+    pub(crate) listeners: Arc<Listeners>,
 }
 
 /// A component that is ready to answer.
@@ -169,6 +179,7 @@ impl Program {
             mcp: MCP.into(),
             places: Places::default(),
             bounds: Bounds::default(),
+            listeners: Arc::default(),
         })
     }
 

@@ -94,6 +94,18 @@ pub struct Outgoing<'call> {
     pub headers: &'call mut HeaderMap,
 }
 
+/// One round of a listener.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Round<'round> {
+    /// The one that is asked what is new.
+    pub method: &'round Method,
+    /// The name of what it tells, `book.returned`.
+    pub event: &'static str,
+    /// What is known to the calls that go out in this round, where the next extension finds it too.
+    pub known: &'round mut Extensions,
+}
+
 /// All who follow one call. The last of them to begin is the first to hear of its end.
 #[derive(Default)]
 pub(crate) struct Followers {

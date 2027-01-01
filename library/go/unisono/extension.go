@@ -32,6 +32,10 @@ type Extension interface {
 	Follow(ctx context.Context, call *Call) (context.Context, func(End))
 	// FollowOut begins to follow a call that goes out to a neighbour, before any Send.
 	FollowOut(ctx context.Context, call *Outgoing) (context.Context, func(End))
+	// FollowRound begins to follow one round of a [Listener]: it reads its mark, asks its neighbour and does the work
+	// that comes of it, all with the context that this gives. Nobody has called, so there is nothing to refuse, and the
+	// other steps hear nothing of it but of the calls that it makes. There is a round also when nothing is new.
+	FollowRound(ctx context.Context, round *Round) (context.Context, func(End))
 
 	// InterceptHead sees a call before it is read, and may refuse it.
 	InterceptHead(ctx context.Context, call *Call) (context.Context, error)
@@ -98,6 +102,14 @@ type Outgoing struct {
 	Header *connect.Header
 }
 
+// Round is one of a listener.
+type Round struct {
+	// Method is the one that is asked what is new.
+	Method *Method
+	// Event is the name of what it tells, `book.returned`.
+	Event string
+}
+
 // End is how a call has ended. That of a change is told when its work has ended, which may be long after whoever called
 // has gone.
 type End struct {
@@ -133,6 +145,11 @@ func (BaseExtension) Follow(ctx context.Context, _ *Call) (context.Context, func
 
 // FollowOut follows nothing.
 func (BaseExtension) FollowOut(ctx context.Context, _ *Outgoing) (context.Context, func(End)) {
+	return ctx, nil
+}
+
+// FollowRound follows nothing.
+func (BaseExtension) FollowRound(ctx context.Context, _ *Round) (context.Context, func(End)) {
 	return ctx, nil
 }
 

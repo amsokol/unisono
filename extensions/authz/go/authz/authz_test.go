@@ -80,13 +80,27 @@ type open struct {
 	nearby  *connect.Client
 }
 
-// contract gives that of the loans, with another word on what its methods need.
+// contract gives that of the loans, with another word on what its methods need: the one that lends a book, and the one
+// that lists the loans, with which the others agree.
 func contract(t *testing.T, change func(lend, list *descriptorpb.MethodOptions)) unisono.Contract {
 	t.Helper()
 	return changed(t, loansv1.UnisonoContract(), func(file *descriptorpb.FileDescriptorProto) {
-		methods := file.GetService()[0].GetMethod()
-		if change != nil {
-			change(methods[0].GetOptions(), methods[1].GetOptions())
+		if change == nil {
+			return
+		}
+		options := make(map[string]*descriptorpb.MethodOptions)
+		for _, method := range file.GetService()[0].GetMethod() {
+			options[method.GetName()] = method.GetOptions()
+		}
+		list := options["ListLoans"]
+		change(options["LendBook"], list)
+		for _, other := range []string{"ReturnBook", "ListNewLoans"} {
+			for _, option := range []protoreflect.ExtensionType{authv1.E_Callers, authzv1.E_ToCall, authzv1.E_ToSee} {
+				proto.ClearExtension(options[other], option)
+				if proto.HasExtension(list, option) {
+					proto.SetExtension(options[other], option, proto.GetExtension(list, option))
+				}
+			}
 		}
 	})
 }
@@ -391,10 +405,10 @@ func TestToSeeAndToCallAreTwoRights(t *testing.T) {
 	rights.Give("calls", "loans.lend", dracula)
 	open := opened(t, extension, nil)
 	for person, expected := range map[string]struct{ finds, calls string }{
-		"anna":    {"LendBook ListLoans +words", "ok"},
-		"sees":    {"LendBook ListLoans +words", mayNot},
-		"calls":   {"ListLoans +words", "ok"},
-		"nothing": {"ListLoans +words", mayNot},
+		"anna":    {"LendBook ListLoans ReturnBook +words", "ok"},
+		"sees":    {"LendBook ListLoans ReturnBook +words", mayNot},
+		"calls":   {"ListLoans ReturnBook +words", "ok"},
+		"nothing": {"ListLoans ReturnBook +words", mayNot},
 	} {
 		if finds := open.finds(t, open.token(person)); finds != expected.finds {
 			t.Errorf("%s finds %s", person, finds)
@@ -411,7 +425,7 @@ func TestWhoFindsNothingReadsNothing(t *testing.T) {
 	open := opened(t, extension, func(_, list *descriptorpb.MethodOptions) {
 		proto.SetExtension(list, authzv1.E_ToCall, needs("loans.list"))
 	})
-	for person, expected := range map[string]string{"anna": "ListLoans +words", "boris": ""} {
+	for person, expected := range map[string]string{"anna": "ListLoans ReturnBook +words", "boris": ""} {
 		if finds := open.finds(t, open.token(person)); finds != expected {
 			t.Errorf("%s finds %q", person, finds)
 		}
@@ -469,11 +483,11 @@ func TestAPermissionForEverything(t *testing.T) {
 	rights.GiveToSee("sees", "loans.lend", library)
 	expect(t, "", open.lend(t, open.nearby, "calls", "dracula"), "ok")
 	expect(t, "", open.lend(t, open.nearby, "sees", "dracula"), mayNot)
-	if calls, sees := open.finds(t, open.token("calls")), open.finds(t, open.token("sees")); calls != "ListLoans +words" || sees != "LendBook ListLoans +words" {
+	if calls, sees := open.finds(t, open.token("calls")), open.finds(t, open.token("sees")); calls != "ListLoans ReturnBook +words" || sees != "LendBook ListLoans ReturnBook +words" {
 		t.Errorf("who may only call finds %s, and who may only see %s", calls, sees)
 	}
 	rights.Asked()
-	for person, expected := range map[string]string{"anna": "LendBook ListLoans +words", "boris": "ListLoans +words"} {
+	for person, expected := range map[string]string{"anna": "LendBook ListLoans ReturnBook +words", "boris": "ListLoans ReturnBook +words"} {
 		if finds := open.finds(t, open.token(person)); finds != expected {
 			t.Errorf("%s finds %s", person, finds)
 		}
@@ -514,7 +528,7 @@ func TestAListIsAskedForAtOnce(t *testing.T) {
 
 	// Not everybody who decides knows that part of the standard.
 	rights.OneByOne()
-	if finds := open.finds(t, open.token("anna")); finds != "ListLoans +words" {
+	if finds := open.finds(t, open.token("anna")); finds != "ListLoans ReturnBook +words" {
 		t.Errorf("one by one she finds %s", finds)
 	}
 
@@ -539,7 +553,7 @@ func TestAStrangerHasNoPermission(t *testing.T) {
 		proto.SetExtension(list, authv1.E_Callers, authv1.Callers_CALLERS_ANYONE)
 		proto.ClearExtension(list, authzv1.E_ToCall)
 	})
-	if finds := open.finds(t, ""); finds != "ListLoans +words" {
+	if finds := open.finds(t, ""); finds != "ListLoans ReturnBook +words" {
 		t.Errorf("a stranger finds %s", finds)
 	}
 	if asked := rights.Asked(); len(asked) != 0 {
@@ -695,10 +709,10 @@ func TestTheApplicationDecidesItself(t *testing.T) {
 	}
 	heard = nil
 	expect(t, "", open.lend(t, open.nearby, "anna", "dracula"), "ok")
-	if finds := open.finds(t, open.token("anna")); finds != "LendBook ListLoans +words" {
+	if finds := open.finds(t, open.token("anna")); finds != "LendBook ListLoans ReturnBook +words" {
 		t.Errorf("anna finds %s", finds)
 	}
-	if finds := open.finds(t, open.token("boris")); finds != "ListLoans +words" {
+	if finds := open.finds(t, open.token("boris")); finds != "ListLoans ReturnBook +words" {
 		t.Errorf("boris finds %s", finds)
 	}
 	first, second := heard[0], heard[1]
@@ -851,7 +865,8 @@ func TestWhoeverHasHungUpIsNotRefused(t *testing.T) {
 
 func TestWhatAContractMayNotSay(t *testing.T) {
 	t.Parallel()
-	const lend, list = "/library.loans.v1.LoansService/LendBook: ", "/library.loans.v1.LoansService/ListLoans: "
+	// Of those that agree with the list it names the first.
+	const lend, list = "/library.loans.v1.LoansService/LendBook: ", "/library.loans.v1.LoansService/ReturnBook: "
 	on := func(kind, id string) *authzv1.ToCall {
 		needs := needs("loans.lend")
 		needs.SetOn(authzv1.Thing_builder{Type: &kind, Id: &id}.Build())
@@ -925,7 +940,7 @@ func TestWhatAContractMayNotSay(t *testing.T) {
 	extension, rights := asked(t)
 	open := opened(t, extension, silent)
 	expect(t, "a silent contract", open.lend(t, open.nearby, "anna", "dracula"), "ok")
-	if finds := open.finds(t, open.token("anna")); finds != "LendBook ListLoans +words" || len(rights.Asked()) != 0 {
+	if finds := open.finds(t, open.token("anna")); finds != "LendBook ListLoans ReturnBook +words" || len(rights.Asked()) != 0 {
 		t.Errorf("of a silent contract she finds %s", finds)
 	}
 }

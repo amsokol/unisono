@@ -63,6 +63,20 @@ func (c calls) FollowOut(ctx context.Context, call *unisono.Outgoing) (context.C
 	return unisono.WithTrace(ctx, place), func(how unisono.End) { ended(step, how, how.Err != nil) }
 }
 
+// FollowRound makes a step of each round of a listener. It begins a chain: what has begun the listener is long over. The step
+// is named like those of messages: https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/
+func (c calls) FollowRound(ctx context.Context, round *unisono.Round) (context.Context, func(unisono.End)) {
+	const hear = "hear"
+	is := attribute.String("rpc.method", strings.TrimPrefix(round.Method.Path, "/"))
+	ctx, step := c.tracer.Start(ctx, hear+" "+round.Event, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(
+		is, attribute.String("messaging.system.name", "unisono"), attribute.String("messaging.operation.name", hear),
+		attribute.String("messaging.operation.type", "process"), attribute.String("messaging.destination.name", round.Event)))
+	return context.WithValue(unisono.WithTrace(ctx, placeOf(ctx)), nameKey{}, is), func(how unisono.End) {
+		// A listener that is told to stop has done well.
+		ended(step, how, how.Err != nil && how.Err.Code() != connect.CodeCanceled)
+	}
+}
+
 func portOf(there *url.URL) int {
 	if port, err := strconv.Atoi(there.Port()); err == nil {
 		return port

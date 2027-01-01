@@ -2,9 +2,11 @@ edition = "2024";
 
 package library.books.v1;
 
+import "google/protobuf/timestamp.proto";
 import option "buf/validate/validate.proto";
 import option "library/journal/v1/journal.proto";
 import option "unisono/auth/v1/auth.proto";
+import option "unisono/event/v1/event.proto";
 import option "unisono/mcp/v1/tool.proto";
 import option "unisono/problem/v1/problem.proto";
 
@@ -25,11 +27,27 @@ service BooksService {
     option (unisono.mcp.v1.tool) = true;
     option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
   }
+
+  // Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.
+  //
+  // Before you subscribe, ask your person which book they wait for, and give its number: without one you
+  // hear of every book that comes back. Others may wait for the same book and be faster, so keep the
+  // subscription until your person has it, and then end it.
+  //
+  // What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
+  // stand on the shelf already.
+  rpc ListReturnedBooks(ListReturnedBooksRequest) returns (ListReturnedBooksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+    option (unisono.event.v1.tells) = {name: "book.returned"};
+    option (unisono.mcp.v1.event) = true;
+  }
 }
 
 // The copies on the shelf, for those who lend them. It is a service of its own, so that a program
-// can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,
-// so it is no tool.
+// can leave it closed to everybody outside. Its methods are steps of lending a book and no task of an
+// agent, so they are no tools.
 service CopiesService {
   // Takes a copy of the book off the shelf.
   rpc TakeCopy(TakeCopyRequest) returns (TakeCopyResponse) {
@@ -37,6 +55,13 @@ service CopiesService {
     option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
     option (unisono.problem.v1.problems) = "NO_COPY_LEFT";
     option (library.journal.v1.journaled) = "COPY_TAKEN";
+  }
+
+  // Puts a copy of the book back on the shelf.
+  rpc ReturnCopy(ReturnCopyRequest) returns (ReturnCopyResponse) {
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
+    option (library.journal.v1.journaled) = "COPY_RETURNED";
   }
 }
 
@@ -101,6 +126,39 @@ message GetBookResponse {
   Book book = 1 [(buf.validate.field).required = true];
 }
 
+message ListReturnedBooksRequest {
+  // The mark of the last answer. Without it there are no books, only the mark of now.
+  string after = 1 [(buf.validate.field).string.max_len = 40];
+  // How many at most: 100, when it is not said.
+  int32 limit = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 1000
+  }];
+  // Only the book with this number, as FindBooks gives it. When it is not said, all books.
+  string book_id = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 40
+    pattern: "^[a-z0-9-]+$"
+  }];
+}
+
+message ListReturnedBooksResponse {
+  // The books that have come back, the oldest first.
+  repeated ReturnedBook events = 1;
+  // Where the next question goes on.
+  string mark = 2 [(buf.validate.field).required = true];
+}
+
+// A copy of a book has come back. Who has had it is not told.
+message ReturnedBook {
+  // The number of the return.
+  string event_id = 1 [(buf.validate.field).required = true];
+  // When it was.
+  google.protobuf.Timestamp happened_at = 2 [(buf.validate.field).required = true];
+  // The book as it stood then. The copy may be lent again already.
+  Book book = 3 [(buf.validate.field).required = true];
+}
+
 message TakeCopyRequest {
   // The number of the book.
   string id = 1 [
@@ -114,5 +172,21 @@ message TakeCopyRequest {
 }
 
 message TakeCopyResponse {
+  Book book = 1 [(buf.validate.field).required = true];
+}
+
+message ReturnCopyRequest {
+  // The number of the book.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 40
+      pattern: "^[a-z0-9-]+$"
+    }
+  ];
+}
+
+message ReturnCopyResponse {
   Book book = 1 [(buf.validate.field).required = true];
 }

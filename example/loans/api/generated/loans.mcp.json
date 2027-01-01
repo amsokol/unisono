@@ -95,6 +95,39 @@
       }
     },
     {
+      "name": "ReturnBook",
+      "description": "Takes back a book that whoever calls has.\n\nErrors: LOAN_NOT_FOUND",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookId": {
+            "type": "string",
+            "title": "book_id",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The number of the book."
+          }
+        },
+        "title": "ReturnBookRequest",
+        "required": [
+          "bookId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "title": "ReturnBookResponse"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false
+      },
+      "_meta": {
+        "io.github.amsokol.unisono/method": "/library.loans.v1.LoansService/ReturnBook"
+      }
+    },
+    {
       "name": "ListLoans",
       "description": "The books that whoever calls has now.",
       "inputSchema": {

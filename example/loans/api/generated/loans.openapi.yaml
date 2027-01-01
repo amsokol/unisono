@@ -122,6 +122,39 @@ components:
           title: loans
           description: The loans, the oldest first.
       title: ListLoansResponse
+    library.loans.v1.ListNewLoansRequest:
+      type: object
+      properties:
+        after:
+          type: string
+          title: after
+          maxLength: 40
+          description: The mark of the last answer. Without it there are no loans, only the mark of now.
+        limit:
+          type: integer
+          title: limit
+          maximum: 1000
+          minimum: 1
+          format: int32
+          description: 'How many at most: 100, when it is not said.'
+      title: ListNewLoansRequest
+      additionalProperties: false
+    library.loans.v1.ListNewLoansResponse:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/library.loans.v1.NewLoan'
+          title: events
+          description: The loans that have begun, the oldest first.
+        mark:
+          type: string
+          title: mark
+          description: Where the next question goes on.
+      title: ListNewLoansResponse
+      required:
+        - mark
     library.loans.v1.Loan:
       type: object
       properties:
@@ -148,6 +181,54 @@ components:
       enum:
         - "BOOK_NOT_THERE"
       description: "The errors that LendBook names. A newer service may know more of them."
+    "library.loans.v1.LoansService.ReturnBookError":
+      type: "string"
+      enum:
+        - "LOAN_NOT_FOUND"
+      description: "The errors that ReturnBook names. A newer service may know more of them."
+    library.loans.v1.NewLoan:
+      type: object
+      properties:
+        eventId:
+          type: string
+          title: event_id
+          description: The number of the loan.
+        happenedAt:
+          title: happened_at
+          description: When it was.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        reader:
+          type: string
+          title: reader
+          description: Who has got it, as their tokens name them.
+        loan:
+          title: loan
+          description: What they have got, and until when.
+          $ref: '#/components/schemas/library.loans.v1.Loan'
+      title: NewLoan
+      required:
+        - eventId
+        - happenedAt
+        - reader
+        - loan
+      description: Somebody has got a book.
+    library.loans.v1.ReturnBookRequest:
+      type: object
+      properties:
+        bookId:
+          type: string
+          title: book_id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the book.
+      title: ReturnBookRequest
+      required:
+        - bookId
+      additionalProperties: false
+    library.loans.v1.ReturnBookResponse:
+      type: object
+      title: ReturnBookResponse
   securitySchemes:
     "bearer":
       type: "http"
@@ -237,6 +318,93 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/library.loans.v1.ListLoansResponse'
+      security:
+        - bearer: []
+  /library.loans.v1.LoansService/ListNewLoans:
+    post:
+      tags:
+        - LoansService
+      summary: ListNewLoans
+      description: |-
+        Tells who has got which book. It is for the other parts of the library: it says what people read, so
+        whoever asks needs a permission for it, and no agent hears of it.
+      operationId: LoansService_ListNewLoans
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.loans.v1.ListNewLoansRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.loans.v1.ListNewLoansResponse'
+      security:
+        - bearer: []
+  /library.loans.v1.LoansService/ReturnBook:
+    post:
+      tags:
+        - LoansService
+      summary: ReturnBook
+      description: |-
+        Takes back a book that whoever calls has.
+
+        Errors: LOAN_NOT_FOUND
+      operationId: LoansService_ReturnBook
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.loans.v1.ReturnBookRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.loans.v1.ReturnBookResponse'
       security:
         - bearer: []
 security: []

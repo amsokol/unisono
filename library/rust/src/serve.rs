@@ -3,6 +3,7 @@
 use std::{
     future::{self, IntoFuture as _},
     io,
+    sync::Arc,
     time::Duration,
 };
 
@@ -44,31 +45,47 @@ impl Program {
             .with_http2_max_header_list_size(64 * 1024);
         let stopped = CancellationToken::new();
         let tells = stopped.clone();
+        let listening = Arc::new(self.listeners.begin());
+        let ends = Arc::clone(&listening);
         let served = connectrpc::axum::serve(listener, routes)
             .with_connection_config(connections)
             .with_graceful_shutdown(async move {
                 stop.await;
                 info!("the program stops");
                 tells.cancel();
+                ends.end();
             });
+        let mut ended = Ok(());
         let finished = async {
-            let served = served.into_future().await.map_err(io::Error::other);
+            ended = served.into_future().await.map_err(io::Error::other);
+            // It may have broken without being told to stop.
+            stopped.cancel();
+            listening.end();
+            // As long as the program answers elsewhere too, they hear on.
+            if self.listeners.have_stopped() {
+                self.listeners.all_done().await;
+            }
             self.places.all_done().await;
-            served
         };
         let too_late = async {
             stopped.cancelled().await;
             sleep(self.bounds.to_finish).await;
         };
-        tokio::select! {
-            ended = finished => return ended,
-            () = too_late => {}
+        let in_time = tokio::select! {
+            () = finished => true,
+            () = too_late => false,
+        };
+        if in_time {
+            return ended;
         }
         // Whoever only stays connected has nothing to finish.
         if self.places.are_taken() {
             warn!("calls did not finish in time");
         }
-        Ok(())
+        if self.listeners.have_stopped() && self.listeners.are_at_work() {
+            warn!("listeners did not finish in time");
+        }
+        ended
     }
 }
 

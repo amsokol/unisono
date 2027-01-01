@@ -8,6 +8,7 @@ modules:
   - path: example/books/api/proto
   - path: example/journal/proto
   - path: example/loans/api/proto
+  - path: example/notices/api/proto
   # The protos of others, put there by `mise run protos`; not linted.
   - path: .cache/proto
 lint:

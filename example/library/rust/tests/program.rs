@@ -21,9 +21,10 @@ mod program {
     use books_api::{
         Book, BooksService, BooksServiceClient, BooksServiceExt, CopiesService,
         CopiesServiceClient, CopiesServiceExt, FindBooksRequest, FindBooksResponse, Genre,
-        GetBookRequest, GetBookResponse, TakeCopyRequest, TakeCopyResponse,
-        books_service::{FindBooks, GetBook},
-        copies_service::TakeCopy,
+        GetBookRequest, GetBookResponse, ListReturnedBooksRequest, ListReturnedBooksResponse,
+        ReturnCopyRequest, ReturnCopyResponse, TakeCopyRequest, TakeCopyResponse,
+        books_service::{FindBooks, GetBook, ListReturnedBooks},
+        copies_service::{ReturnCopy, TakeCopy},
         orders_service::{DecideOrder, GetOrder, ListOrderDecisions, OrderBook},
     };
     use buffa::{Message as _, MessageName as _};
@@ -79,7 +80,7 @@ mod program {
     #[expect(
         refining_impl_trait,
         clippy::unused_async_trait_impl,
-        reason = "the answer borrows nothing, and one of them waits for nothing"
+        reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Logic {
         async fn find_books(
@@ -150,6 +151,14 @@ mod program {
                 ..GetBookResponse::default()
             })
         }
+
+        async fn list_returned_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListReturnedBooksRequest>,
+        ) -> ServiceResult<ListReturnedBooksResponse> {
+            Response::ok(ListReturnedBooksResponse::default())
+        }
     }
 
     /// Asks a neighbour for each book, also in the method that is open to strangers. An error goes on
@@ -157,7 +166,11 @@ mod program {
     /// begins with `slowly-`, the neighbour is asked a while later.
     struct Asks(BooksServiceClient<Neighbour>);
 
-    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
     impl BooksService for Asks {
         async fn find_books(
             &self,
@@ -191,6 +204,14 @@ mod program {
                 Err(error) => Err(error),
             }
         }
+
+        async fn list_returned_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListReturnedBooksRequest>,
+        ) -> ServiceResult<ListReturnedBooksResponse> {
+            Response::ok(ListReturnedBooksResponse::default())
+        }
     }
 
     #[derive(Clone)]
@@ -206,7 +227,11 @@ mod program {
     /// Looks at a book in the middle of a change.
     struct Looks(BooksServiceClient<Neighbour>);
 
-    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
     impl CopiesService for Looks {
         async fn take_copy(
             &self,
@@ -217,13 +242,25 @@ mod program {
             self.0.get_book(asked).await?;
             Response::ok(TakeCopyResponse::default())
         }
+
+        async fn return_copy(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ReturnCopyRequest>,
+        ) -> ServiceResult<ReturnCopyResponse> {
+            Response::ok(ReturnCopyResponse::default())
+        }
     }
 
     /// Asks a neighbour in the name of the program, and then again. The title of its book says whom the
     /// neighbour has seen, one after the other.
     struct InTwoNames(BooksServiceClient<Neighbour>, OwnToken);
 
-    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
     impl CopiesService for InTwoNames {
         async fn take_copy(
             &self,
@@ -243,6 +280,14 @@ mod program {
                 book: book.into(),
                 ..TakeCopyResponse::default()
             })
+        }
+
+        async fn return_copy(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ReturnCopyRequest>,
+        ) -> ServiceResult<ReturnCopyResponse> {
+            Response::ok(ReturnCopyResponse::default())
         }
     }
 
@@ -367,7 +412,7 @@ mod program {
     #[expect(
         refining_impl_trait,
         clippy::unused_async_trait_impl,
-        reason = "the answer borrows nothing, and one of them waits for nothing"
+        reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Slow {
         async fn find_books(
@@ -389,9 +434,21 @@ mod program {
                 ..GetBookResponse::default()
             })
         }
+
+        async fn list_returned_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListReturnedBooksRequest>,
+        ) -> ServiceResult<ListReturnedBooksResponse> {
+            Response::ok(ListReturnedBooksResponse::default())
+        }
     }
 
-    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
     impl CopiesService for Slow {
         async fn take_copy(
             &self,
@@ -403,6 +460,14 @@ mod program {
                 book: some_book().into(),
                 ..TakeCopyResponse::default()
             })
+        }
+
+        async fn return_copy(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ReturnCopyRequest>,
+        ) -> ServiceResult<ReturnCopyResponse> {
+            Response::ok(ReturnCopyResponse::default())
         }
     }
 
@@ -1887,7 +1952,9 @@ mod program {
         limits: &[
             Limits::of::<TakesBooks>(),
             Limits::of::<GetBook>(),
+            Limits::of::<ListReturnedBooks>(),
             Limits::of::<TakeCopy>(),
+            Limits::of::<ReturnCopy>(),
             Limits::of::<OrderBook>(),
             Limits::of::<GetOrder>(),
             Limits::of::<ListOrderDecisions>(),
@@ -3268,7 +3335,11 @@ mod program {
         copies: CopiesServiceClient<Neighbour>,
     }
 
-    #[expect(refining_impl_trait, reason = "the answer borrows nothing")]
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
     impl BooksService for AsksBeside {
         async fn find_books(
             &self,
@@ -3297,6 +3368,14 @@ mod program {
             let books = self.books.clone();
             let answer = tokio::spawn(async move { books.get_book(asked).await });
             Response::ok(answer.await.unwrap()?.into_owned())
+        }
+
+        async fn list_returned_books(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, ListReturnedBooksRequest>,
+        ) -> ServiceResult<ListReturnedBooksResponse> {
+            Response::ok(ListReturnedBooksResponse::default())
         }
     }
 

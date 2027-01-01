@@ -7,7 +7,9 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
     limits: &[
         ::unisono::Limits::of::<books_service::FindBooks>(),
         ::unisono::Limits::of::<books_service::GetBook>(),
+        ::unisono::Limits::of::<books_service::ListReturnedBooks>(),
         ::unisono::Limits::of::<copies_service::TakeCopy>(),
+        ::unisono::Limits::of::<copies_service::ReturnCopy>(),
         ::unisono::Limits::of::<orders_service::OrderBook>(),
         ::unisono::Limits::of::<orders_service::GetOrder>(),
         ::unisono::Limits::of::<orders_service::ListOrderDecisions>(),
@@ -67,6 +69,51 @@ pub mod books_service {
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
     }
+
+    /// `/library.books.v1.BooksService/ListReturnedBooks` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ListReturnedBooks {
+        BOOK_NOT_FOUND,
+    }
+
+    impl ::unisono::problem::Problem for ListReturnedBooks {
+        const ALL: &'static [Self] = &[Self::BOOK_NOT_FOUND];
+        const SERVICE: &'static str = "library.books.v1.BooksService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::BOOK_NOT_FOUND => "BOOK_NOT_FOUND",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for ListReturnedBooks {
+        type Input = crate::proto::library::books::v1::ListReturnedBooksRequest;
+        type Answer = crate::proto::library::books::v1::ListReturnedBooksResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.BooksService/ListReturnedBooks",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    impl ::unisono::Event for ListReturnedBooks {
+        const NAME: &'static str = "book.returned";
+        const MOST: u32 = 1000;
+
+        fn is_new(question: &Self::Input) -> bool {
+            question.after.is_none() && question.limit.is_none()
+        }
+
+        fn ask(question: &mut Self::Input, after: ::core::option::Option<&str>, limit: i32) {
+            question.after = after.map(::core::convert::Into::into);
+            question.limit = ::core::option::Option::Some(limit);
+        }
+
+        fn told(news: &Self::Answer) -> (usize, &str) {
+            (news.events.len(), news.mark.as_deref().unwrap_or_default())
+        }
+    }
 }
 
 /// The methods of `library.books.v1.CopiesService`, a type for each.
@@ -96,6 +143,33 @@ pub mod copies_service {
         type Answer = crate::proto::library::books::v1::TakeCopyResponse;
         const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
             "/library.books.v1.CopiesService/TakeCopy",
+            ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+    }
+
+    /// `/library.books.v1.CopiesService/ReturnCopy` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ReturnCopy {
+        BOOK_NOT_FOUND,
+    }
+
+    impl ::unisono::problem::Problem for ReturnCopy {
+        const ALL: &'static [Self] = &[Self::BOOK_NOT_FOUND];
+        const SERVICE: &'static str = "library.books.v1.CopiesService";
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::BOOK_NOT_FOUND => "BOOK_NOT_FOUND",
+            }
+        }
+    }
+
+    impl ::unisono::Rpc for ReturnCopy {
+        type Input = crate::proto::library::books::v1::ReturnCopyRequest;
+        type Answer = crate::proto::library::books::v1::ReturnCopyResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.CopiesService/ReturnCopy",
             ::connectrpc::StreamType::Unary,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
@@ -180,6 +254,24 @@ pub mod orders_service {
             ::connectrpc::StreamType::Unary,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    impl ::unisono::Event for ListOrderDecisions {
+        const NAME: &'static str = "order.decided";
+        const MOST: u32 = 100;
+
+        fn is_new(question: &Self::Input) -> bool {
+            question.after.is_none() && question.limit.is_none()
+        }
+
+        fn ask(question: &mut Self::Input, after: ::core::option::Option<&str>, limit: i32) {
+            question.after = after.map(::core::convert::Into::into);
+            question.limit = ::core::option::Option::Some(limit);
+        }
+
+        fn told(news: &Self::Answer) -> (usize, &str) {
+            (news.events.len(), news.mark.as_deref().unwrap_or_default())
+        }
     }
 
     /// `/library.books.v1.OrdersService/DecideOrder` and the errors that it declares.

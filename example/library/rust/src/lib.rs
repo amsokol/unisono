@@ -1,16 +1,19 @@
 //! What the programs of the library have in common: the command line and the extensions.
 
-use std::{io, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{io, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
+use books_api::books_service::ListReturnedBooks;
 use clap::{Parser, ValueEnum};
 use http::Uri;
 use journal::Journal;
+use loans_api::loans_service::ListNewLoans;
+use notices::Notices;
 use tokio::net::TcpListener;
 use unisono::{
-    Extension, InputCheck, Program, StartError,
+    Component, Extension, InputCheck, Neighbour, Program, StartError,
     log::{self, Log},
 };
-use unisono_auth::{Auth, Settings};
+use unisono_auth::{Auth, OwnToken, Settings};
 use unisono_authz::{Authz, Thing};
 use unisono_telemetry::Telemetry;
 
@@ -47,6 +50,9 @@ pub enum Failed {
     /// The file of the journal cannot be opened.
     #[error("The journal: {0}")]
     Journal(io::Error),
+    /// The folder of the notices, or the file with the secret of the program, cannot be read.
+    #[error("The notices: {0}")]
+    Notices(io::Error),
     /// The address is taken, or the system gives no connections.
     #[error("The address: {0}")]
     Address(io::Error),
@@ -126,7 +132,11 @@ pub async fn program(
     extensions.push(Arc::new(InputCheck));
     // Behind the check, so that nobody is asked about a book whose number is none.
     extensions.push(Arc::new(authz));
-    let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
+    let contracts = [
+        books_api::CONTRACT,
+        loans_api::CONTRACT,
+        notices_api::CONTRACT,
+    ];
     let program = Program::new(name, env!("CARGO_PKG_VERSION"), &contracts, extensions)?;
     Ok((program, where_to_sign_in))
 }
@@ -148,15 +158,73 @@ pub async fn serve(
     served.map_err(Failed::Address)
 }
 
-/// The address of a neighbour and the way to it.
+/// What a program with the notices has to know besides.
 #[derive(Debug, clap::Args)]
-pub struct Books {
-    /// The program with the books, such as `http://127.0.0.1:9001`.
+pub struct WithNotices {
+    /// The folder for the wishes and the letters. Several copies of the program may share it.
     #[arg(long)]
-    pub books: Uri,
-    /// What the books are called over. Without it that is Connect over HTTP/1.1.
+    pub state: PathBuf,
+    /// Who the program is at the issuer, for what it does in its own name.
+    #[arg(long)]
+    pub client: String,
+    /// The file with the secret of that client: what stands in the command line everybody on the machine
+    /// can read.
+    #[arg(long)]
+    pub secret: PathBuf,
+    /// How many milliseconds the notices wait before they ask for news again.
+    #[arg(long, default_value = "1000")]
+    pub every: u64,
+}
+
+impl WithNotices {
+    /// The notices, for which the program hears what happens to the books and to the loans.
+    ///
+    /// # Errors
+    ///
+    /// When what they need cannot be read, or the parts do not fit.
+    pub async fn start(
+        &self,
+        program: &Program,
+        arguments: &Arguments,
+        books: &Neighbour,
+        loans: &Neighbour,
+    ) -> Result<Component, Failed> {
+        let secret = tokio::fs::read_to_string(&self.secret).await;
+        let secret = secret.map_err(Failed::Notices)?;
+        let own = OwnToken::new(&arguments.issuer, &*self.client, secret.trim())?;
+        let every = Duration::from_millis(self.every);
+        let notices = Notices::open(&self.state, books, every).await;
+        let notices = notices.map_err(Failed::Notices)?;
+        program.listen::<ListReturnedBooks>(&own, books, Arc::clone(&notices))?;
+        program.listen::<ListNewLoans>(&own, loans, Arc::clone(&notices))?;
+        Ok(program.component(notices.notices())?)
+    }
+}
+
+/// The way to the neighbours of a program.
+#[derive(Clone, Copy, Debug, clap::Args)]
+pub struct Way {
+    /// What they are called over. Without it that is Connect over HTTP/1.1.
     #[arg(long)]
     pub over: Option<Over>,
+}
+
+impl Way {
+    /// The one to the program at this address.
+    ///
+    /// # Errors
+    ///
+    /// When it is no address.
+    pub fn to(self, program: &Program, address: &Uri) -> Result<Neighbour, StartError> {
+        let neighbour = program.at(address.clone())?;
+        match self.over {
+            None => Ok(neighbour),
+            Some(Over::Http1) => neighbour.over_http1(),
+            Some(Over::Http2) => neighbour.over_http2(),
+            Some(Over::Grpc) => neighbour.over_grpc(),
+            Some(Over::Mcp) => neighbour.over_mcp("/mcp"),
+        }
+    }
 }
 
 /// What a program chooses for the way to a neighbour.

@@ -121,6 +121,16 @@ components:
       enum:
         - "BOOK_NOT_FOUND"
       description: "The errors that GetBook names. A newer service may know more of them."
+    "library.books.v1.BooksService.ListReturnedBooksError":
+      type: "string"
+      enum:
+        - "BOOK_NOT_FOUND"
+      description: "The errors that ListReturnedBooks names. A newer service may know more of them."
+    "library.books.v1.CopiesService.ReturnCopyError":
+      type: "string"
+      enum:
+        - "BOOK_NOT_FOUND"
+      description: "The errors that ReturnCopy names. A newer service may know more of them."
     "library.books.v1.CopiesService.TakeCopyError":
       type: "string"
       enum:
@@ -289,6 +299,46 @@ components:
       title: ListOrderDecisionsResponse
       required:
         - mark
+    library.books.v1.ListReturnedBooksRequest:
+      type: object
+      properties:
+        after:
+          type: string
+          title: after
+          maxLength: 40
+          description: The mark of the last answer. Without it there are no books, only the mark of now.
+        limit:
+          type: integer
+          title: limit
+          maximum: 1000
+          minimum: 1
+          format: int32
+          description: 'How many at most: 100, when it is not said.'
+        bookId:
+          type: string
+          title: book_id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: Only the book with this number, as FindBooks gives it. When it is not said, all books.
+      title: ListReturnedBooksRequest
+      additionalProperties: false
+    library.books.v1.ListReturnedBooksResponse:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/library.books.v1.ReturnedBook'
+          title: events
+          description: The books that have come back, the oldest first.
+        mark:
+          type: string
+          title: mark
+          description: Where the next question goes on.
+      title: ListReturnedBooksResponse
+      required:
+        - mark
     library.books.v1.Order:
       type: object
       properties:
@@ -385,6 +435,50 @@ components:
       enum:
         - "ORDER_NOT_FOUND"
       description: "The errors that ListOrderDecisions names. A newer service may know more of them."
+    library.books.v1.ReturnCopyRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9-]+$
+          description: The number of the book.
+      title: ReturnCopyRequest
+      required:
+        - id
+      additionalProperties: false
+    library.books.v1.ReturnCopyResponse:
+      type: object
+      properties:
+        book:
+          title: book
+          $ref: '#/components/schemas/library.books.v1.Book'
+      title: ReturnCopyResponse
+      required:
+        - book
+    library.books.v1.ReturnedBook:
+      type: object
+      properties:
+        eventId:
+          type: string
+          title: event_id
+          description: The number of the return.
+        happenedAt:
+          title: happened_at
+          description: When it was.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        book:
+          title: book
+          description: The book as it stood then. The copy may be lent again already.
+          $ref: '#/components/schemas/library.books.v1.Book'
+      title: ReturnedBook
+      required:
+        - eventId
+        - happenedAt
+        - book
+      description: A copy of a book has come back. Who has had it is not told.
     library.books.v1.TakeCopyRequest:
       type: object
       properties:
@@ -497,6 +591,101 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/library.books.v1.GetBookResponse'
+      security:
+        - bearer: []
+  /library.books.v1.BooksService/ListReturnedBooks:
+    post:
+      tags:
+        - BooksService
+      summary: Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.
+      description: |-
+        Tells when a copy of a book has come back. An agent subscribes to it and then hears of it by itself.
+
+        Before you subscribe, ask your person which book they wait for, and give its number: without one you
+        hear of every book that comes back. Others may wait for the same book and be faster, so keep the
+        subscription until your person has it, and then end it.
+
+        What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
+        stand on the shelf already.
+
+        Errors: BOOK_NOT_FOUND
+      operationId: BooksService_ListReturnedBooks
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.ListReturnedBooksRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.ListReturnedBooksResponse'
+      security:
+        - bearer: []
+  /library.books.v1.CopiesService/ReturnCopy:
+    post:
+      tags:
+        - CopiesService
+      summary: ReturnCopy
+      description: |-
+        Puts a copy of the book back on the shelf.
+
+        Errors: BOOK_NOT_FOUND
+      operationId: CopiesService_ReturnCopy
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/library.books.v1.ReturnCopyRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/library.books.v1.ReturnCopyResponse'
       security:
         - bearer: []
   /library.books.v1.CopiesService/TakeCopy:
@@ -738,7 +927,7 @@ tags:
   - name: CopiesService
     description: |-
       The copies on the shelf, for those who lend them. It is a service of its own, so that a program
-       can leave it closed to everybody outside. It is a step of lending a book and no task of an agent,
-       so it is no tool.
+       can leave it closed to everybody outside. Its methods are steps of lending a book and no task of an
+       agent, so they are no tools.
   - name: OrdersService
     description: The wishes for books that the library does not have yet.

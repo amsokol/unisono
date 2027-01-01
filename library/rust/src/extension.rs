@@ -5,7 +5,7 @@ use std::sync::Arc;
 use connectrpc::{ConnectError, Interceptor, RequestHead, async_trait};
 use http::{Extensions, HeaderMap};
 
-use crate::{Follow, Method, Outgoing};
+use crate::{Follow, Method, Outgoing, Round};
 
 /// An interceptor of Connect that carries out options of its own.
 ///
@@ -52,6 +52,15 @@ pub trait Extension: Interceptor {
     /// Begins to follow a call that goes out to a neighbour, before `send` of any extension.
     fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
         let _ = call;
+        None
+    }
+
+    /// Begins to follow one round of a [listener](crate::Listener): it reads its mark, asks its
+    /// neighbour and does the work that comes of it. Nobody has called, so there is nothing to refuse,
+    /// and the other steps hear nothing of it but of the calls that it makes. There is a round also when
+    /// nothing is new.
+    fn follow_round(&self, round: &mut Round<'_>) -> Option<Box<dyn Follow>> {
+        let _ = round;
         None
     }
 

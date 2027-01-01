@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/amsokol/unisono/protoc/contract"
+	"github.com/amsokol/unisono/protoc/description"
 	"github.com/amsokol/unisono/protoc/version"
 )
 
@@ -128,7 +129,11 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
 		fmt.Fprintf(&out, "        ::unisono::Limits::of::<%s::%s>(),\n", moduleOf(service.Name()), typeOf(method))
 	}
 	out.WriteString("    ],\n};\n")
-	out.WriteString(typesOf(services, root))
+	types, err := typesOf(services, root)
+	if err != nil {
+		return nil, err
+	}
+	out.WriteString(types)
 	files[string(name)+contractFile] = out.String()
 	return files, nil
 }
@@ -139,7 +144,7 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
 // stand-in in the place of the method by the same type.
 //
 // The names of the errors stay as the contract has them, as those of an enum of proto do.
-func typesOf(services []protoreflect.ServiceDescriptor, root string) string {
+func typesOf(services []protoreflect.ServiceDescriptor, root string) (string, error) {
 	var out strings.Builder
 	for _, service := range services {
 		fmt.Fprintf(&out, "\n/// The methods of `%s`, a type for each.\n#[allow(missing_docs, non_camel_case_types)]\npub mod %s {", service.FullName(), moduleOf(service.Name()))
@@ -181,10 +186,54 @@ func typesOf(services []protoreflect.ServiceDescriptor, root string) string {
     }
 `, contract.Path(method), typeOf(method), variants.String(), strings.TrimSuffix(all.String(), ", "), service.FullName(),
 				names.String(), root, method.Input().Name(), method.Output().Name(), repeated(method))
+			event, err := description.Told(method)
+			if err != nil {
+				return "", err
+			}
+			if event != nil {
+				out.WriteString(listened(typeOf(method), event))
+			}
 		}
 		out.WriteString("}\n")
 	}
-	return out.String()
+	return out.String(), nil
+}
+
+// listened lets a component listen to a method that tells an event, and to no other: the library knows by it where in the
+// question and in the answer the mark is.
+func listened(method string, event *description.Event) string {
+	name := func(field protoreflect.FieldDescriptor) string { return modules(string(field.Name()), ".")[0] }
+	// What a field without presence has in Rust, and what one has that may be left out.
+	either := func(field protoreflect.FieldDescriptor, without, with string) string {
+		if field.HasPresence() {
+			return with
+		}
+		return without
+	}
+	after := either(event.After, "after.unwrap_or_default().to_owned()", "after.map(::core::convert::Into::into)")
+	limit := either(event.Limit, "limit", "::core::option::Option::Some(limit)")
+	isNew := "question." + name(event.After) + either(event.After, ".is_empty()", ".is_none()") +
+		" && question." + name(event.Limit) + either(event.Limit, " == 0", ".is_none()")
+	mark := either(event.Mark, "news."+name(event.Mark)+".as_str()", "news."+name(event.Mark)+".as_deref().unwrap_or_default()")
+	return fmt.Sprintf(`
+    impl ::unisono::Event for %[1]s {
+        const NAME: &'static str = %[2]q;
+        const MOST: u32 = %[3]d;
+
+        fn is_new(question: &Self::Input) -> bool {
+            %[4]s
+        }
+
+        fn ask(question: &mut Self::Input, after: ::core::option::Option<&str>, limit: i32) {
+            question.%[5]s = %[6]s;
+            question.%[7]s = %[8]s;
+        }
+
+        fn told(news: &Self::Answer) -> (usize, &str) {
+            (news.%[9]s.len(), %[10]s)
+        }
+    }
+`, method, event.Name, event.Most, isNew, name(event.After), after, name(event.Limit), limit, name(event.Events), mark)
 }
 
 // moduleOf gives BooksService as books_service. No message has a module of this name: it would have

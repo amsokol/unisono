@@ -6,6 +6,8 @@ members = [
     "example/library/rust",
     "example/loans/api",
     "example/loans/rust",
+    "example/notices/api",
+    "example/notices/rust",
     "extensions/auth/rust",
     "extensions/authz/rust",
     "extensions/internal/rust",
@@ -32,6 +34,8 @@ connectrpc-mcp = { path = "mcp/rust" }
 journal = { path = "example/journal/rust" }
 loans = { path = "example/loans/rust" }
 loans-api = { path = "example/loans/api" }
+notices = { path = "example/notices/rust" }
+notices-api = { path = "example/notices/api" }
 unisono = { path = "library/rust" }
 unisono-auth = { path = "extensions/auth/rust" }
 unisono-authz = { path = "extensions/authz/rust" }

@@ -17,6 +17,8 @@ books-api.workspace = true
 journal.workspace = true
 loans.workspace = true
 loans-api.workspace = true
+notices.workspace = true
+notices-api.workspace = true
 unisono.workspace = true
 unisono-auth.workspace = true
 unisono-authz.workspace = true
@@ -27,7 +29,7 @@ clap.workspace = true
 connectrpc.workspace = true
 http.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["fs", "macros", "net", "rt-multi-thread"] }
 
 [dev-dependencies]
 unisono = { workspace = true, features = ["test_support"] }
@@ -40,6 +42,7 @@ buffa.workspace = true
 buffa-descriptor.workspace = true
 buffa-types.workspace = true
 connectrpc-types.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 jsonschema.workspace = true
 jsonwebtoken.workspace = true

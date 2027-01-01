@@ -83,7 +83,7 @@ async fn a_token_that_is_not_exactly_right_is_refused() {
 
 #[tokio::test]
 async fn a_key_that_does_not_sign_is_not_accepted() {
-    let library = Library::open(Form::Together).await;
+    let library = Library::quiet().await;
     let (signing, encrypting) = (Key::new("signing"), Key::new("encrypting"));
     // An issuer may leave out what a key is for.
     let silent = Key::new("silent");
@@ -103,7 +103,7 @@ async fn a_key_that_does_not_sign_is_not_accepted() {
 
 #[tokio::test]
 async fn a_new_key_of_the_issuer_replaces_the_old_one() {
-    let library = Library::open(Form::Together).await;
+    let library = Library::quiet().await;
     let (old, new) = (&library.key, Key::new("new"));
     let claims = library.issuer.claims();
     assert_eq!(status(&library, &old.sign(&claims)).await, 200);
@@ -120,7 +120,7 @@ async fn a_new_key_of_the_issuer_replaces_the_old_one() {
 /// The program reads the keys of the issuer when somebody comes, and whoever comes may not wait so long.
 #[tokio::test]
 async fn nobody_waits_longer_for_the_issuer_than_they_said() {
-    let library = Library::open(Form::Together).await;
+    let library = Library::quiet().await;
     library.issuer.answer_after(Duration::from_secs(10));
     let token = format!("Bearer {}", library.token("anna"));
     for (how, http, config) in configs(&library.loans) {

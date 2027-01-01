@@ -210,6 +210,11 @@ impl Neighbour {
         Ok(self)
     }
 
+    /// What a client of it has to know.
+    pub(crate) fn config(&self) -> &ClientConfig {
+        &self.config
+    }
+
     /// The generated client of a service that the neighbour has. Leave its form as it is: an
     /// answer that comes in JSON over Connect is held to the limit of its parts only when all of them are
     /// in the memory.

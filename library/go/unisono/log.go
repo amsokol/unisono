@@ -67,6 +67,15 @@ func (l logCalls) Follow(ctx context.Context, call *Call) (context.Context, func
 	}
 }
 
+// FollowRound gives a number to each round of a listener, also to those that hear nothing: the calls in it have the same.
+func (logCalls) FollowRound(ctx context.Context, round *Round) (context.Context, func(End)) {
+	trace, has := TraceOf(ctx)
+	if !has {
+		trace = newTrace()
+	}
+	return context.WithValue(WithTrace(ctx, trace), inLogKey{}, inLog{round.Method.Path, trace.ID}), nil
+}
+
 func (logCalls) Send(ctx context.Context, header *connect.Header) error {
 	// An extension that has made a step of the call has written it.
 	if trace, has := TraceOf(ctx); has && !header.Has(traceParent) {

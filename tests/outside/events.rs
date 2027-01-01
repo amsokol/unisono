@@ -12,8 +12,20 @@ use crate::{
 
 const DECIDED: &str = "order.decided";
 
-/// A message of an agent. `name` is what the header says of it.
+/// A message of an agent to the program with the books. `name` is what the header says of it.
 async fn ask(
+    library: &Library,
+    token: Option<&str>,
+    method: &str,
+    name: &str,
+    params: Value,
+) -> Reply {
+    ask_at(&library.books, library, token, method, name, params).await
+}
+
+/// The same, to the program at this address.
+pub async fn ask_at(
+    address: &str,
     library: &Library,
     token: Option<&str>,
     method: &str,
@@ -28,7 +40,7 @@ async fn ask(
         },
     });
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    let mut request = library.http.post(format!("{}/mcp", library.books));
+    let mut request = library.http.post(format!("{address}/mcp"));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -51,9 +63,9 @@ async fn poll(library: &Library, token: &str, mut params: Value) -> Value {
 }
 
 /// The error with which a question is refused.
-async fn refused(library: &Library, token: &str, mut params: Value) -> Value {
-    params["name"] = DECIDED.into();
-    let mut answer = ask(library, Some(token), "events/poll", DECIDED, params).await;
+pub async fn refused(library: &Library, token: &str, event: &str, mut params: Value) -> Value {
+    params["name"] = event.into();
+    let mut answer = ask(library, Some(token), "events/poll", event, params).await;
     let error = answer.body["error"].take();
     assert!(error.is_object(), "{answer:?}");
     error
@@ -98,10 +110,9 @@ async fn an_agent_hears_what_it_has_not_begun() {
         let all = ask(&library, Some(&anna), "events/list", "", json!({})).await;
         let all = all.good();
         assert_eq!(all["result"]["resultType"], "complete", "{form:?}: {all}");
-        let [event] = all["result"]["events"].as_array().unwrap().as_slice() else {
-            panic!("{form:?}: there is one event: {all}");
-        };
-        assert_eq!(event["name"], DECIDED, "{form:?}");
+        let mut events = all["result"]["events"].as_array().unwrap().iter();
+        let event = events.find(|event| event["name"] == DECIDED);
+        let event = event.unwrap_or_else(|| panic!("{form:?}: it is not there: {all}"));
         assert_eq!(event["delivery"], json!(["poll"]), "{form:?}");
         let chosen = event["inputSchema"]["properties"].as_object().unwrap();
         // How the server goes on is not for the agent.
@@ -255,7 +266,7 @@ async fn an_agent_that_chooses_an_order_that_it_does_not_have_is_told_so() {
             for number in [&*of_anna, "order-99"] {
                 let chosen = json!({ "orderId": number });
                 let question = json!({ "cursor": cursor, "arguments": chosen });
-                let error = refused(&library, &ben, question).await;
+                let error = refused(&library, &ben, DECIDED, question).await;
                 assert_eq!(error["code"], -32602, "{form:?}: {error}");
                 let expected = "not_found (ORDER_NOT_FOUND): There is no order with this number.";
                 assert_eq!(error["message"], expected, "{form:?}: {number}");
@@ -288,7 +299,7 @@ async fn an_agent_that_has_chosen_wrongly_is_told_so() {
         (json!({ "state": "ORDER_STATE_WAITING" }), "state"),
     ] {
         let question = json!({ "cursor": start, "arguments": chosen });
-        let error = refused(&library, &anna, question).await;
+        let error = refused(&library, &anna, DECIDED, question).await;
         assert_eq!(error["code"], -32602, "{error}");
         let text = error["message"].as_str().unwrap();
         assert!(text.contains(why), "{text}");
@@ -319,7 +330,7 @@ async fn an_agent_hears_that_it_has_missed_something() {
         assert_eq!(heard["truncated"], false, "{lost}: {heard}");
         assert_eq!(orders(&heard), [&*number], "{lost}");
     }
-    // That comes before what it has chosen, which may be lost as well.
+    // That comes before what it has chosen, which is lost as well.
     let input = json!({ "after": before["cursor"], "orderId": "order-99" });
     let lost = library
         .call(LIST_ORDER_DECISIONS, Some(&anna), &input)

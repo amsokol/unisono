@@ -11,7 +11,7 @@ import (
 
 func main() { os.Exit(programs.Run("books", start)) }
 
-func start(program *unisono.Program) ([]*unisono.Component, error) {
+func start(program *unisono.Program, _ *programs.Arguments) ([]*unisono.Component, error) {
 	shelf := books.NewShelf()
 	readers, err := program.Component(shelf.Books)
 	if err != nil {

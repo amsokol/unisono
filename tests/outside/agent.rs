@@ -97,23 +97,28 @@ async fn an_agent_finds_the_methods_that_are_open() {
                 "LendBook",
                 "ListLoans",
                 "OrderBook",
+                "ReturnBook",
+                "WaitForBook",
             ];
             assert_eq!(names(&books), all);
         } else {
             // The loans call it here over MCP too, but it is no task of an agent.
             let of_books = ["FindBooks", "GetBook", "GetOrder", "OrderBook"];
             assert_eq!(names(&books), of_books);
-            assert_eq!(names(&loans), ["LendBook", "ListLoans"]);
+            assert_eq!(names(&loans), ["LendBook", "ListLoans", "ReturnBook"]);
         }
         // What each program is about, by the services that it has for an agent. The copies are none.
-        let (of_books, of_loans) = (
+        let (of_books, of_loans, of_notices) = (
             "The books of the library, and how many copies of each stand on the shelf.\n\n\
              The wishes for books that the library does not have yet.",
             "Who has which book of the library, and until when.",
+            "The letters of the library to its readers: a book that they wait for is back, or how long \
+             they have\none. The library writes them by itself, also when nobody asks for a long time.",
         );
         let about = |agent: &Agent| agent.session.peer_info().unwrap().instructions.clone();
         if form == Form::Together {
-            assert_eq!(about(&books), Some(format!("{of_books}\n\n{of_loans}")));
+            let all = [of_books, of_loans, of_notices].join("\n\n");
+            assert_eq!(about(&books), Some(all));
         } else {
             assert_eq!(about(&books).as_deref(), Some(of_books), "{form:?}");
             assert_eq!(about(&loans).as_deref(), Some(of_loans), "{form:?}");

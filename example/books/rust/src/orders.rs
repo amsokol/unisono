@@ -8,29 +8,19 @@ use books_api::{
     OrderBookResponse, OrderDecision, OrderState, OrdersService, OrdersServiceExt,
     orders_service::{DecideOrder, GetOrder, ListOrderDecisions},
 };
-use buffa_types::google::protobuf;
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
-use jiff::Timestamp;
 use unisono::problem::Problem;
 use unisono_auth::Caller;
 
-/// How many decisions are told at once when whoever calls does not say it. The contract tells of it.
-const USUALLY: i32 = 100;
+use crate::news::News;
 
 /// The orders, and what has been decided about them.
-pub struct Orders {
-    book: Mutex<Book>,
-    /// When the program has started. All stands in memory, so the numbers begin anew then, and this tells
-    /// the marks and the decisions of now from those that an agent has from before.
-    since: i64,
-}
+pub struct Orders(Mutex<Book>);
 
 /// Each with the one who made the order.
-#[derive(Default)]
 struct Book {
     orders: Vec<(String, Order)>,
-    /// In the order in which it was decided. The mark after one is its place here.
-    decisions: Vec<(String, OrderDecision)>,
+    decisions: News<(String, OrderDecision)>,
 }
 
 impl Book {
@@ -47,22 +37,15 @@ impl Orders {
     /// The service without any orders yet.
     #[must_use]
     pub fn service() -> Router {
-        let orders = Self {
-            book: Mutex::default(),
-            since: Timestamp::now().as_millisecond(),
+        let book = Book {
+            orders: Vec::new(),
+            decisions: News::new(),
         };
-        OrdersServiceExt::register(Arc::new(orders), Router::new())
+        OrdersServiceExt::register(Arc::new(Self(Mutex::new(book))), Router::new())
     }
 
     fn all(&self) -> MutexGuard<'_, Book> {
-        self.book.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The place that a mark names, when it is one of now.
-    fn place(&self, mark: &str) -> Option<usize> {
-        let (since, place) = mark.split_once('-')?;
-        let is_of_now = since.parse() == Ok(self.since);
-        place.parse().ok().filter(|_| is_of_now)
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -113,40 +96,22 @@ impl OrdersService for Orders {
     ) -> ServiceResult<ListOrderDecisionsResponse> {
         let reader = Caller::of(&call)?;
         let book = self.all();
-        let decisions = &book.decisions;
-        let mut mark = decisions.len();
-        let after = request.after.map(|after| {
-            let known = self.place(after).filter(|after| *after <= mark);
-            known.ok_or_else(|| {
-                ConnectError::out_of_range("Nobody knows any more what came after this mark.")
-            })
-        });
-        let after = after.transpose()?;
+        let fits = |(by, decision): &(String, OrderDecision)| {
+            let order = &decision.order;
+            *by == reader.id
+                && (request.order_id.is_none() || order.order_id.as_deref() == request.order_id)
+                && (request.state.is_none() || order.state == request.state)
+        };
+        let (events, mark) = book.decisions.since(request.after, request.limit, fits)?;
         // Whoever waits for an order that is not there would wait for ever.
         if request.order_id.is_some() {
             let found = book.order_of(&reader.id, request.order_id);
             found.ok_or_else(|| not_found(ListOrderDecisions::ORDER_NOT_FOUND))?;
         }
-        let mut events = Vec::new();
-        if let Some(after) = after {
-            let limit = usize::try_from(request.limit.unwrap_or(USUALLY)).unwrap_or_default();
-            let fits = |((by, decision), _): &(&(String, OrderDecision), usize)| {
-                let order = &decision.order;
-                *by == reader.id
-                    && (request.order_id.is_none() || order.order_id.as_deref() == request.order_id)
-                    && (request.state.is_none() || order.state == request.state)
-            };
-            let chosen = decisions.iter().zip(1..).skip(after).filter(fits);
-            for ((_, decision), place) in chosen.take(limit) {
-                events.push(decision.clone());
-                if events.len() == limit {
-                    mark = place;
-                }
-            }
-        }
+        let events = events.into_iter().map(|(_, decision)| decision.clone());
         Response::ok(ListOrderDecisionsResponse {
-            events,
-            mark: Some(format!("{}-{mark}", self.since)),
+            events: events.collect(),
+            mark: Some(mark),
             ..ListOrderDecisionsResponse::default()
         })
     }
@@ -177,17 +142,15 @@ impl OrdersService for Orders {
             OrderState::ORDER_STATE_REFUSED
         };
         order.state = Some(state.into());
-        let now = protobuf::Timestamp {
-            seconds: Timestamp::now().as_second(),
-            ..protobuf::Timestamp::default()
-        };
-        let decision = OrderDecision {
-            event_id: Some(format!("decision-{}-{}", self.since, decisions.len() + 1)),
-            happened_at: now.into(),
-            order: order.clone().into(),
-            ..OrderDecision::default()
-        };
-        decisions.push((by.clone(), decision));
+        decisions.add(|number, now| {
+            let decision = OrderDecision {
+                event_id: Some(format!("decision-{number}")),
+                happened_at: now.into(),
+                order: order.clone().into(),
+                ..OrderDecision::default()
+            };
+            (by.clone(), decision)
+        });
         Response::ok(DecideOrderResponse {
             order: order.clone().into(),
             ..DecideOrderResponse::default()
