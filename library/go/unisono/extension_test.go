@@ -880,7 +880,12 @@ func TestACallIsFollowedWhoseNeighbourDoesNotAnswerAsOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx, end := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		// Only the neighbour that says nothing needs a caller who does not wait for long.
+		waits := time.Minute
+		if answer == "" {
+			waits = 300 * time.Millisecond
+		}
+		ctx, end := context.WithTimeout(t.Context(), waits)
 		_, err = booksv1.NewBooksServiceClient(there).GetBook(ctx, wanted("good"))
 		end()
 		if err == nil {

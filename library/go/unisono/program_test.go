@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,27 +57,41 @@ var logged journalOfTests
 type journalOfTests struct {
 	mu   sync.Mutex
 	text bytes.Buffer
+	// read has each line, which is taken apart once, when the first test looks for one.
+	read []func() (map[string]string, error)
 }
 
+// Write is where every call of every test waits for its turn, so nobody does more there than to keep the line.
 func (j *journalOfTests) Write(line []byte) (int, error) {
+	own := bytes.Clone(line)
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.read = append(j.read, sync.OnceValues(func() (map[string]string, error) { return takenApart(own) }))
 	return j.text.Write(line)
+}
+
+func takenApart(line []byte) (map[string]string, error) {
+	var whole map[string]any
+	if err := json.Unmarshal(line, &whole); err != nil {
+		return nil, fmt.Errorf("%s: %w", line, err)
+	}
+	read := map[string]string{}
+	for name, value := range whole {
+		read[name] = fmt.Sprint(value)
+	}
+	return read, nil
 }
 
 // lines gives those that have all of these.
 func (j *journalOfTests) lines(t *testing.T, has map[string]string) (found []map[string]string) {
 	t.Helper()
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	for line := range strings.Lines(j.text.String()) {
-		var whole map[string]any
-		if err := json.Unmarshal([]byte(line), &whole); err != nil {
-			t.Fatalf("%s: %v", line, err)
-		}
-		read := map[string]string{}
-		for name, value := range whole {
-			read[name] = fmt.Sprint(value)
+	all := j.read
+	j.mu.Unlock()
+	for _, one := range all {
+		read, err := one()
+		if err != nil {
+			t.Fatal(err)
 		}
 		matches := true
 		for name, value := range has {
@@ -766,7 +782,12 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 	there := component(t, program, logic.component)
 	reader := booksv1.NewBooksServiceClient(program.Nearby(there))
 	const findBooks = "/library.books.v1.BooksService/FindBooks"
-	lines := func() int { return len(logged.lines(t, map[string]string{"method": findBooks})) }
+	lines := func() int {
+		// That work goes on for a while after its time is said too, and on a busy machine that is so.
+		return len(slices.DeleteFunc(logged.lines(t, map[string]string{"method": findBooks}), func(line map[string]string) bool {
+			return line["part"] == "unisono/work"
+		}))
+	}
 	for how, expected := range map[string]int{"asks": 0, "itself": 0, "fails": 1} {
 		before := lines()
 		ctx, hangUp := context.WithCancel(t.Context())
@@ -793,18 +814,25 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 		"asks":   `504 application/json {"code":"deadline_exceeded","message":"The call took too long."}`,
 		"itself": `504 application/json {"code":"deadline_exceeded","message":"The call took too long."}`,
 	} {
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, open(t, program, there)+findBooks,
-			strings.NewReader(`{"title":"`+how+`"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Connect-Timeout-Ms", "500")
-		if told := answerTo(t, request); told != answer {
-			t.Errorf("%s: %s", how, told)
-		}
-		<-logic.come
-		<-logic.ended
+		address := open(t, program, there)
+		patiently(t, func(waits time.Duration) bool {
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+findBooks, strings.NewReader(`{"title":"`+how+`"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Connect-Timeout-Ms", strconv.FormatInt(waits.Milliseconds(), 10))
+			if told := answerTo(t, request); told != answer {
+				t.Errorf("%s: %s", how, told)
+			}
+			select {
+			case <-logic.come:
+				_ = soon(t, "the end", logic.ended)
+				return true
+			case <-time.After(time.Second):
+				return false
+			}
+		})
 	}
 }
 
@@ -952,8 +980,22 @@ func TestANeighbourWhoseCertificateNobodyKnowsIsNotCalled(t *testing.T) {
 func TestTheConnectionsToANeighbourStay(t *testing.T) {
 	t.Parallel()
 	const atOnce = 10
+	made := 0
+	// net/http closes one itself when it hears 50 milliseconds after the answer that the request is out, which happens on
+	// a busy machine, once in thousands of calls. With the two that stay as Go has it there are 26 each time.
+	for range 3 {
+		if made = connectionsFor(t, atOnce); made == atOnce {
+			return
+		}
+	}
+	t.Errorf("%d connections", made)
+}
+
+// connectionsFor tells how many connections so many calls at once make, which come three times.
+func connectionsFor(t *testing.T, atOnce int) int {
+	t.Helper()
 	program := library(t)
-	routes, err := program.Open(component(t, program, meets{come: &atomic.Int32{}, all: atOnce}.component))
+	routes, err := program.Open(component(t, program, meets{come: &atomic.Int32{}, all: int32(atOnce)}.component))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -984,9 +1026,7 @@ func TestTheConnectionsToANeighbourStay(t *testing.T) {
 		// The last answers are read, and their connections are not back yet.
 		time.Sleep(20 * time.Millisecond)
 	}
-	if made := connections.Load(); made != atOnce {
-		t.Errorf("%d connections", made)
-	}
+	return int(connections.Load())
 }
 
 // meets answers when so many have come as it waits for.

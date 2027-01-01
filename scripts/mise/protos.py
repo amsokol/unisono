@@ -18,10 +18,18 @@ if __name__ == "__main__":
     if not protos:
         sys.exit(f"{brought} has no protos of protovalidate")
 
+    # Another task may read them at this moment, so a file is never away and never half written.
     out = Path(".cache/proto")
-    if out.exists():
-        shutil.rmtree(out)
     into = out / "buf/validate"
-    into.mkdir(parents=True)
+    into.mkdir(parents=True, exist_ok=True)
     for proto in protos:
-        shutil.copyfile(proto, into / proto.name)
+        there = into / proto.name
+        if there.exists() and there.read_bytes() == proto.read_bytes():
+            continue
+        beside = into / f"{proto.name}.{os.getpid()}"
+        shutil.copyfile(proto, beside)
+        beside.replace(there)
+    known = {into / proto.name for proto in protos}
+    for other in out.rglob("*.proto"):
+        if other not in known:
+            other.unlink(missing_ok=True)

@@ -168,6 +168,12 @@ impl Library {
         Self::open_with(form, vec!["--telemetry".to_owned(), address]).await
     }
 
+    /// All of it in one program, with a post that takes so many milliseconds for a letter.
+    pub async fn open_with_a_slow_post(milliseconds: u32) -> Self {
+        let more = vec!["--post-takes".to_owned(), milliseconds.to_string()];
+        Self::open_with(Form::Together, more).await
+    }
+
     async fn open_with(form: Form, more: Vec<String>) -> Self {
         let issuer = Issuer::start(AUDIENCE, "a-program").await;
         let key = Key::new("current");

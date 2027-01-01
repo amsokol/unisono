@@ -62,6 +62,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - ROADMAP.md has a plan for subscriptions between components and for events that agents and foreign programs get over a stream or by a call back.
 - Rules for the work here: name the cause before you mend an error, and a plan that is hard to take back is read by fresh eyes before there is code. The message of a commit says what came of its review.
 - The example has a third component, the letters: it writes to those who wait for a book that has come back, and to those who have got one. It has subscribed to what the books and the loans publish. Agents can subscribe to `book.returned` and `letter.written`.
+- The checks say the same on a busy machine, `mise run protos` may run beside them, and the tests from outside see whether a program waits for its subscribers
 
 ## 0.9.2 - 2026-12-31
 

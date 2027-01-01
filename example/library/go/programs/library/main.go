@@ -4,7 +4,9 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"os"
+	"time"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/books/go/books"
@@ -14,6 +16,9 @@ import (
 	"github.com/amsokol/unisono/example/loans/go/loans"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
+
+// postTakes is how many milliseconds the post takes for a letter. The letters of the example never leave it.
+var postTakes = flag.Int64("post-takes", 0, "how many `milliseconds` the post takes for a letter")
 
 func main() { os.Exit(programs.Run("library", start)) }
 
@@ -44,7 +49,7 @@ func start(program *unisono.Program) ([]*unisono.Component, error) {
 		return nil, err
 	}
 	toBooks, toLoans := program.Nearby(readers), program.Nearby(desk)
-	writes := letters.New(toBooks)
+	writes := letters.New(toBooks, time.Duration(*postTakes)*time.Millisecond)
 	post, err := program.Component(writes.Letters)
 	if err != nil {
 		return nil, err

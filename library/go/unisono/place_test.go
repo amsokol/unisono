@@ -116,7 +116,8 @@ func TestNothingIsDoneForACallerWhoLeavesBeforeThereIsAPlace(t *testing.T) {
 				go func() { first <- asked(t.Context(), clients["Connect"], takeCopy, "deaf") }()
 				_ = soon(t, "the first work", logic.begun)
 				patiently(t, func(waits time.Duration) bool {
-					limit, expected := 2*waits, connect.CodeCanceled
+					// Whoever hangs up has much time left, or a busy machine might see the end of that first.
+					limit, expected := time.Minute, connect.CodeCanceled
 					if !hangsUp {
 						limit, expected = waits, connect.CodeDeadlineExceeded
 					}

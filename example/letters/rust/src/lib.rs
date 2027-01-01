@@ -10,6 +10,7 @@
 use std::{
     convert::Infallible,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
 use books_api::{Book, BooksServiceClient, GetBookRequest, ReturnedBook, books_service::GetBook};
@@ -21,6 +22,7 @@ use letters_api::{
     WaitForBookRequest, WaitForBookResponse, letters_service::WaitForBook,
 };
 use loans_api::NewLoan;
+use tokio::time::sleep;
 use unisono::{Neighbour, Subscriber, problem::Problem as _};
 use unisono_auth::Caller;
 
@@ -30,6 +32,8 @@ const USUALLY: i32 = 100;
 /// The letters, and the wishes of those who wait for a book.
 pub struct Letters {
     books: BooksServiceClient<Neighbour>,
+    /// How long the post takes before the library can go on with the next letter.
+    post_takes: Duration,
     /// When the program has started: the numbers begin anew then, and this tells the letters of now from
     /// those that somebody has from before.
     begun: i64,
@@ -54,6 +58,7 @@ impl Subscriber<ReturnedBook> for Letters {
     type Error = Infallible;
 
     async fn receive(&self, returned: &ReturnedBook) -> Result<(), Infallible> {
+        sleep(self.post_takes).await;
         self.tell(&returned.book);
         Ok(())
     }
@@ -64,6 +69,7 @@ impl Subscriber<NewLoan> for Letters {
     type Error = Infallible;
 
     async fn receive(&self, lent: &NewLoan) -> Result<(), Infallible> {
+        sleep(self.post_takes).await;
         let letter = Letter {
             subject: Some(Subject::SUBJECT_BOOK_IS_LENT.into()),
             book_id: lent.loan.book_id.clone(),
@@ -81,11 +87,12 @@ impl Subscriber<NewLoan> for Letters {
 }
 
 impl Letters {
-    /// None yet, with the way to the books.
+    /// None yet, with the way to the books, and with a post that takes so long.
     #[must_use]
-    pub fn new(books: &Neighbour) -> Arc<Self> {
+    pub fn new(books: &Neighbour, post_takes: Duration) -> Arc<Self> {
         Arc::new(Self {
             books: books.client(BooksServiceClient::new),
+            post_takes,
             begun: Timestamp::now().as_millisecond(),
             kept: Mutex::default(),
         })

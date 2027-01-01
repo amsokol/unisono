@@ -21,6 +21,7 @@ unisono-auth.workspace = true
 buffa-types.workspace = true
 connectrpc.workspace = true
 jiff.workspace = true
+tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
 journal.workspace = true

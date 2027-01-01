@@ -27,6 +27,8 @@ const usually = 100
 // Letters are the letters, and the wishes of those who wait for a book.
 type Letters struct {
 	books booksv1.BooksServiceClient
+	// postTakes is how long the post takes before the library can go on with the next letter.
+	postTakes time.Duration
 	// begun is when the program has started: the numbers begin anew then, and this tells the letters of now from those that
 	// somebody has from before.
 	begun int64
@@ -45,9 +47,9 @@ type (
 	}
 )
 
-// New gives none yet, with the way to the books.
-func New(books *connect.Client) *Letters {
-	return &Letters{books: booksv1.NewBooksServiceClient(books), begun: time.Now().UnixMilli()}
+// New gives none yet, with the way to the books, and with a post that takes so long.
+func New(books *connect.Client, postTakes time.Duration) *Letters {
+	return &Letters{books: booksv1.NewBooksServiceClient(books), postTakes: postTakes, begun: time.Now().UnixMilli()}
 }
 
 // Letters is the service for readers.
@@ -55,12 +57,14 @@ func (l *Letters) Letters(server *connect.Server) { lettersv1.RegisterLettersSer
 
 // Returned writes to everybody who waits for the book that has come back.
 func (l *Letters) Returned(_ context.Context, returned *booksv1.ReturnedBook) error {
+	time.Sleep(l.postTakes)
 	l.tell(returned.GetBook())
 	return nil
 }
 
 // Lent writes to a reader until when they have the book that they have just got.
 func (l *Letters) Lent(_ context.Context, lent *loansv1.NewLoan) error {
+	time.Sleep(l.postTakes)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	loan := lent.GetLoan()

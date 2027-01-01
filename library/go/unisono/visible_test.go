@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -157,25 +158,27 @@ func TestAnAgentGetsNoListWhenNobodyCanSayWhatItSees(t *testing.T) {
 	for _, one := range []struct {
 		says         says
 		said, listen string
+		// Only what waits for the end of the time needs a short one.
+		waits time.Duration
 	}{
 		{func(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
 			return methods, connect.NewError(connect.CodeUnavailable, "Nobody can say what you may see.")
-		}, `503 application/json {"code":"unavailable","message":"Nobody can say what you may see."}`, "/mcp unavailable"},
+		}, `503 application/json {"code":"unavailable","message":"Nobody can say what you may see."}`, "/mcp unavailable", time.Minute},
 		{func(_ context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
 			return methods, connect.NewError(connect.CodeDataLoss, private).WithRemote()
-		}, `500 application/json {"code":"internal","message":"Something that the method needs failed."}`, "/mcp internal"},
+		}, `500 application/json {"code":"internal","message":"Something that the method needs failed."}`, "/mcp internal", time.Minute},
 		{
 			func(context.Context, []*unisono.Method) ([]*unisono.Method, error) { return nil, errors.New(private) },
-			`500 application/json {"code":"unknown"}`, "/mcp unknown",
+			`500 application/json {"code":"unknown"}`, "/mcp unknown", time.Minute,
 		},
 		{
 			func(context.Context, []*unisono.Method) ([]*unisono.Method, error) { panic(private) },
-			`500 application/json {"code":"internal","message":"The call broke."}`, "/mcp internal",
+			`500 application/json {"code":"internal","message":"The call broke."}`, "/mcp internal", time.Minute,
 		},
 		{func(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
 			<-ctx.Done()
 			return methods, ctx.Err()
-		}, `504 application/json {"code":"deadline_exceeded","message":"The call took too long."}`, "/mcp stopped deadline_exceeded"},
+		}, `504 application/json {"code":"deadline_exceeded","message":"The call took too long."}`, "/mcp stopped deadline_exceeded", 500 * time.Millisecond},
 	} {
 		noted := &seen{}
 		program := around(t, follows{seen: noted}, shows{seen: &seen{}, says: one.says})
@@ -188,7 +191,7 @@ func TestAnAgentGetsNoListWhenNobodyCanSayWhatItSees(t *testing.T) {
 			}
 			request.Header.Set("Accept", "application/json, text/event-stream")
 			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("Connect-Timeout-Ms", "500")
+			request.Header.Set("Connect-Timeout-Ms", strconv.FormatInt(one.waits.Milliseconds(), 10))
 			begun := time.Now()
 			if said := answerTo(t, request); said != one.said || time.Since(begun) > 10*time.Second {
 				t.Errorf("%s: %s", method, said)

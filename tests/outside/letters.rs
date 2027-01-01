@@ -142,13 +142,12 @@ async fn the_library_writes_when_the_book_is_back() {
     assert!(!log.contains(LIST_RETURNED_BOOKS), "{log}");
 }
 
-/// The call has begun when the program is told to stop, and what it publishes comes only then. That the
-/// program also waits for a subscriber that is slow nobody sees here, because a letter is written at once:
-/// the tests of the library look at it, in each language.
+/// The call has begun when the program is told to stop, and what it publishes comes only then. The post is
+/// slow, so the last answer is out long before the last letter.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_program_that_stops_writes_the_letters_first() {
-    let mut library = Library::open(Form::Together).await;
+    let mut library = Library::open_with_a_slow_post(700).await;
     for _ in 0..2 {
         library.lend("ben", NOVEL).await;
     }

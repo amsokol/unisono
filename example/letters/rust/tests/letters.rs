@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails by them")]
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use books_api::{Book, Genre, GetBookResponse, ReturnedBook, books_service::GetBook};
 use buffa_types::google::protobuf::Timestamp;
@@ -63,7 +63,7 @@ impl Post {
         });
         let (returned, lent) = (program.publisher().unwrap(), program.publisher().unwrap());
         let books = program.nearby(&program.component(books).unwrap());
-        let letters = Letters::new(&books);
+        let letters = Letters::new(&books, Duration::ZERO);
         let service = program.component(letters.letters()).unwrap();
         program
             .subscribe::<ReturnedBook>(&books, Arc::clone(&letters))

@@ -23,6 +23,20 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** these pass from outside, over HTTP/2: a call has begun, the program is told to stop, the caller gets the answer and GOAWAY, and the connection stays open until they close it. Then the program ends at once. Whoever never closes holds it up no longer than the time that is set, and a connection over HTTP/1.1 on which nobody says anything does not at all.
 
+### 10. The checks say the same on a busy machine
+
+- [x] **Nothing of the gate fails because something else runs beside it.** The cause was in the tests each time, and never in the library:
+  - All tests of the library in Go write one log, and each look at it read the whole of it while every call waited to write its line. So they were slow by themselves: with it five of six runs were red beside 40 loops without an end, and without it none.
+  - Some gave a call a short time although they look for something else, or let the work of another call end by the clock while they looked at the one that waits. One caller gave up after 50 milliseconds, before the work had begun for which the test waited, and that wait had no end. Now a call has a short time only where its end is looked for, work goes on until the test lets it go, and a time that has to be short is tried again with two times as much.
+  - One counted in the log of all tests what only its own call should have written. Another wanted ten connections where `net/http` makes one more, once in thousands of calls, when it hears too late that a request is out.
+  - `mise run protos` deleted the files before it wrote them anew. Now it touches only what is different, and puts a whole file in the place of the old one.
+
+- [ ] **`lint:breaking` names a package that has lost all its messages.** buf 1.76.0 compares them only when the package still has one, so it was silent when all of them went out of `unisono.mcp.v1` on trial.
+
+- [x] **The tests from outside see that a program waits for its subscribers.** Programs that stop without waiting passed them, because a letter is written at once. In the example the post takes its time now, when a test says so.
+
+  **Done when** the gate is green ten times one after the other at full width, also with a second `mise run protos` beside it, a contract that loses its last message is refused, and a program that does not wait for its subscribers fails from outside.
+
 ### Subscriptions between components, and events for agents
 
 Decided by the owner on 2027-01-01. A subscription and an event for an agent are two things, and neither needs the other:
@@ -146,21 +160,6 @@ Tasks 2 and 3, a mark of events apart from MCP and a listener that asks its neig
   - **A refusal is tried again a few times,** and not for ever. With `410` an agent refuses this one event, as MCP says it. A foreign program ends its subscription with it, as Standard Webhooks says it.
 
   **Done when** an agent gets the same events in all three ways, and a foreign program the same data as a component of ours, with breaks and refusals in the middle. With two copies of the program a subscription that is renewed at one and ended at the other brings each event once, and none after its end. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
-
-### 10. The checks say the same on a busy machine
-
-- [ ] **Nothing of the gate fails because something else runs beside it.** Seen on 2027-01-01, and not mended yet, because the cause comes first:
-  - `mise run protos` deletes `.cache/proto` and writes it anew. Whoever reads it at that moment, from another session in the same folder, finds nothing there.
-  - Some tests fail now and then when the machine is busy, also with `mise run --jobs 3 gate`. They come when the tests of a package run three times side by side and 40 loops without an end beside them.
-    - `TestNothingIsDoneForACallerWhoLeavesBeforeThereIsAPlace`, mostly. Its caller has 600 milliseconds and hangs up after 150, and a busy machine notices that only when the time is over. So the program rightly says `deadline_exceeded`, and the test expects `canceled`. Proposed: the test tries again with more time, as it does already for a call that has not even arrived.
-    - `TestAnAgentGetsNoListWhenNobodyCanSayWhatItSees`, `TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed`, `TestWhoeverCallsHearsInTimeOfAnExtensionThatDoesNotLookAtItsContext`, and in Rust `nothing_is_done_for_a_caller_who_leaves_before_there_is_a_place`, `a_chain_of_calls_ends_in_the_time_of_the_first`, `behind_the_head_a_call_has_the_rest_of_its_time` and `no_caller_makes_the_time_of_a_change_shorter`. The cause of these is not known yet.
-    - `TestTheConnectionsToANeighbourStay`, once in a gate: eleven connections in place of ten. `net/http` closes one itself when the part of it that writes has not said within 50 milliseconds after the answer that the request is out, and on a busy machine that happens: once in 4400 runs beside loops without an end. So the library is right, and the test counts too strictly. Proposed: it allows fewer than 15, because with two that stay, as Go has it, there are always 26.
-
-- [ ] **`lint:breaking` names a package that has lost all its messages.** buf 1.76.0 compares them only when the package still has one, so it was silent when all of them went out of `unisono.mcp.v1` on trial.
-
-- [ ] **The tests from outside see that a program waits for its subscribers.** Programs that stop without waiting pass them, because a letter is written at once. The tests of the library look at it, in Go and in Rust, and a third language would have to bring its own. It takes a subscriber that is slow, and the example has none.
-
-  **Done when** the gate is green ten times one after the other at full width, also with a second `mise run protos` beside it, a contract that loses its last message is refused, and a program that does not wait for its subscribers fails from outside.
 
 ## Agents side by side
 

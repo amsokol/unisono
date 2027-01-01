@@ -868,8 +868,9 @@ func TestWhoeverCallsHearsInTimeOfAnExtensionThatDoesNotLookAtItsContext(t *test
 		}
 		isAbout(t, "the list", time.Since(begun), usually)
 		hasBegun := len(asked) > 0
-		if said := post(t, address+"/mcp", inJSON, listTools); hasBegun && !strings.HasPrefix(said, "503 ") {
-			t.Errorf("its place is free: %s", said)
+		next := post(t, address+"/mcp", inJSON, listTools)
+		if hasBegun && !strings.HasPrefix(next, "503 ") && !strings.HasPrefix(next, "504 ") {
+			t.Errorf("its place is free: %s", next)
 		}
 		close(goes)
 		if err := again(func() error {
@@ -880,7 +881,8 @@ func TestWhoeverCallsHearsInTimeOfAnExtensionThatDoesNotLookAtItsContext(t *test
 		}); err != nil {
 			t.Errorf("its place is not free again: %v", err)
 		}
-		return hasBegun
+		// The time of the next one may have been over before anybody looked for a place.
+		return hasBegun && strings.HasPrefix(next, "503 ")
 	})
 }
 

@@ -86,7 +86,7 @@ func begins(t *testing.T) program {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writes := letters.New(made.Nearby(books))
+	writes := letters.New(made.Nearby(books), 0)
 	if err := made.Subscribe(made.Nearby(books), writes.Returned); err != nil {
 		t.Fatal(err)
 	}
