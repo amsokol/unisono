@@ -568,6 +568,20 @@ func TestACallForWhatHasAPlaceBelongsThere(t *testing.T) { //nolint:paralleltest
 	}
 }
 
+func TestACallOverTLSNamesThePortOfIt(t *testing.T) { //nolint:paralleltest // See watch.
+	seen := watch(t)
+	id, parent := chain(92, "01")
+	came := &connect.Header{}
+	came.Set("Traceparent", parent)
+	place, _ := unisono.ReadTrace(came)
+	goes := &unisono.Outgoing{Path: "/" + findBooks, Address: "https://books.test/books", Header: &connect.Header{}}
+	_, follows := seen.sends.Calls().FollowOut(unisono.WithTrace(t.Context(), place), goes)
+	follows(unisono.End{})
+	if step := seen.expect(t, id, "test client "+findBooks)[0]; step.Attributes["server.port"] != "443" {
+		t.Errorf("%+v", step)
+	}
+}
+
 // Without a step around it a call that goes out begins the chain.
 func TestACallOutsideOfAnyOtherBeginsAChain(t *testing.T) { //nolint:paralleltest // See watch.
 	seen := watch(t)

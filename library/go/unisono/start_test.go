@@ -2,6 +2,9 @@ package unisono_test
 
 import (
 	"errors"
+	"os"
+	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -400,17 +403,17 @@ func TestMCPAtAnAddressThatIsNoneOrThatAMethodHas(t *testing.T) {
 func TestAnAddressAtWhichNoNeighbourIsReached(t *testing.T) {
 	t.Parallel()
 	program := library(t)
-	for _, good := range []string{"http://books.test", "http://127.0.0.1:9001", "http://[::1]:9001/", "http://gateway.test/books"} {
+	for _, good := range []string{"http://books.test", "http://127.0.0.1:9001", "http://[::1]:9001/", "http://gateway.test/books", "https://books.test", "HTTPS://books.test:9001/books"} {
 		if _, err := program.At(good); err != nil {
 			t.Errorf("the control: %v", err)
 		}
 	}
 	for _, wrong := range []string{
-		"", "/books", "books.test:9001", "127.0.0.1:9001", "https://books.test", "http://", "http://:9001",
+		"", "/books", "books.test:9001", "127.0.0.1:9001", "ftp://books.test", "http://", "http://:9001", "https://", "https://:9001",
 		"http:books.test", "http://books test",
 	} {
 		_, err := program.At(wrong)
-		refused(t, err, `a neighbour is reached at http://…, and this is "`+wrong+`"`)
+		refused(t, err, `a neighbour is reached at http://… or https://…, and this is "`+wrong+`"`)
 	}
 	// What nobody would send may be a secret, and the error may stand in a log.
 	for wrong, told := range map[string]string{
@@ -426,6 +429,29 @@ func TestAnAddressAtWhichNoNeighbourIsReached(t *testing.T) {
 		"http://books.test#":                   "http://books.test#…",
 	} {
 		_, err := program.At(wrong)
-		refused(t, err, `a neighbour is reached at http://…, and this is "`+told+`"`)
+		refused(t, err, `a neighbour is reached at http://… or https://…, and this is "`+told+`"`)
+	}
+}
+
+// As in a container that holds nothing but the program. Only another process can have another environment.
+func TestASystemWithoutCertificatesCallsNobodyOverTLS(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("another system has functions for it")
+	}
+	const nowhere = "/no/such"
+	if os.Getenv("SSL_CERT_FILE") != nowhere {
+		again := exec.CommandContext(t.Context(), os.Args[0], "-test.v", "-test.run=^"+t.Name()+"$")
+		again.Env = append(os.Environ(), "SSL_CERT_FILE="+nowhere, "SSL_CERT_DIR="+nowhere)
+		if said, err := again.CombinedOutput(); err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()) {
+			t.Errorf("%v: %s", err, said)
+		}
+		return
+	}
+	program := library(t)
+	_, err := program.At("https://books.test")
+	refused(t, err, "no neighbour can be called at https://…, because this system does not say which certificates are good: it has no list of them (on Linux the package ca-certificates does it)")
+	if _, err := program.At("http://books.test"); err != nil {
+		t.Errorf("the control: %v", err)
 	}
 }

@@ -2,6 +2,7 @@
 //! what of them is open.
 
 use std::{
+    io,
     num::NonZeroU32,
     sync::Arc,
     time::{Duration, Instant},
@@ -83,8 +84,15 @@ pub enum StartError {
         at_most: Duration,
     },
     /// The address of a neighbour is one that the program cannot call.
-    #[error("A neighbour is reached at http://…, and this is {0}")]
+    #[error("A neighbour is reached at http://… or https://…, and this is {0}")]
     Address(Uri),
+    /// The address of a neighbour begins with `https://`, and the system does not say which
+    /// certificates are good.
+    #[error(
+        "No neighbour can be called at https://…, because this system does not say which certificates \
+         are good: {0}. On Linux the package ca-certificates does it"
+    )]
+    Certificates(io::Error),
     /// MCP cannot be answered at this address.
     #[error(
         "MCP needs an address of its own below that of the program, such as /mcp, and this is \
@@ -343,12 +351,14 @@ impl Program {
         Neighbour::nearby(self, component)
     }
 
-    /// The way to a component in the program at this address: over Connect. It keeps the times and
-    /// sizes that the program has now, so set them before.
+    /// The way to a component in the program at this address: over Connect. At `https://…` the system
+    /// says whether the certificate of the neighbour is good. It keeps the times and sizes that the
+    /// program has now, so set them before.
     ///
     /// # Errors
     ///
-    /// When it is no address that begins with `http://`.
+    /// When it is no address that begins with `http://` or `https://`, or when the system does not say
+    /// which certificates are good, as in a container that holds nothing but the program.
     pub fn at(&self, address: Uri) -> Result<Neighbour, StartError> {
         Neighbour::at(self, address)
     }

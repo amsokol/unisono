@@ -3,10 +3,12 @@ package unisono_test
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"maps"
 	"net"
@@ -567,6 +569,16 @@ func TestANeighbourThatIsNotThereIsUnavailable(t *testing.T) {
 			t.Errorf("%d: %v", len(ways), told)
 		}
 	}
+	// Whoever runs the program has to know why: nobody is there, or its name or its certificate is wrong.
+	told := 0
+	for _, line := range logged.lines(t, map[string]string{"msg": "the logic gave on an error of a neighbour", "code": "unavailable"}) {
+		if strings.Contains(line["why"], strings.TrimPrefix(gone.URL, "http://")) {
+			told++
+		}
+	}
+	if told != 2 {
+		t.Errorf("the log says %d times why", told)
+	}
 }
 
 // sees tells what of a call came to it.
@@ -846,6 +858,30 @@ func TestAnApplicationMayTakeAllOtherAddresses(t *testing.T) {
 	request.Header.Set("Accept", "text/event-stream")
 	if answer := answerTo(t, request); !strings.HasPrefix(answer, "405 ") {
 		t.Error(answer)
+	}
+}
+
+// The system says which certificates are good, and it knows nothing of this one.
+func TestANeighbourWhoseCertificateNobodyKnowsIsNotCalled(t *testing.T) {
+	t.Parallel()
+	called := make(chan struct{}, 2)
+	stranger := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called <- struct{}{} }))
+	stranger.Config.ErrorLog = log.New(io.Discard, "", 0)
+	stranger.StartTLS()
+	t.Cleanup(stranger.Close)
+	program := library(t)
+	for name, ways := range map[string][]unisono.Way{"Connect": nil, "MCP": {unisono.OverMCP("/mcp")}} {
+		client, err := program.At(stranger.URL, ways...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = booksv1.NewBooksServiceClient(client).GetBook(t.Context(), wanted("good"))
+		if certificate := (*tls.CertificateVerificationError)(nil); connect.CodeOf(err) != connect.CodeUnavailable || !errors.As(err, &certificate) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(called) > 0 {
+		t.Error("it was called")
 	}
 }
 

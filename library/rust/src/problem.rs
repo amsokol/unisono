@@ -11,7 +11,7 @@ use connectrpc::{
 use connectrpc_types::google::rpc::ErrorInfo;
 use tracing::error;
 
-use crate::{Extension, Method, neighbour};
+use crate::{Extension, Method, connections::unreached, neighbour};
 
 #[allow(
     warnings,
@@ -124,7 +124,11 @@ pub(crate) fn of_an_extension(error: ConnectError) -> ConnectError {
         return error;
     };
     let (code, name) = (error.code.as_str(), name(&error));
-    error!(code, name, "an extension gave on an error of a neighbour");
+    let (at, why) = unreached(&error).unzip();
+    error!(
+        code,
+        name, at, why, "an extension gave on an error of a neighbour"
+    );
     other
 }
 
@@ -170,7 +174,11 @@ impl Interceptor for Problems {
         };
         if let Some(other) = in_other_words(error) {
             let (code, name) = (error.code.as_str(), name(error));
-            error!(code, name, "the logic gave on an error of a neighbour");
+            let (at, why) = unreached(error).unzip();
+            error!(
+                code,
+                name, at, why, "the logic gave on an error of a neighbour"
+            );
             return Err(other);
         }
         let Some((place, mut info)) = find(error) else {

@@ -28,13 +28,16 @@ futures-util.workspace = true
 http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
+hyper-rustls.workspace = true
+hyper-util.workspace = true
 protovalidate-buffa.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
-tower.workspace = true
+tower = { workspace = true, features = ["timeout"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true

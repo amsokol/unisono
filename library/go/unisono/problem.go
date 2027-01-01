@@ -38,7 +38,7 @@ func (p *Program) problems(next connect.ServerFunc) connect.ServerFunc {
 			line.ErrorContext(ctx, "the logic gave an error that tells whoever calls nothing", "types", typesOf(err))
 			return named(err)
 		case said.IsRemote():
-			line.ErrorContext(ctx, "the logic gave on an error of a neighbour",
+			line.With(unreached(err)...).ErrorContext(ctx, "the logic gave on an error of a neighbour",
 				"code", said.Code().String(), "name", info.GetReason())
 			return ofANeighbour(said.Code())
 		case info == nil:
@@ -84,11 +84,19 @@ func goesOut(ctx context.Context, path string, err error) error {
 	case said == nil:
 		logPlain(ctx, path, err)
 	case said.IsRemote():
-		slog.ErrorContext(ctx, "an extension gave on an error of a neighbour",
+		slog.With(unreached(err)...).ErrorContext(ctx, "an extension gave on an error of a neighbour",
 			"part", "unisono/problem", "method", path, "code", said.Code().String(), "name", ProblemName(said))
 		return ofANeighbour(said.Code())
 	}
 	return err
+}
+
+// unreached says, for the log, where the neighbour is that could not be asked, and why.
+func unreached(err error) []any {
+	if broken, is := errors.AsType[*brokenWay](err); is {
+		return []any{"at", broken.at, "why", broken.why}
+	}
+	return nil
 }
 
 // logPlain says where to look: whoever calls hears nothing of an error that is not of Connect.

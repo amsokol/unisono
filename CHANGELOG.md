@@ -30,11 +30,15 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Added
 
 - A program may ask a neighbour to compress its answers, for where the way to it is slow: `program.at(…)?.with_compressed_answers()?` in Rust, `program.At("http://…", unisono.CompressedAnswers())` in Go.
+- A program calls a neighbour at `https://…` too, in Rust and in Go, over Connect and over MCP. The system says whether the certificate of the neighbour is good: on Windows and macOS by its functions, on Linux by its list. Where it has none, a program with such a neighbour does not start.
+- When a neighbour cannot be reached, the log says `at` which address and `why`, such as that nobody listens there or that its certificate is not good.
 
 ### Changed
 
 - A program no longer asks its neighbours to compress their answers, in Rust and in Go: most networks between two programs are faster than gzip. Browsers and other callers that ask for it get it as before. Where the way to a neighbour is slow, a program asks for it: in Rust with `with_compressed_answers()`, in Go with `unisono.CompressedAnswers()`.
 - A program in Go compresses no answer of less than 1 KiB, as one in Rust: one of 2 bytes became 27.
+- Every program in Rust has TLS in it now, rustls with aws-lc-rs, as one with `auth` had before: to build it takes a compiler of C.
+- A neighbour that gives no sign is given up sooner, with `unavailable`: when nobody answers at its address within 5 seconds, in Go as in Rust, where a call waited for all of its time before; in Rust a connection has to be there within 10 seconds, and no longer 20.
 
 ### Fixed
 

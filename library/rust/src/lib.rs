@@ -5,6 +5,7 @@
 //! Connect with options of its own.
 
 mod bounds;
+mod connections;
 mod contract;
 mod current;
 mod extension;

@@ -44,8 +44,10 @@ jsonschema.workspace = true
 jsonwebtoken.workspace = true
 reqwest.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+rustls.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util", "time"] }
+tokio-rustls.workspace = true
 tracing.workspace = true
 
 # The tests that see only the address of a program are the same for every language.

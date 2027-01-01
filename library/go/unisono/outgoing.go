@@ -2,9 +2,13 @@ package unisono
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"maps"
+	"net"
+	"net/http"
+	"net/url"
 	"sync"
 
 	"connectrpc.com/connect/v2"
@@ -16,6 +20,10 @@ import (
 // out lets the extensions follow a call that goes out to a neighbour, and add to it. The address is that of the program
 // of the neighbour, and "" when it is this one. holds looks at the answer, when nothing has done so before it was read.
 func (p *Program) out(address string, holds func(proto.Message) error) connect.ClientInterceptor {
+	var at string
+	if there, err := url.Parse(address); err == nil {
+		at = there.Host
+	}
 	return func(next connect.ClientFunc) connect.ClientFunc {
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 			end := func() {}
@@ -39,7 +47,7 @@ func (p *Program) out(address string, holds func(proto.Message) error) connect.C
 				end()
 				return nil, said
 			}
-			return &sent{stream, followers, restore, end, holds}, nil
+			return &sent{stream, followers, restore, end, holds, at}, nil
 		}
 	}
 }
@@ -85,6 +93,41 @@ type sent struct {
 	restore   func()
 	end       context.CancelFunc
 	holds     func(proto.Message) error
+	// Where the program of the neighbour is, and "" when it is this one.
+	at string
+}
+
+// brokenWay is why a neighbour in another program could not be asked, such as that nobody listens there, or that its
+// certificate is not good.
+type brokenWay struct{ at, why string }
+
+func (b *brokenWay) Error() string { return b.why }
+
+// withWhy keeps for the log what has happened on the way. An error that the neighbour has answered has no cause, and one
+// of a neighbour in this program has that of its logic, which is not for the log of whoever calls.
+func (s *sent) withWhy(err error) error {
+	said := problem.Find(err)
+	if s.at == "" || said.Code() != connect.CodeUnavailable || said.Unwrap() == nil {
+		return err
+	}
+	return said.WithCause(&brokenWay{s.at, whyBroken(said.Unwrap())})
+}
+
+// whyBroken has no words of the neighbour but the names in its certificate. Go repeats what it cannot read, and it may
+// be somebody else who answers there, and say what is not for the log.
+func whyBroken(err error) string {
+	if whole, is := errors.AsType[*url.Error](err); is {
+		err = whole.Err
+	}
+	if broken, is := errors.AsType[*brokenWay](err); is {
+		return broken.why
+	}
+	_, ofTheNetwork := errors.AsType[net.Error](err)
+	_, ofTheCertificate := errors.AsType[*tls.CertificateVerificationError](err)
+	if ofTheNetwork || ofTheCertificate || errors.Is(err, http.ErrSchemeMismatch) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return err.Error()
+	}
+	return "the connection broke, or what came is no answer of HTTP"
 }
 
 func (s *sent) Send(message any) error {
@@ -97,6 +140,7 @@ func (s *sent) CloseSend() error { return s.unlessBroken(s.ClientStream.CloseSen
 // call already, and Receive says how.
 func (s *sent) unlessBroken(err error) error {
 	if err != nil && !errors.Is(err, io.EOF) {
+		err = s.withWhy(err)
 		s.followers.ended(named(err))
 	}
 	return err
@@ -109,6 +153,9 @@ func (s *sent) Receive(message any) error {
 	}
 	if err = sized(err); err == errTooLarge { //nolint:errorlint // It is this one, or none.
 		err = errTooLarge.WithRemote()
+	}
+	if err != nil {
+		err = s.withWhy(err)
 	}
 	s.followers.ended(named(err))
 	return err

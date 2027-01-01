@@ -4,7 +4,7 @@
 use std::{sync::Once, time::Duration};
 
 use connectrpc::{ErrorCode, Interceptor, RequestHead};
-use http::{HeaderMap, Method as Verb};
+use http::{HeaderMap, Method as Verb, Uri, uri::Scheme};
 use opentelemetry::{
     Context, InstrumentationScope, KeyValue,
     logs::LogRecord as _,
@@ -73,6 +73,16 @@ impl LogProcessor for Names {
     }
 }
 
+/// The port of an address, also of one that does not say it.
+fn port(address: &Uri) -> u16 {
+    let usual = if address.scheme() == Some(&Scheme::HTTPS) {
+        443
+    } else {
+        80
+    };
+    address.port_u16().unwrap_or(usual)
+}
+
 /// A verb for the name of a step and for its attribute. One that HTTP does not know may be anything
 /// that a stranger has to say.
 fn known(verb: Option<&Verb>) -> (&str, &str) {
@@ -132,8 +142,8 @@ impl Extension for Calls {
 
     fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
         let method = call.method.trim_start_matches('/');
-        let host = call.address.and_then(http::Uri::host);
-        let port = call.address.map(|at| at.port_u16().unwrap_or(80));
+        let host = call.address.and_then(Uri::host);
+        let port = call.address.map(port);
         let span = info_span!(
             "call",
             otel.name = method,
@@ -201,5 +211,23 @@ impl Follow for Step {
         }
         // By itself it would end only with the last task that the logic has begun in it.
         self.span.context().span().end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use http::Uri;
+
+    use super::port;
+
+    #[test]
+    fn a_step_names_the_port_that_the_address_leaves_out() {
+        for (address, expected) in [
+            ("http://books.test", 80),
+            ("https://books.test/books", 443),
+            ("https://books.test:9001", 9001),
+        ] {
+            assert_eq!(port(&Uri::from_static(address)), expected, "{address}");
+        }
     }
 }

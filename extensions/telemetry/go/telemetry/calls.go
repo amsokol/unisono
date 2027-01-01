@@ -67,6 +67,9 @@ func portOf(there *url.URL) int {
 	if port, err := strconv.Atoi(there.Port()); err == nil {
 		return port
 	}
+	if there.Scheme == "https" {
+		return 443
+	}
 	return 80
 }
 

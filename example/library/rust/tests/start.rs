@@ -2,7 +2,13 @@
 
 #[cfg(test)]
 mod start {
-    use std::{convert::Infallible, env::temp_dir, process, sync::Arc, time::Duration};
+    use std::{
+        convert::Infallible,
+        env::{self, temp_dir},
+        process::{self, Command, Output},
+        sync::Arc,
+        time::Duration,
+    };
 
     use books::Shelf;
     use buffa::{Message as _, MessageField, UnknownField, UnknownFieldData, UnknownFields};
@@ -210,6 +216,32 @@ mod start {
         let twice = why(program.open(&[books.clone(), books]));
         let expected = "Two methods would be one tool of MCP: FindBooks";
         assert_eq!(twice, expected);
+    }
+
+    /// As in a container that holds nothing but the program. Only another process can have another
+    /// environment.
+    #[cfg_attr(not(target_os = "linux"), ignore = "it has functions for it")]
+    #[test]
+    fn a_system_without_certificates_calls_nobody_over_tls() {
+        const NOWHERE: &str = "/no/such";
+        if env::var("SSL_CERT_FILE").is_ok_and(|file| file == NOWHERE) {
+            let program = Program::new("library", "0.0.0", &[], Vec::new()).unwrap();
+            let refused = why(program.at(Uri::from_static("https://books.test")));
+            let expected = "No neighbour can be called at https://…, because this system does not say \
+                            which certificates are good: ";
+            assert!(refused.starts_with(expected), "{refused}");
+            let what_to_do = ". On Linux the package ca-certificates does it";
+            assert!(refused.ends_with(what_to_do), "{refused}");
+            assert!(program.at(Uri::from_static("http://books.test")).is_ok());
+            return;
+        }
+        let itself = "start::a_system_without_certificates_calls_nobody_over_tls";
+        let mut again = Command::new(env::current_exe().unwrap());
+        again.args([itself, "--exact", "--nocapture"]);
+        again.envs([("SSL_CERT_FILE", NOWHERE), ("SSL_CERT_DIR", NOWHERE)]);
+        let Output { status, stdout, .. } = again.output().unwrap();
+        let said = String::from_utf8_lossy(&stdout);
+        assert!(status.success() && said.contains("1 passed"), "{said}");
     }
 
     #[tokio::test]

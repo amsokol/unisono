@@ -17,6 +17,8 @@ mod rights;
 #[cfg(test)]
 mod telemetry;
 #[cfg(test)]
+mod tls;
+#[cfg(test)]
 mod tokens;
 
 use std::env;
@@ -344,9 +346,9 @@ fn a_program_that_cannot_call_its_neighbour_does_not_start() {
         ]
         .concat()
     };
-    for wrong in ["https://books.test", "books.test:9001", "/books"] {
+    for wrong in ["ftp://books.test", "books.test:9001", "/books"] {
         let (code, said) = ends("loans", &arguments(wrong));
         assert_eq!(code, Some(1), "{said}");
-        assert!(said.contains("http://…"), "{said}");
+        assert!(said.contains("http://… or https://…"), "{said}");
     }
 }

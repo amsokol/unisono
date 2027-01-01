@@ -2,9 +2,11 @@ package unisono
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -89,15 +91,22 @@ func CompressedAnswers() Way {
 	}
 }
 
-// At is the way to a component in the program at this address, such as `http://127.0.0.1:9001`: over
-// Connect, or over MCP with [OverMCP]. It asks nobody whether the neighbour is there: a call then ends with
-// "unavailable". No answer is compressed but with [CompressedAnswers].
+// At is the way to a component in the program at this address, such as `http://127.0.0.1:9001`: over Connect, or over MCP
+// with [OverMCP]. At `https://…` the system says whether the certificate of the neighbour is good. It asks nobody
+// whether the neighbour is there: a call then ends with "unavailable". No answer is compressed but with
+// [CompressedAnswers].
 //
-// It gives an error when it is no address that begins with `http://`, or when two ways do not go together.
+// It gives an error when it is no address that begins with `http://` or `https://`, when two ways do not go together, or
+// when the system does not say which certificates are good, as in a container that holds nothing but the program.
 func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 	there, err := url.Parse(address)
-	if err != nil || there.Scheme != "http" || there.Hostname() == "" || there.User != nil || strings.ContainsAny(address, "?#") {
+	if err != nil || there.Scheme != "http" && there.Scheme != "https" || there.Hostname() == "" || there.User != nil || strings.ContainsAny(address, "?#") {
 		return nil, noNeighbour(address)
+	}
+	if there.Scheme == "https" {
+		if err := missCertificates(); err != nil {
+			return nil, fmt.Errorf("no neighbour can be called at https://…, because this system does not say which certificates are good: %w (on Linux the package ca-certificates does it)", err)
+		}
 	}
 	var to way
 	for _, one := range ways {
@@ -121,6 +130,15 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 	return connect.NewClient(transport, p.out(address, nil)), nil
 }
 
+// missCertificates gives an error when the system has none that are good.
+func missCertificates() error {
+	known, err := x509.SystemCertPool()
+	if err == nil && known.Equal(x509.NewCertPool()) {
+		err = errors.New("it has no list of them")
+	}
+	return err
+}
+
 // noNeighbour leaves out what may be a secret: the error may stand in a log.
 func noNeighbour(address string) error {
 	if at := strings.LastIndex(address, "@"); at >= 0 {
@@ -129,13 +147,31 @@ func noNeighbour(address string) error {
 	if end := strings.IndexAny(address, "?#"); end >= 0 {
 		address = address[:end+1] + "…"
 	}
-	return fmt.Errorf("a neighbour is reached at http://…, and this is %q", address)
+	return fmt.Errorf("a neighbour is reached at http://… or https://…, and this is %q", address)
 }
 
-// neighbours calls the components of other programs. That of Go itself would ask a proxy that the
-// environment names, go wherever an answer sends it, ask for answers that are compressed, and keep two connections for
-// the next call.
-var neighbours = &http.Client{
-	Transport:     &http.Transport{MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second, DisableCompression: true},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+// neighbours calls the components of other programs, over HTTP/1.1: each call has a connection of its own, and none
+// waits for the others. The client of Go itself would ask a proxy that the environment names, go wherever an answer sends
+// it, ask for answers that are compressed, and keep two connections for the next call.
+var neighbours = func() *http.Client {
+	var version http.Protocols
+	version.SetHTTP1(true)
+	return &http.Client{
+		Transport: &http.Transport{
+			MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second, DisableCompression: true, Protocols: &version,
+			DialContext: reach, TLSHandshakeTimeout: 10 * time.Second,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}()
+
+// reach waits for 5 seconds until somebody answers at the address. Whoever calls waits for longer, and would else hear
+// only that their time is over.
+func reach(ctx context.Context, network, address string) (net.Conn, error) {
+	connection, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
+	if err != nil && ctx.Err() == nil {
+		// To connect-go the time of the dialer would be that of the call.
+		err = &brokenWay{why: err.Error()}
+	}
+	return connection, err
 }

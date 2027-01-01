@@ -52,6 +52,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
 http-body = "1"
 http-body-util = "0.1.5"
+hyper-rustls = { version = "0.27.8", default-features = false, features = ["aws-lc-rs", "http1", "http2", "rustls-platform-verifier", "tls12"] }
+hyper-util = { version = "0.1.20", default-features = false, features = ["client-legacy", "http1", "http2", "tokio"] }
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 jsonschema = { version = "0.68.0", default-features = false }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
@@ -65,11 +67,13 @@ prost = { version = "0.14", default-features = false }
 protovalidate-buffa = { version = "0.9.3", default-features = false, features = ["protos"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server"] }
+rustls = { version = "0.23.22", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 sse-stream = "0.2.6"
 thiserror = "2"
 tokio = { version = "1.55.0", features = ["rt", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tokio-util = { version = "0.7.20", default-features = false }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"

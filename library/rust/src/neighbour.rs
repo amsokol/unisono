@@ -10,7 +10,7 @@ use std::{
 use axum::body::Bytes;
 use connectrpc::{
     CodecFormat, ConnectError, ErrorCode, Payload, Protocol,
-    client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
+    client::{BoxFuture, ClientBody, ClientConfig, ClientTransport},
 };
 use connectrpc_mcp::McpTransport;
 use http::{
@@ -18,13 +18,14 @@ use http::{
     uri::Scheme,
 };
 use http_body::Frame;
-use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
+use http_body_util::{BodyExt as _, Full};
 use tower::ServiceExt as _;
 use tracing::Instrument as _;
 
 use crate::{
     Component, End, Extension, Method, Outgoing, Program, StartError,
     bounds::Bounds,
+    connections::{Body, Broken, Connections},
     contract::Methods,
     current::{self, Call},
     follow::{Followed, Followers},
@@ -53,9 +54,9 @@ enum Place {
     /// In this program: the call goes through memory.
     Here(Followed),
     /// In another one, over Connect.
-    There(HttpClient),
+    There(Connections),
     /// In another one, over MCP.
-    ThereOverMcp(McpTransport<HttpClient>),
+    ThereOverMcp(McpTransport<Connections>),
 }
 
 /// Marks every answer of a neighbour, and so every error that a client makes of one: of an answer
@@ -72,9 +73,6 @@ const ASKS_TO_COMPRESS: [HeaderName; 2] = [
 pub(crate) fn has_made(error: &ConnectError) -> bool {
     error.response_headers().contains_key(MARK)
 }
-
-type Broken = Box<dyn std::error::Error + Send + Sync>;
-type Body = UnsyncBoxBody<Bytes, Broken>;
 
 impl Neighbour {
     fn new(program: &Program, place: Place, address: Uri) -> Self {
@@ -95,10 +93,14 @@ impl Neighbour {
     }
 
     pub(crate) fn at(program: &Program, address: Uri) -> Result<Self, StartError> {
-        if address.scheme() != Some(&Scheme::HTTP) || address.host().is_none() {
+        let is_http = [&Scheme::HTTP, &Scheme::HTTPS]
+            .map(Some)
+            .contains(&address.scheme());
+        if !is_http || address.host().is_none() {
             return Err(StartError::Address(address));
         }
-        let place = Place::There(HttpClient::plaintext());
+        let connections = Connections::to(&address).map_err(StartError::Certificates)?;
+        let place = Place::There(connections);
         Ok(Self::new(program, place, address))
     }
 
@@ -218,9 +220,10 @@ impl ClientTransport for Neighbour {
                         let Ok(answer) = service.oneshot(request).await;
                         Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
                     }
-                    Place::There(client) => sent(&client, request).await,
+                    Place::There(connections) => connections.send(request).await,
                     Place::ThereOverMcp(client) => {
-                        let answer = sent(&client, request).await?;
+                        let answer = client.send(request).await?;
+                        let answer = answer.map(|body| body.map_err(Into::into).boxed_unsync());
                         weighed(answer, known.as_deref(), parts).await
                     }
                 }
@@ -325,19 +328,6 @@ fn code(status: StatusCode) -> ErrorCode {
         429 | 502 | 503 | 504 => ErrorCode::Unavailable,
         _ => ErrorCode::Unknown,
     }
-}
-
-async fn sent<Client>(
-    client: &Client,
-    request: Request<ClientBody>,
-) -> Result<Response<Body>, ConnectError>
-where
-    Client: ClientTransport<Error = ConnectError>,
-    <Client::ResponseBody as http_body::Body>::Error:
-        Into<Box<dyn std::error::Error + Send + Sync>>,
-{
-    let answer = client.send(request).await?;
-    Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
 }
 
 /// An answer over MCP comes as JSON, and the client counts its parts only when all of them are in the

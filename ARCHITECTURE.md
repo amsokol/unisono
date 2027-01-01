@@ -128,7 +128,7 @@ It is the logic behind one or more services: a type with the interface that conn
 | `with_largest_message_over_mcp` | says it for a message of MCP: 1 MiB                                        |
 | `component`                | puts the extensions and the check of the answer around services                 |
 | `nearby`                   | the way to a component of this program, through memory                          |
-| `at`                       | the way to one in another program, over Connect; `.over_mcp("/mcp")` takes MCP instead |
+| `at`                       | the way to one in another program, at `http://…` or `https://…`, over Connect; `.over_mcp("/mcp")` takes MCP instead |
 | `open`                     | opens the components that it names, over every protocol, and gives the routes   |
 | `serve`                    | answers until the program is told to stop, and lets the calls that have begun finish. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
 
@@ -139,6 +139,10 @@ It is the logic behind one or more services: a type with the interface that conn
 **A call has a place from when it has arrived as a whole until all its work is done,** also when nobody waits for it any more. When all places are taken, the next call waits for up to 10 seconds and is then told to try again later, `unavailable`. The wait is a part of the time that its caller gives it, over MCP too. Whoever hangs up in it has changed nothing. A neighbour in the same program needs no place of its own: its work is a part of the call that asks it.
 
 **A call that has not arrived takes no place, but memory:** up to 4 MiB, over MCP 1 MiB, for up to a minute, and so does one that waits for its place. One of many small parts takes more when it is read. The places of its parts are counted, and beyond eight times as much, and at least 32 MiB, it is refused, in proto as in JSON; the memory for them may be up to twice what is counted. The answer of a neighbour may be as large as a call, over MCP too. A stranger is refused before their call is read, where the method lets none in, and so is a call that nobody answers because of its address, its verb or its form.
+
+**At `https://…` the system says whether the certificate of the neighbour is good:** on Windows and macOS by its functions, on Linux by its list. The framework brings no list, and nothing turns the check off. Where the system has none, as in a container that holds nothing but the program, the program does not start. `SSL_CERT_FILE` and `SSL_CERT_DIR` name another list for Linux, and a program in Go takes them on Windows and macOS too. Set both: of one alone Go takes that of the system besides.
+
+**A neighbour is called over HTTP/1.1,** at `https://…` too: each call that is on its way has a connection of its own, and none waits for the others. When nobody answers at the address within 5 seconds, or the connection with its TLS is not there within 10 to 15, the call ends with `unavailable`, and the log says where and why.
 
 **An answer is compressed when whoever calls asks for it,** with gzip and from 1 KiB on; over MCP none is. A browser asks by itself. A program asks none of its neighbours: for 43 KB of text gzip takes 200 to 300 microseconds in Rust and about 600 in Go, and a network of 1 Gbit/s carries what it saves in 70 to 230. Where the way to a neighbour is slow, or its answers are long lists of like entries, the program asks: `program.at(…)?.with_compressed_answers()?` in Rust, `program.At("http://…", unisono.CompressedAnswers())` in Go.
 
@@ -202,7 +206,7 @@ The library writes a few lines by itself, and none of them holds what a call say
 | `unisono::places` | a call waits, because the program answers as many as it can |
 | `unisono/work` | only in Go: work goes on a second after its time, and keeps its place |
 | `unisono::limits` | an answer breaks the contract: its fields and the rules; an input cannot be checked, because a rule of the contract is wrong |
-| `unisono::problem` | the logic gives on an error of a neighbour, or one that its contract does not declare: the code and the name; an extension gives on an error of a neighbour |
+| `unisono::problem` | the logic gives on an error of a neighbour, or one that its contract does not declare: the code and the name, and of a neighbour that could not be asked where it is and why; an extension gives on an error of a neighbour. Of a certificate that is not good `rustls_platform_verifier` writes a line besides |
 | `unisono::panic` | where the code broke |
 | `unisono::health` | why the program is not ready |
 | `unisono_auth` | a call without a good token is refused; the keys of the issuer cannot be read; the program gets no token of its own |

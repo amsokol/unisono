@@ -1,0 +1,3 @@
+kind: Added
+body: 'A program calls a neighbour at `https://…` too, in Rust and in Go, over Connect and over MCP. The system says whether the certificate of the neighbour is good: on Windows and macOS by its functions, on Linux by its list. Where it has none, a program with such a neighbour does not start.'
+time: 2027-01-01T11:38:02.581138389+01:00

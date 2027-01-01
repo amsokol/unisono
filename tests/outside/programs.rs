@@ -147,6 +147,8 @@ pub struct Library {
     running: Vec<(&'static str, Vec<String>, SocketAddr, Option<Running>)>,
     /// What every program gets besides.
     more: Vec<String>,
+    /// The file with the certificates that the system takes for good, when it is not its own.
+    trusted: Option<&'static str>,
 }
 
 impl Library {
@@ -176,6 +178,7 @@ impl Library {
             journals: Vec::new(),
             running: Vec::new(),
             more,
+            trusted: None,
         };
         if form == Form::Together {
             library.books = library.start("library", &[]).await;
@@ -234,6 +237,7 @@ impl Library {
         let program = self.running.iter_mut().find(|one| one.0 == name);
         let (name, arguments, address, running) = program.unwrap();
         let mut command = self::program(name, arguments);
+        command.envs(self.trusted.map(|file| ("SSL_CERT_FILE", file)));
         let log = File::create(file_of(*address, "log")).unwrap();
         *running = Some(Running(command.stdout(log).spawn().unwrap()));
         for _ in 0..500 {
@@ -243,6 +247,18 @@ impl Library {
             sleep(Duration::from_millis(10)).await;
         }
         panic!("{name} does not answer at {address}");
+    }
+
+    /// Starts the loans anew, with the books at this address, and with the certificates of this file
+    /// as the good ones.
+    pub async fn call_the_books_at(&mut self, books: &str, trusted: Option<&'static str>) {
+        self.stop("loans");
+        let loans = self.running.iter_mut().find(|one| one.0 == "loans");
+        let arguments = &mut loans.unwrap().1;
+        let at = arguments.iter().position(|one| one == "--books").unwrap();
+        books.clone_into(&mut arguments[at + 1]);
+        self.trusted = trusted;
+        self.start_again("loans").await;
     }
 
     /// Tells it to stop, as whoever runs it would, and gives how it ends.
