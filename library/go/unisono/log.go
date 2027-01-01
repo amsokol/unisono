@@ -13,7 +13,8 @@ import (
 )
 
 // LogCalls is the extension that writes a line for each call, however it ends, and gives a number to one that
-// brings none. The number goes along to the neighbours. It has no options.
+// brings none. The number goes along to the neighbours, and to those who have subscribed to what is published meanwhile:
+// there is a line for each message that one of them gets, with its name as `data`. It has no options.
 //
 // The line says the number, the method, how the call ended and how long it took. The address of MCP has one only
 // when a message there ends badly: a tool has the line of its method. That every other line which is written
@@ -47,7 +48,7 @@ func (l logCalls) Follow(ctx context.Context, call *Call) (context.Context, func
 	if trace == (Trace{}) {
 		trace = newTrace()
 	}
-	ctx = context.WithValue(WithTrace(ctx, trace), inLogKey{}, inLog{call.Path, trace.ID})
+	ctx = context.WithValue(WithTrace(ctx, trace), inLogKey{}, inLog{method: call.Path, trace: trace.ID})
 	return ctx, func(how End) {
 		if how.Err == nil && call.Method == nil {
 			return
@@ -67,13 +68,19 @@ func (l logCalls) Follow(ctx context.Context, call *Call) (context.Context, func
 	}
 }
 
-// FollowRound gives a number to each round of a listener, also to those that hear nothing: the calls in it have the same.
-func (logCalls) FollowRound(ctx context.Context, round *Round) (context.Context, func(End)) {
+// FollowDelivery gives a number to what no call has published.
+func (logCalls) FollowDelivery(ctx context.Context, delivery *Delivery) (context.Context, func(End)) {
+	begun := time.Now()
 	trace, has := TraceOf(ctx)
 	if !has {
 		trace = newTrace()
 	}
-	return context.WithValue(WithTrace(ctx, trace), inLogKey{}, inLog{round.Method.Path, trace.ID}), nil
+	ctx = context.WithValue(WithTrace(ctx, trace), inLogKey{}, inLog{data: delivery.Data, trace: trace.ID})
+	return ctx, func(how End) {
+		slog.LogAttrs(ctx, slog.LevelInfo, "received",
+			slog.String("part", "unisono/log"), slog.String("data", delivery.Data), slog.String("subscriber", delivery.Subscriber),
+			slog.String("trace", trace.ID), slog.String("code", how.Code()), slog.Float64("ms", float64(time.Since(begun).Microseconds())/1000))
+	}
 }
 
 func (logCalls) Send(ctx context.Context, header *connect.Header) error {
@@ -84,15 +91,15 @@ func (logCalls) Send(ctx context.Context, header *connect.Header) error {
 	return nil
 }
 
-// inLog is what each line of a call has.
-type inLog struct{ method, trace string }
+// inLog is what each line of a call has, or of what a subscriber does with data that were published.
+type inLog struct{ method, data, trace string }
 
 type inLogKey struct{}
 
 // NewLogHandler goes around a handler of log/slog, and gives each line that is written with the context of a call,
-// `slog.InfoContext(ctx, …)`, its method and its number, as `method` and `trace`. The number is there when the
-// program has [LogCalls]. A line that says one of them itself keeps it. Neither goes into a group that the
-// logger has opened.
+// `slog.InfoContext(ctx, …)`, its method and its number, as `method` and `trace`. In a subscriber it is `data`, the name of
+// the message, in place of `method`. The number is there when the program has [LogCalls]. A line that says one of them
+// itself keeps it. None goes into a group that the logger has opened.
 //
 // Which lines it takes, the handler says by its level. With [AtMost] it takes fewer of a part of the program.
 func NewLogHandler(handler slog.Handler, fewer ...LogLimit) slog.Handler {
@@ -123,14 +130,15 @@ type logHandler struct {
 	limits []LogLimit
 }
 
-// says is what somebody has said already: the part, and which of the two.
+// says is what somebody has said already: the part, and which of the others.
 type says struct {
-	method, trace bool
-	part          string
+	method, data, trace bool
+	part                string
 }
 
 func (s *says) hear(attribute slog.Attr) {
 	s.method = s.method || attribute.Key == "method"
+	s.data = s.data || attribute.Key == "data"
 	s.trace = s.trace || attribute.Key == "trace"
 	if attribute.Key == "part" {
 		s.part = attribute.Value.String()
@@ -157,8 +165,11 @@ func (h *logHandler) Handle(ctx context.Context, line slog.Record) error {
 		return h.Handler.Handle(ctx, line)
 	}
 	var more []slog.Attr
-	if !said.method {
+	if !said.method && call.method != "" {
 		more = append(more, slog.String("method", call.method))
+	}
+	if !said.data && call.data != "" {
+		more = append(more, slog.String("data", call.data))
 	}
 	if !said.trace && call.trace != "" {
 		more = append(more, slog.String("trace", call.trace))

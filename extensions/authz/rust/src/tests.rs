@@ -75,19 +75,17 @@ const JOURNAL: &str = "library.journal.v1.journaled";
 fn contract(change: impl FnOnce(&mut MethodOptions, &mut MethodOptions)) -> Contract {
     changed(loans_api::CONTRACT, |mut methods, _| {
         // The others are not there in the programs of these tests.
-        let [lend, returns, list, news] = &mut methods[..] else {
+        let [lend, returns, list] = &mut methods[..] else {
             panic!("the loans have other methods");
         };
-        let [lend, returns, list, news] =
-            [lend, returns, list, news].map(|one| one.options.get_or_insert_default());
+        let [lend, returns, list] =
+            [lend, returns, list].map(|one| one.options.get_or_insert_default());
         change(lend, list);
         if [&*lend, &*list]
             .iter()
             .all(|one| !one.has_extension(&TO_CALL))
         {
-            for one in [returns, news] {
-                one.clear_extension(&TO_CALL);
-            }
+            returns.clear_extension(&TO_CALL);
         }
     })
 }

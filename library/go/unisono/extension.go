@@ -32,10 +32,11 @@ type Extension interface {
 	Follow(ctx context.Context, call *Call) (context.Context, func(End))
 	// FollowOut begins to follow a call that goes out to a neighbour, before any Send.
 	FollowOut(ctx context.Context, call *Outgoing) (context.Context, func(End))
-	// FollowRound begins to follow one round of a [Listener]: it reads its mark, asks its neighbour and does the work
-	// that comes of it, all with the context that this gives. Nobody has called, so there is nothing to refuse, and the
-	// other steps hear nothing of it but of the calls that it makes. There is a round also when nothing is new.
-	FollowRound(ctx context.Context, round *Round) (context.Context, func(End))
+	// FollowDelivery begins to follow what one subscriber does with a message that was published: [Program.Subscribe].
+	// Nobody has called, so there is nothing to refuse, and the other steps hear nothing of it but of the calls that the
+	// subscriber makes. The context has the place of whoever has published in the chain of calls, and nothing else of
+	// them. An extension that breaks here keeps the message from nobody.
+	FollowDelivery(ctx context.Context, delivery *Delivery) (context.Context, func(End))
 
 	// InterceptHead sees a call before it is read, and may refuse it.
 	InterceptHead(ctx context.Context, call *Call) (context.Context, error)
@@ -102,15 +103,15 @@ type Outgoing struct {
 	Header *connect.Header
 }
 
-// Round is one of a listener.
-type Round struct {
-	// Method is the one that is asked what is new.
-	Method *Method
-	// Event is the name of what it tells, `book.returned`.
-	Event string
+// A Delivery is one message that was published, for one who has subscribed.
+type Delivery struct {
+	// Data is the name of the message, `library.books.v1.ReturnedBook`.
+	Data string
+	// Subscriber is the name of the function that gets it, as the code has it.
+	Subscriber string
 }
 
-// End is how a call has ended. That of a change is told when its work has ended, which may be long after whoever called
+// End is how a call has ended, or the work of a subscriber. That of a change is told when its work has ended, which may be long after whoever called
 // has gone.
 type End struct {
 	// Err is nil for an answer. It is a type of its own, so look at it itself: put into a variable of type error,
@@ -148,8 +149,8 @@ func (BaseExtension) FollowOut(ctx context.Context, _ *Outgoing) (context.Contex
 	return ctx, nil
 }
 
-// FollowRound follows nothing.
-func (BaseExtension) FollowRound(ctx context.Context, _ *Round) (context.Context, func(End)) {
+// FollowDelivery follows nothing.
+func (BaseExtension) FollowDelivery(ctx context.Context, _ *Delivery) (context.Context, func(End)) {
 	return ctx, nil
 }
 

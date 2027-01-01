@@ -33,11 +33,11 @@ use crate::{
     current::{self, Call},
     follow::{End, Entry, Followed, Followers, refusal},
     limits::AnswerCheck,
-    listen::Listeners,
     log::Trace,
     panic::Panics,
     places::{Places, too_late},
     problem::{Around, Problems, of_an_extension},
+    subscribe::Subscriptions,
     visible::Asks,
     waits,
     work::Work,
@@ -103,14 +103,21 @@ pub enum StartError {
     /// A program has chosen two ways to a neighbour that are not there at once.
     #[error("{0} and {1} do not go together: take one of them away")]
     TwoWays(&'static str, &'static str),
-    /// A component cannot listen like this.
-    #[error("The listener to {method}: {why}")]
-    Listener {
-        /// The path of the method that tells the event.
-        method: String,
-        /// What is wrong with it.
-        why: String,
-    },
+    /// Two components of a program publish the same message.
+    #[error(
+        "{0} has a publisher already: who subscribes names one neighbour, and would get what another \
+         one publishes"
+    )]
+    TwoPublishers(&'static str),
+    /// A component subscribes to what nobody publishes.
+    #[error("Nobody in this program publishes {0}: ask for its publisher before you subscribe")]
+    NobodyPublishes(&'static str),
+    /// A component subscribes to one of another program.
+    #[error(
+        "Nobody can subscribe to {0} of a neighbour in another program yet: only to that of one in \
+         this program, to which nearby gives the way"
+    )]
+    SubscribesElsewhere(&'static str),
     /// The methods cannot be tools or events of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),
@@ -126,7 +133,7 @@ pub struct Program {
     mcp: Arc<str>,
     pub(crate) places: Places,
     pub(crate) bounds: Bounds,
-    pub(crate) listeners: Arc<Listeners>,
+    pub(crate) subscriptions: Arc<Subscriptions>,
 }
 
 /// A component that is ready to answer.
@@ -179,7 +186,7 @@ impl Program {
             mcp: MCP.into(),
             places: Places::default(),
             bounds: Bounds::default(),
-            listeners: Arc::default(),
+            subscriptions: Arc::default(),
         })
     }
 
@@ -243,8 +250,8 @@ impl Program {
         Self { places, ..self }
     }
 
-    /// Gives the calls that have begun so much time to finish when the program stops, instead of 20
-    /// seconds. Then they are broken off. Whoever sends only a part of a call, does not take the answer
+    /// Gives the calls that have begun, and then the subscribers, so much time to finish when the program
+    /// stops, instead of 20 seconds. Then they are broken off. Whoever sends only a part of a call, does not take the answer
     /// or has gone from HTTP/2 without a word holds up the end for up to so long, when no proxy keeps
     /// them off. What runs the program, such as Kubernetes or systemd, waits for its end for some time
     /// too and then kills it: tell it a longer one than this.

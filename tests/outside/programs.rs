@@ -1,5 +1,5 @@
 //! The programs of the example, started for a test. Nothing here knows in what language they are
-//! written: a folder with the four programs is all it needs, `PROGRAMS`, and without it those
+//! written: a folder with the three programs is all it needs, `PROGRAMS`, and without it those
 //! are taken that Cargo has just built.
 
 use std::{
@@ -30,17 +30,12 @@ use unisono_telemetry::test_support::Collector;
 /// For whom the tokens of the tests are meant.
 const AUDIENCE: &str = "library";
 
-const SECRET: &str = "a secret of the tests";
-
-/// As whom the notices sign in, for what they hear of.
-pub const NOTICES: &str = "library-notices";
-
 /// How the components are spread over programs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Form {
-    /// One program with all.
+    /// One program with them, and with the letters, which subscribe to what they publish.
     Together,
-    /// A program for each. They call each other over Connect.
+    /// A program for each. The loans call the books over Connect.
     Apart,
     /// The same, but they call them over this, which the command line names so.
     ApartOver(&'static str),
@@ -55,12 +50,9 @@ pub const FORMS: [Form; 4] = [
 
 /// A program of the example with these arguments.
 fn program(name: &str, arguments: &[String]) -> Command {
-    // Of some there is another copy.
-    let name = name.trim_end_matches("-2");
     let built = match name {
         "books" => env!("CARGO_BIN_EXE_books"),
         "loans" => env!("CARGO_BIN_EXE_loans"),
-        "notices" => env!("CARGO_BIN_EXE_notices"),
         _ => env!("CARGO_BIN_EXE_library"),
     };
     let path = env::var_os("PROGRAMS").map_or_else(
@@ -148,10 +140,9 @@ fn file_of(address: SocketAddr, what: &str) -> PathBuf {
 
 /// The library, in one of its forms.
 pub struct Library {
-    /// Where the books are reached, where the loans, and where the notices.
+    /// Where the books are reached, and where the loans.
     pub books: String,
     pub loans: String,
-    pub notices: String,
     /// Who issues the tokens, and the key that signs them.
     pub issuer: Issuer,
     pub key: Key,
@@ -168,19 +159,10 @@ pub struct Library {
 
 impl Library {
     pub async fn open(form: Form) -> Self {
-        let mut library = Self::open_with(form, Vec::new()).await;
-        library.start_the_notices(form).await;
-        library
+        Self::open_with(form, Vec::new()).await
     }
 
-    /// The books and the loans, each in a program of its own. Nobody asks them anything or signs in but
-    /// the test: the notices do so by themselves, and they are not there.
-    pub async fn quiet() -> Self {
-        Self::open_with(Form::Apart, Vec::new()).await
-    }
-
-    /// The library, which sends what it does to a collector. Where the notices are a program of their own
-    /// they are not there yet: what they ask again and again would stand between the steps.
+    /// The same, and it sends what it does to a collector.
     pub async fn open_seen(form: Form, by: &Collector) -> Self {
         let address = by.address.to_string();
         Self::open_with(form, vec!["--telemetry".to_owned(), address]).await
@@ -190,13 +172,11 @@ impl Library {
         let issuer = Issuer::start(AUDIENCE, "a-program").await;
         let key = Key::new("current");
         issuer.publish(Some(vec![key.published()]));
-        issuer.know(NOTICES, SECRET, &key, Duration::from_hours(1));
         let rights = Rights::start().await;
         rights.give_all();
         let mut library = Self {
             books: String::new(),
             loans: String::new(),
-            notices: String::new(),
             issuer,
             key,
             rights,
@@ -209,69 +189,20 @@ impl Library {
         if form == Form::Together {
             library.books = library.start("library", &[]).await;
             library.loans.clone_from(&library.books);
-            library.notices.clone_from(&library.books);
             return library;
         }
         library.books = library.start("books", &[]).await;
-        let way = library.way(form);
-        library.loans = library.start("loans", &way).await;
-        library
-    }
-
-    /// How a program reaches the books.
-    fn way(&self, form: Form) -> Vec<String> {
-        let mut way = vec!["--books".to_owned(), self.books.clone()];
+        let mut way = vec!["--books".to_owned(), library.books.clone()];
         if let Form::ApartOver(this) = form {
             way.extend(["--over".to_owned(), this.to_owned()]);
         }
-        way
-    }
-
-    pub async fn start_the_notices(&mut self, form: Form) {
-        if form != Form::Together {
-            let mut way = self.way(form);
-            way.extend(["--loans".to_owned(), self.loans.clone()]);
-            self.notices = self.start("notices", &way).await;
-        }
-    }
-
-    /// Starts the notices anew, and from now on they ask for news again and again without a pause.
-    pub async fn hear_without_a_pause(&mut self) {
-        self.stop("notices");
-        let every = ["--every", "1"].map(str::to_owned);
-        self.arguments_of("notices").extend(every);
-        self.start_again("notices").await;
-    }
-
-    /// Starts one more copy of the notices, with the same state, and gives its address.
-    pub async fn another_copy(&mut self) -> String {
-        let mut arguments = self.arguments_of("notices").clone();
-        // It has an address and a journal of its own, which stand in the first of them.
-        let mut own = self.arguments(free());
-        let address = own[1].clone();
-        arguments.splice(..own.len(), own.drain(..));
-        let at = address.parse().unwrap();
-        self.running.push(("notices-2", arguments, at, None));
-        self.start_again("notices-2").await;
-        format!("http://{address}")
+        library.loans = library.start("loans", &way).await;
+        library
     }
 
     async fn start(&mut self, name: &'static str, more: &[String]) -> String {
         let address = free();
         let mut arguments = self.arguments(address);
-        if matches!(name, "library" | "notices") {
-            let (state, secret) = (file_of(address, "state"), file_of(address, "secret"));
-            // That of an earlier run may lie there.
-            let _ = fs::remove_dir_all(&state);
-            fs::write(&secret, SECRET).unwrap();
-            for (name, value) in [
-                ("--state", state.to_str().unwrap()),
-                ("--client", NOTICES),
-                ("--secret", secret.to_str().unwrap()),
-            ] {
-                arguments.extend([name.to_owned(), value.to_owned()]);
-            }
-        }
         arguments.extend_from_slice(more);
         arguments.extend_from_slice(&self.more);
         self.running.push((name, arguments, address, None));
@@ -328,16 +259,12 @@ impl Library {
     /// as the good ones.
     pub async fn call_the_books_at(&mut self, books: &str, trusted: Option<&'static str>) {
         self.stop("loans");
-        let arguments = self.arguments_of("loans");
+        let loans = self.running.iter_mut().find(|one| one.0 == "loans");
+        let arguments = &mut loans.unwrap().1;
         let at = arguments.iter().position(|one| one == "--books").unwrap();
         books.clone_into(&mut arguments[at + 1]);
         self.trusted = trusted;
         self.start_again("loans").await;
-    }
-
-    fn arguments_of(&mut self, name: &str) -> &mut Vec<String> {
-        let program = self.running.iter_mut().find(|one| one.0 == name);
-        &mut program.unwrap().1
     }
 
     /// Tells it to stop, as whoever runs it would, and gives how it ends.
@@ -382,10 +309,10 @@ impl Library {
 
     /// The address of a method, such as `library.books.v1.BooksService/GetBook`.
     pub fn address(&self, method: &str) -> String {
-        let program = match method.split('.').nth(1) {
-            Some("loans") => &self.loans,
-            Some("notices") => &self.notices,
-            _ => &self.books,
+        let program = if method.starts_with("library.loans.") {
+            &self.loans
+        } else {
+            &self.books
         };
         format!("{program}/{method}")
     }

@@ -1,5 +1,5 @@
 //! What the example does, seen from outside, by the address of the programs. Everything holds in
-//! every form, with the components in one program and each in its own, over every protocol, and for the
+//! every form, with the components in one program and in two, over every protocol, and for the
 //! example in every language, also with one component in each.
 
 #[cfg(test)]
@@ -7,7 +7,7 @@ mod agent;
 #[cfg(test)]
 mod events;
 #[cfg(test)]
-mod notices;
+mod letters;
 #[cfg(test)]
 mod orders;
 #[cfg(test)]
@@ -34,15 +34,14 @@ const GET_BOOK: &str = "library.books.v1.BooksService/GetBook";
 const TAKE_COPY: &str = "library.books.v1.CopiesService/TakeCopy";
 const LEND_BOOK: &str = "library.loans.v1.LoansService/LendBook";
 const LIST_LOANS: &str = "library.loans.v1.LoansService/ListLoans";
-const LIST_NEW_LOANS: &str = "library.loans.v1.LoansService/ListNewLoans";
 const RETURN_BOOK: &str = "library.loans.v1.LoansService/ReturnBook";
 const ORDER_BOOK: &str = "library.books.v1.OrdersService/OrderBook";
 const GET_ORDER: &str = "library.books.v1.OrdersService/GetOrder";
 const LIST_ORDER_DECISIONS: &str = "library.books.v1.OrdersService/ListOrderDecisions";
 const DECIDE_ORDER: &str = "library.books.v1.OrdersService/DecideOrder";
 const LIST_RETURNED_BOOKS: &str = "library.books.v1.BooksService/ListReturnedBooks";
-const WAIT_FOR_BOOK: &str = "library.notices.v1.NoticesService/WaitForBook";
-const LIST_LETTERS: &str = "library.notices.v1.NoticesService/ListLetters";
+const WAIT_FOR_BOOK: &str = "library.letters.v1.LettersService/WaitForBook";
+const LIST_LETTERS: &str = "library.letters.v1.LettersService/ListLetters";
 
 const NOVEL: &str = "pride-and-prejudice";
 /// The library has one copy of it.
@@ -261,13 +260,8 @@ async fn a_stranger_is_told_where_to_sign_in() {
 #[tokio::test]
 async fn without_the_issuer_nobody_gets_in() {
     for form in FORMS {
-        let mut library = Library::open(form).await;
+        let library = Library::open(form).await;
         library.lose_the_issuer();
-        // Else it may have the keys already: the notices have asked it.
-        let together = form == Form::Together;
-        let program = if together { "library" } else { "loans" };
-        library.stop(program);
-        library.start_again(program).await;
         let anna = library.token("anna");
         let refused = library.call(LIST_LOANS, Some(&anna), &json!({})).await;
         assert_eq!(refused.refusal(), (503, "unavailable"), "{form:?}");

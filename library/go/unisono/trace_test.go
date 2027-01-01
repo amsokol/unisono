@@ -133,7 +133,7 @@ func TestACallThatNamesItsChainKeepsIt(t *testing.T) {
 // They are those of the call and not of the group.
 func TestALineInAGroupHasTheNumberOfItsCallToo(t *testing.T) {
 	t.Parallel()
-	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{"/a", chain})
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{method: "/a", trace: chain})
 	const of = " method=/a trace=" + chain
 	for what, one := range map[string]struct {
 		change   func(*slog.Logger) *slog.Logger
@@ -163,13 +163,25 @@ func TestALineInAGroupHasTheNumberOfItsCallToo(t *testing.T) {
 	}
 }
 
+// It has no method, and says the name of the message in its place.
+func TestALineOfASubscriberHasTheNumberAndTheDataOfItsWork(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{data: "a.Book", trace: chain})
+	for expected, says := range map[string][]any{" data=a.Book trace=" + chain: nil, " data=mine trace=" + chain: {"data", "mine"}} {
+		var text strings.Builder
+		if slog.New(NewLogHandler(slog.NewTextHandler(&text, nil))).InfoContext(ctx, "work", says...); !strings.HasSuffix(text.String(), " msg=work"+expected+"\n") {
+			t.Error(text.String())
+		}
+	}
+}
+
 // One is made of another, and that one stays as it is.
 func TestTwoLoggersOfOneGroupKeepWhatIsTheirs(t *testing.T) {
 	t.Parallel()
 	var text strings.Builder
 	group := slog.New(NewLogHandler(slog.NewTextHandler(&text, nil))).WithGroup("shelf").With("a", 1).With("b", 2)
 	one, other := group.With("c", 3), group.With("d", 4)
-	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{"/a", chain})
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{method: "/a", trace: chain})
 	for expected, log := range map[string]*slog.Logger{" shelf.a=1 shelf.b=2 shelf.c=3\n": one, " shelf.a=1 shelf.b=2 shelf.d=4\n": other} {
 		text.Reset()
 		if log.InfoContext(ctx, "work"); !strings.HasSuffix(text.String(), " trace="+chain+expected) {
@@ -188,7 +200,7 @@ func TestALineIsNotChangedForOthers(t *testing.T) {
 	for number := range 10 {
 		line.AddAttrs(slog.Int("a", number))
 	}
-	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{"/a", chain})
+	ctx := context.WithValue(context.Background(), inLogKey{}, inLog{method: "/a", trace: chain})
 	if err := errors.Join(handler.Handle(ctx, line), handler.Handle(ctx, line)); err != nil {
 		t.Fatal(err)
 	}

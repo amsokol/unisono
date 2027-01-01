@@ -6,16 +6,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures_util::future::join_all;
 use loans_api::{LendBookRequest, LoansServiceClient};
 use reqwest::{Method, header::ACCEPT};
 use serde_json::{Value, json};
 use tokio::time::sleep;
-use unisono_telemetry::test_support::{Behaviour, Collector, Line, Step};
+use unisono_telemetry::test_support::{Behaviour, Collector, Line};
 
 use crate::{
-    FIND_BOOKS, GET_BOOK, LEND_BOOK, LIST_LOANS, LIST_NEW_LOANS, LIST_RETURNED_BOOKS, NOVEL,
-    TAKE_COPY,
+    FIND_BOOKS, GET_BOOK, LEND_BOOK, LIST_LOANS, NOVEL, TAKE_COPY,
     programs::{FORMS, Form, Library, Reply, ends},
     protocols::configs,
 };
@@ -84,6 +82,12 @@ fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
     } else {
         steps.push(format!("    {books} server {TAKE_COPY}{take}"));
     }
+    // The letters are there too, and have subscribed to each loan that begins.
+    if form == Form::Together && lend.is_empty() {
+        steps.push(format!(
+            "  {loans} consumer process library.loans.v1.NewLoan"
+        ));
+    }
     steps
 }
 
@@ -122,8 +126,9 @@ async fn a_call_is_one_chain_through_all_programs_with_its_lines() {
             let first = steps.iter().filter(|step| step.parent == CALLER);
             assert_eq!(first.count(), 1, "{form:?} {how}");
 
-            // The log has a line for each call that comes to a method, and it belongs to its step.
-            let methods = steps.iter().filter(|step| step.kind == "server");
+            // The log has a line for each call that comes to a method, and for each message that comes to
+            // a subscriber, and it belongs to its step.
+            let methods = steps.iter().filter(|step| step.kind != "client");
             let methods = methods.filter(|step| step.name != "POST /mcp");
             let methods: BTreeSet<_> = methods.map(|step| &step.id).collect();
             let of_chain = |collector: &Collector| {
@@ -137,53 +142,16 @@ async fn a_call_is_one_chain_through_all_programs_with_its_lines() {
             assert_eq!(lines.len(), methods.len(), "{form:?} {how}");
             for line in lines {
                 let step = steps.iter().find(|step| step.id == line.step).unwrap();
-                assert_eq!(line.text, "answered", "{form:?} {how}");
-                assert_eq!(line.fields["rpc.method"], step.name, "{form:?} {how}");
+                let (text, of) = if step.kind == "consumer" {
+                    ("received", "messaging.destination.name")
+                } else {
+                    ("answered", "rpc.method")
+                };
+                assert_eq!(line.text, text, "{form:?} {how}");
+                assert_eq!(line.fields[of], step.attributes[of], "{form:?} {how}");
             }
         }
     }
-}
-
-/// Nobody calls a listener, so what it does begins a chain. What it asks and what it does then is in it.
-#[tokio::test]
-async fn what_a_listener_hears_is_a_chain_through_all_programs() {
-    join_all(FORMS.map(async |form| {
-        let collector = Collector::start().await;
-        let mut library = Library::ready(form, &collector).await;
-        library.start_the_notices(form).await;
-        let [notices, loans, books] = match form {
-            Form::Together => ["library"; 3],
-            Form::Apart | Form::ApartOver(_) => ["notices", "loans", "books"],
-        };
-        for (source, event, method) in [
-            (loans, "loan.begun", LIST_NEW_LOANS),
-            (books, "book.returned", LIST_RETURNED_BOOKS),
-        ] {
-            let mut expected = vec![
-                format!("{notices} consumer hear {event}"),
-                format!("  {notices} client {method}"),
-            ];
-            if form == Form::ApartOver("mcp") {
-                expected.push(format!("    {source} server POST /mcp"));
-                expected.push(format!("      {source} server {method}"));
-            } else {
-                expected.push(format!("    {source} server {method}"));
-            }
-            if event == "loan.begun" {
-                let may = format!("{source} client POST /access/v1/evaluation");
-                let depth = expected.last().unwrap().find(source).unwrap() + 2;
-                expected.push(format!("{}{may}", " ".repeat(depth)));
-            }
-            let seen = |collector: &Collector| {
-                let steps = collector.steps().into_iter();
-                let mut rounds = steps.filter(|step| step.name == format!("hear {event}"));
-                rounds.find(|step| collector.chain(&step.chain) == expected)
-            };
-            let round = collector.until(seen).await;
-            assert_eq!(round.parent, "", "{form:?} {event}");
-        }
-    }))
-    .await;
 }
 
 #[tokio::test]
@@ -428,12 +396,7 @@ async fn nobody_waits_for_a_collector_that_is_slow() {
     collector.behave(Behaviour::Slow(Duration::from_secs(1)));
     let library = Library::ready(Form::Together, &collector).await;
     takes_no_longer(&library, Form::Together).await;
-    // The chains of what a listener hears have numbers by chance.
-    let is_ours = |step: &&Step| step.chain.starts_with("00000000");
-    let all = |collector: &Collector| {
-        let steps = collector.steps();
-        (steps.iter().filter(is_ours).count() == 800).then_some(())
-    };
+    let all = |collector: &Collector| (collector.steps().len() == 1000).then_some(());
     collector.until(all).await;
 }
 
@@ -442,7 +405,7 @@ async fn what_was_lost_is_told_when_the_collector_is_back() {
     let collector = Collector::start().await;
     // After some others, such as 503, it would be sent again within the next seconds.
     collector.behave(Behaviour::Refuses(400));
-    let library = Library::ready(Form::Apart, &collector).await;
+    let library = Library::ready(Form::Together, &collector).await;
     let input = json!({ "bookId": NOVEL });
     let lend = async |number| {
         library
@@ -451,25 +414,22 @@ async fn what_was_lost_is_told_when_the_collector_is_back() {
             .good()
     };
     lend(1).await;
-    let lost = async || {
-        let says = |log: String| log.contains("does not take them") && log.contains("steps");
-        let all = ["books", "loans"].map(|program| says(library.log(program)));
-        (all == [true; 2]).then_some(())
-    };
-    until(lost).await;
+    collector
+        .until(|collector| collector.raw().contains("/v1/traces").then_some(()))
+        .await;
     collector.behave(Behaviour::Good);
     lend(2).await;
-    let expected = lent(Form::Apart, ["", ""]);
+    let expected = lent(Form::Together, ["", ""]);
     let seen = |collector: &Collector| (collector.chain(&chain(2).0) == expected).then_some(());
     collector.until(seen).await;
     assert_eq!(collector.chain(&chain(1).0), [""; 0]);
     let again = until(async || {
-        let log = library.log("loans");
+        let log = library.log("library");
         let mut lines = log.lines().map(str::to_owned);
         lines.find(|line| line.contains("takes them again") && line.contains("steps"))
     });
     let again = again.await;
-    assert!(again.contains("lost=3"), "{again}");
+    assert!(again.contains("lost=5"), "{again}");
     // What the way to the collector has to say does not go that way.
     assert!(!collector.raw().contains("collector"));
 }
@@ -491,7 +451,7 @@ async fn a_program_sends_the_last_of_it_when_it_is_told_to_stop() {
             .iter()
             .filter(|line| line.chain == chain)
             .count(),
-        2
+        3
     );
 }
 

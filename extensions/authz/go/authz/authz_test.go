@@ -94,12 +94,11 @@ func contract(t *testing.T, change func(lend, list *descriptorpb.MethodOptions))
 		}
 		list := options["ListLoans"]
 		change(options["LendBook"], list)
-		for _, other := range []string{"ReturnBook", "ListNewLoans"} {
-			for _, option := range []protoreflect.ExtensionType{authv1.E_Callers, authzv1.E_ToCall, authzv1.E_ToSee} {
-				proto.ClearExtension(options[other], option)
-				if proto.HasExtension(list, option) {
-					proto.SetExtension(options[other], option, proto.GetExtension(list, option))
-				}
+		other := options["ReturnBook"]
+		for _, option := range []protoreflect.ExtensionType{authv1.E_Callers, authzv1.E_ToCall, authzv1.E_ToSee} {
+			proto.ClearExtension(other, option)
+			if proto.HasExtension(list, option) {
+				proto.SetExtension(other, option, proto.GetExtension(list, option))
 			}
 		}
 	})

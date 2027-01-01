@@ -16,8 +16,8 @@ import (
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	"github.com/amsokol/unisono/example/journal/go/journal"
+	lettersv1 "github.com/amsokol/unisono/example/letters/api/generated/go/library/letters/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
-	noticesv1 "github.com/amsokol/unisono/example/notices/api/generated/go/library/notices/v1"
 	"github.com/amsokol/unisono/extensions/auth/go/auth"
 	"github.com/amsokol/unisono/extensions/authz/go/authz"
 	"github.com/amsokol/unisono/extensions/telemetry/go/telemetry"
@@ -40,7 +40,7 @@ type Arguments struct {
 }
 
 // A Work puts the components together and says which of them are open.
-type Work func(program *unisono.Program, arguments *Arguments) (open []*unisono.Component, err error)
+type Work func(program *unisono.Program) (open []*unisono.Component, err error)
 
 const version = "0.0.0"
 
@@ -120,13 +120,13 @@ func Open(name string, arguments *Arguments, written *journal.Journal, extension
 		return nil, nil, err
 	}
 	program, err := unisono.NewProgram(name, version,
-		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract(), noticesv1.UnisonoContract()},
+		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract(), lettersv1.UnisonoContract()},
 		// The rights behind the check, so that nobody is asked about a book whose number is none.
 		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck(), rights))
 	if err != nil {
 		return nil, nil, err
 	}
-	open, err := work(program, arguments)
+	open, err := work(program)
 	if err != nil {
 		return nil, nil, err
 	}

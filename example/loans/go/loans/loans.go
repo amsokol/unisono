@@ -3,10 +3,7 @@ package loans
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,35 +14,25 @@ import (
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
 	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	"github.com/amsokol/unisono/extensions/auth/go/auth"
+	"github.com/amsokol/unisono/library/go/unisono"
 )
 
-// What whoever calls has not said. The contract tells of it.
-const (
-	// usually is for how many days a book is lent.
-	usually = 14
-	// usuallyTold is how many new loans are told at once.
-	usuallyTold = 100
-)
+// usually is for how many days a book is lent when whoever calls does not say it. The contract tells of it.
+const usually = 14
 
 // Desk is where books are lent.
 type Desk struct {
 	copies booksv1.CopiesServiceClient
-	// begun is when the program has started. All stands in memory, so the numbers begin anew then, and this tells the
-	// marks and the events of now from those that somebody has from before.
-	begun int64
+	lent   unisono.Publisher[*loansv1.NewLoan]
 
 	mu sync.Mutex
 	// By the one who has the books. Nobody changes a loan.
 	loans map[string][]*loansv1.Loan
-	// Every loan that has begun, in that order. The mark after one is its place here, and 0 stands before all.
-	all []*loansv1.NewLoan
 }
 
-// NewDesk gives a desk without loans, with the way to the books.
-func NewDesk(books *connect.Client) *Desk {
-	return &Desk{
-		copies: booksv1.NewCopiesServiceClient(books), begun: time.Now().UnixMilli(), loans: map[string][]*loansv1.Loan{},
-	}
+// NewDesk gives a desk without loans, with the way to the books. It publishes each loan that begins.
+func NewDesk(books *connect.Client, lent unisono.Publisher[*loansv1.NewLoan]) *Desk {
+	return &Desk{copies: booksv1.NewCopiesServiceClient(books), lent: lent, loans: map[string][]*loansv1.Loan{}}
 }
 
 // Loans is the service for readers.
@@ -76,12 +63,8 @@ func (d *Desk) LendBook(ctx context.Context, request *loansv1.LendBookRequest) (
 		Title:  proto.String(taken.GetBook().GetTitle()),
 		Due:    &timestamppb.Timestamp{Seconds: time.Now().Add(days * 24 * time.Hour).Unix()},
 	}.Build()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.loans[reader.ID] = append(d.loans[reader.ID], loan)
-	d.all = append(d.all, loansv1.NewLoan_builder{
-		EventId: proto.String("loan-" + d.mark(len(d.all)+1)), HappenedAt: timestamppb.Now(), Reader: &reader.ID, Loan: loan,
-	}.Build())
+	d.begin(reader.ID, loan)
+	d.lent.Publish(ctx, loansv1.NewLoan_builder{Reader: &reader.ID, Loan: loan}.Build())
 	return loansv1.LendBookResponse_builder{Loan: loan}.Build(), nil
 }
 
@@ -98,12 +81,16 @@ func (d *Desk) ReturnBook(ctx context.Context, request *loansv1.ReturnBookReques
 	}
 	if _, err := d.copies.ReturnCopy(ctx, booksv1.ReturnCopyRequest_builder{Id: proto.String(request.GetBookId())}.Build()); err != nil {
 		// Nobody knows then whether the copy is back. The reader can try again, and at worst it is counted twice.
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		d.loans[reader.ID] = append(d.loans[reader.ID], loan)
+		d.begin(reader.ID, loan)
 		return nil, err
 	}
 	return &loansv1.ReturnBookResponse{}, nil
+}
+
+func (d *Desk) begin(reader string, loan *loansv1.Loan) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.loans[reader] = append(d.loans[reader], loan)
 }
 
 // end takes a loan of this book away from a reader, and gives nil when there is none.
@@ -128,35 +115,4 @@ func (d *Desk) ListLoans(ctx context.Context, _ *loansv1.ListLoansRequest) (*loa
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return loansv1.ListLoansResponse_builder{Loans: slices.Clone(d.loans[reader.ID])}.Build(), nil
-}
-
-// ListNewLoans gives the loans that have begun since the mark that whoever calls has.
-func (d *Desk) ListNewLoans(_ context.Context, request *loansv1.ListNewLoansRequest) (*loansv1.ListNewLoansResponse, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	mark := len(d.all)
-	var events []*loansv1.NewLoan
-	if request.HasAfter() {
-		after, is := d.place(request.GetAfter())
-		if !is {
-			return nil, connect.NewError(connect.CodeOutOfRange, "Nobody knows any more what came after this mark.")
-		}
-		limit := usuallyTold
-		if request.HasLimit() {
-			limit = int(request.GetLimit())
-		}
-		mark = min(mark, after+limit)
-		// Nobody changes one of them.
-		events = slices.Clone(d.all[after:mark])
-	}
-	return loansv1.ListNewLoansResponse_builder{Events: events, Mark: proto.String(d.mark(mark))}.Build(), nil
-}
-
-func (d *Desk) mark(place int) string { return fmt.Sprintf("%d-%d", d.begun, place) }
-
-// place is the one that a mark names, when it is one of now.
-func (d *Desk) place(mark string) (int, bool) {
-	begun, place, _ := strings.Cut(mark, "-")
-	number, err := strconv.Atoi(place)
-	return number, err == nil && begun == strconv.FormatInt(d.begun, 10) && 0 <= number && number <= len(d.all)
 }

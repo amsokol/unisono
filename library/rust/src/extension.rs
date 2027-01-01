@@ -5,7 +5,7 @@ use std::sync::Arc;
 use connectrpc::{ConnectError, Interceptor, RequestHead, async_trait};
 use http::{Extensions, HeaderMap};
 
-use crate::{Follow, Method, Outgoing, Round};
+use crate::{Delivery, Follow, Method, Outgoing};
 
 /// An interceptor of Connect that carries out options of its own.
 ///
@@ -55,12 +55,11 @@ pub trait Extension: Interceptor {
         None
     }
 
-    /// Begins to follow one round of a [listener](crate::Listener): it reads its mark, asks its
-    /// neighbour and does the work that comes of it. Nobody has called, so there is nothing to refuse,
-    /// and the other steps hear nothing of it but of the calls that it makes. There is a round also when
-    /// nothing is new.
-    fn follow_round(&self, round: &mut Round<'_>) -> Option<Box<dyn Follow>> {
-        let _ = round;
+    /// Begins to follow what one [subscriber](crate::Subscriber) does with a message that was published.
+    /// Nobody has called, so there is nothing to refuse, and the other steps hear nothing of it but of the
+    /// calls that the subscriber makes. An extension that breaks here keeps the message from nobody.
+    fn follow_delivery(&self, delivery: &mut Delivery<'_>) -> Option<Box<dyn Follow>> {
+        let _ = delivery;
         None
     }
 

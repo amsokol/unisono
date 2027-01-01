@@ -5,7 +5,8 @@
 mod telemetry {
     use std::{
         future::pending,
-        sync::{Arc, LazyLock, Mutex, mpsc},
+        slice,
+        sync::{Arc, LazyLock, mpsc},
         thread,
         time::Duration,
     };
@@ -13,9 +14,8 @@ mod telemetry {
     use books_api::{
         Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceClient, CopiesServiceExt,
         FindBooksRequest, FindBooksResponse, Genre, GetBookRequest, GetBookResponse,
-        ListOrderDecisionsResponse, ListReturnedBooksRequest, ListReturnedBooksResponse,
-        ReturnCopyRequest, ReturnCopyResponse, TakeCopyRequest, TakeCopyResponse,
-        orders_service::ListOrderDecisions,
+        ListReturnedBooksRequest, ListReturnedBooksResponse, ReturnCopyRequest, ReturnCopyResponse,
+        ReturnedBook, TakeCopyRequest, TakeCopyResponse,
     };
     use connectrpc::{
         ConnectError, Interceptor, RequestContext, RequestHead, Response, Router, ServiceRequest,
@@ -30,10 +30,8 @@ mod telemetry {
     };
     use tracing::{Instrument as _, Span, debug, error, error_span, info, info_span};
     use unisono::{
-        CancellationToken, End, Extension, Follow, InputCheck, Listener, Neighbour, Nobody,
-        Program,
+        End, Extension, Follow, InputCheck, Neighbour, Program, Publisher, Subscriber,
         log::{self, LevelFilter, Log},
-        test_support::stand_in,
     };
     use unisono_auth::{
         Auth, OwnToken,
@@ -47,7 +45,6 @@ mod telemetry {
     const FIND_BOOKS: &str = "library.books.v1.BooksService/FindBooks";
     const GET_BOOK: &str = "library.books.v1.BooksService/GetBook";
     const TAKE_COPY: &str = "library.books.v1.CopiesService/TakeCopy";
-    const LIST_DECISIONS: &str = "library.books.v1.OrdersService/ListOrderDecisions";
 
     /// What stands in the arguments of a function, and is nothing for anybody else.
     const PRIVATE: &str = "somebody@example.test";
@@ -379,48 +376,63 @@ mod telemetry {
         assert_eq!(SENT.0.chain(&of_the_gateway), ["test server POST /mcp"]);
     }
 
-    /// Is told something, breaks at the next thing, and is told to stop at the third.
-    struct Keeps {
-        mark: Mutex<String>,
-        stop: CancellationToken,
+    /// Publishes in each call, but for one that its subscriber makes.
+    struct Publishes(Publisher<ReturnedBook>);
+
+    #[expect(
+        refining_impl_trait,
+        clippy::unused_async_trait_impl,
+        reason = "the answers borrow nothing, and some of them wait for nothing"
+    )]
+    impl CopiesService for Publishes {
+        async fn take_copy(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, TakeCopyRequest>,
+        ) -> ServiceResult<TakeCopyResponse> {
+            Response::ok(TakeCopyResponse::default())
+        }
+
+        async fn return_copy(
+            &self,
+            _: RequestContext,
+            request: ServiceRequest<'_, ReturnCopyRequest>,
+        ) -> ServiceResult<ReturnCopyResponse> {
+            let number = request.id.unwrap_or_default();
+            if number != "again" {
+                let returned = ReturnedBook::default().with_event_id(number);
+                self.0.publish(returned).await;
+            }
+            Response::ok(ReturnCopyResponse {
+                book: book().with_title("A title").into(),
+                ..ReturnCopyResponse::default()
+            })
+        }
     }
 
-    #[expect(clippy::unused_async_trait_impl, reason = "it waits for nothing")]
-    impl Listener<ListOrderDecisions> for Keeps {
+    /// Calls whoever has published, or breaks.
+    struct CallsAgain(CopiesServiceClient<Neighbour>);
+
+    impl Subscriber<ReturnedBook> for CallsAgain {
         type Error = ConnectError;
 
-        fn every(&self) -> Duration {
-            Duration::from_millis(1)
-        }
-
-        async fn mark(&self) -> Result<Option<String>, ConnectError> {
-            Ok(Some(self.mark.lock().unwrap().clone()))
-        }
-
-        async fn heard(
-            &self,
-            _: &str,
-            news: ListOrderDecisionsResponse,
-        ) -> Result<bool, ConnectError> {
-            let mark = news.mark.unwrap();
-            self.mark.lock().unwrap().clone_from(&mark);
-            match &mark[..] {
-                "0+" => error!("at work"),
-                "0++" => return Err(ConnectError::data_loss(PRIVATE)),
-                _ => self.stop.cancel(),
+        async fn receive(&self, returned: &ReturnedBook) -> Result<(), ConnectError> {
+            let number = returned.event_id.as_deref().unwrap_or_default();
+            error!("at {number}");
+            if number == "error" {
+                return Err(ConnectError::data_loss(PRIVATE));
             }
-            Ok(true)
-        }
-
-        async fn begin(&self, _: Option<&str>, _: &str) -> Result<bool, ConnectError> {
-            Ok(false)
+            let again = ReturnCopyRequest::default().with_id("again");
+            self.0.return_copy(again).await?;
+            Ok(())
         }
     }
 
-    /// Nobody has called, so each round begins a chain, also when the listener was begun in the step of
-    /// something else.
+    /// It belongs to the call in which it was published, and to the chain of that one.
     #[tokio::test]
-    async fn each_round_of_a_listener_is_a_chain_of_its_own() {
+    async fn what_a_subscriber_does_is_a_step_in_the_chain_of_whoever_has_published() {
+        const RETURN_COPY: &str = "library.books.v1.CopiesService/ReturnCopy";
+        const DATA: &str = "library.books.v1.ReturnedBook";
         LazyLock::force(&SENT);
         let extensions: Vec<Arc<dyn Extension>> = vec![
             Arc::new(SENT.1.calls()),
@@ -429,51 +441,51 @@ mod telemetry {
             Arc::new(InputCheck),
         ];
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
-        let orders = program.component(stand_in::<ListOrderDecisions>(|asked| {
-            let mark = asked.after.unwrap() + "+";
-            Ok(ListOrderDecisionsResponse::default().with_mark(mark))
-        }));
-        let orders = program.nearby(&orders.unwrap());
-        let stop = CancellationToken::new();
-        let listener = Keeps {
-            mark: Mutex::new("0".to_owned()),
-            stop: stop.clone(),
-        };
-        let begins = info_span!("begin", otel.kind = "internal");
-        let hears = program.listen_until(stop.cancelled_owned(), &Nobody, &orders, listener);
-        hears.instrument(begins).await.unwrap();
-
-        let line = |text: &'static str| {
-            SENT.0.until(move |collector: &Collector| {
-                collector.lines().into_iter().find(|line| line.text == text)
-            })
-        };
-        let works = line("at work").await;
-        let failed = line("the listener did not do its work").await;
-        let round = "test consumer hear order.decided".to_owned();
-        let asks = [
-            format!("  test client {LIST_DECISIONS}"),
-            format!("    test server {LIST_DECISIONS}"),
+        let publishes = Arc::new(Publishes(program.publisher().unwrap()));
+        let shelf = CopiesServiceExt::register(publishes, Router::new());
+        let shelf = program.nearby(&program.component(shelf).unwrap());
+        let copies = shelf.client(CopiesServiceClient::new);
+        let again = CallsAgain(copies.clone());
+        program.subscribe(&shelf, again).unwrap();
+        let calls = [
+            format!("test client {RETURN_COPY}"),
+            format!("  test server {RETURN_COPY}"),
         ];
-        for (line, round) in [(&works, round.clone()), (&failed, round + " data_loss!")] {
-            assert_eq!(line.fields["rpc.method"], LIST_DECISIONS, "{line:?}");
-            let (steps, _) = sent(&line.chain, 3, 0).await;
-            assert_eq!(
-                SENT.0.chain(&line.chain),
-                [&[round], &asks[..]].concat(),
-                "{line:?}"
-            );
-            let hears = steps.iter().find(|step| step.kind == "consumer").unwrap();
-            assert_eq!((&hears.id, &hears.parent[..]), (&line.step, ""));
+        let does = format!("    test consumer process {DATA}");
+        let inside = calls.clone().map(|step| format!("      {step}"));
+        for (number, expected) in [
+            (
+                "well",
+                [&calls[..], slice::from_ref(&does), &inside].concat(),
+            ),
+            ("error", [&calls[..], &[does + "!"]].concat()),
+        ] {
+            let request = ReturnCopyRequest::default().with_id(number);
+            copies.return_copy(request).await.unwrap();
+            program.delivered().await;
+            let text = format!("at {number}");
+            let find = |collector: &Collector| {
+                let mut lines = collector.lines().into_iter();
+                lines.find(|line| line.text == text)
+            };
+            let line = SENT.0.until(find).await;
+            assert_eq!(line.fields["messaging.destination.name"], DATA);
+            assert!(!line.fields.contains_key("rpc.method"), "{line:?}");
+            let (steps, _) = sent(&line.chain, expected.len(), 0).await;
+            assert_eq!(SENT.0.chain(&line.chain), expected);
+            let does = steps.iter().find(|step| step.kind == "consumer").unwrap();
+            assert_eq!(does.id, line.step);
             for (name, value) in [
-                ("rpc.method", LIST_DECISIONS),
                 ("messaging.system.name", "unisono"),
-                ("messaging.operation.name", "hear"),
+                ("messaging.operation.name", "process"),
                 ("messaging.operation.type", "process"),
-                ("messaging.destination.name", "order.decided"),
+                ("messaging.destination.name", DATA),
+                ("code.function.name", "telemetry::telemetry::CallsAgain"),
             ] {
-                assert_eq!(hears.attributes[name], value);
+                assert_eq!(does.attributes[name], value);
             }
+            let why = does.attributes.get("error.type").map(String::as_str);
+            assert_eq!(why, (number == "error").then_some("data_loss"));
         }
         assert!(!SENT.0.raw().contains(PRIVATE));
     }

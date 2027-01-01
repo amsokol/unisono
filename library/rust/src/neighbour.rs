@@ -210,9 +210,9 @@ impl Neighbour {
         Ok(self)
     }
 
-    /// What a client of it has to know.
-    pub(crate) fn config(&self) -> &ClientConfig {
-        &self.config
+    /// Whether the component is one of this program.
+    pub(crate) fn is_in(&self, program: &Program) -> bool {
+        matches!(&self.place, Place::Here(component) if Arc::ptr_eq(&component.methods, &program.methods))
     }
 
     /// The generated client of a service that the neighbour has. Leave its form as it is: an

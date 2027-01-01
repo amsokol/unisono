@@ -19,7 +19,7 @@ use opentelemetry_sdk::{
 };
 use tracing::{Span, error, info_span};
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
-use unisono::{End, Extension, Follow, Open, Outgoing, Round, log::Trace};
+use unisono::{Delivery, End, Extension, Follow, Open, Outgoing, log::Trace};
 
 /// The extension that makes a step of each call: of one that the program answers, wherever it comes
 /// from, and of one that goes out to a neighbour. [`Telemetry::calls`](crate::Telemetry::calls) gives
@@ -135,7 +135,7 @@ impl Extension for Calls {
         if let Some(brought) = brought {
             span.add_link(step(&brought).span().span_context().clone());
         }
-        let (step, place) = Step::of(span, Kind::Call)?;
+        let (step, place) = Step::of(span, Is::Answered)?;
         head.extensions_mut().insert(place);
         Some(Box::new(step))
     }
@@ -153,50 +153,53 @@ impl Extension for Calls {
             server.address = host,
             server.port = port,
         );
-        let (step, place) = Step::of(span, Kind::GoesOut)?;
+        let (step, place) = Step::of(span, Is::Made)?;
         place.write(call.headers);
         Some(Box::new(step))
     }
 
-    /// It begins a chain: what has begun the listener is long over. The step is named like those of
-    /// messages: <https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/>.
-    fn follow_round(&self, round: &mut Round<'_>) -> Option<Box<dyn Follow>> {
-        const HEAR: &str = "hear";
-        let method = round.method.path.trim_start_matches('/');
+    /// The step of what one subscriber does with a message, in that of whoever has published it. It is
+    /// named like those of messages:
+    /// <https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/>.
+    fn follow_delivery(&self, delivery: &mut Delivery<'_>) -> Option<Box<dyn Follow>> {
+        const DOES: &str = "process";
+        const IS: &str = "messaging.destination.name";
         let span = info_span!(
-            "round",
-            otel.name = format!("{HEAR} {}", round.event),
+            "delivery",
+            otel.name = format!("{DOES} {}", delivery.data),
             otel.kind = "consumer",
-            rpc.method = method,
             messaging.system.name = "unisono",
-            messaging.operation.name = HEAR,
-            messaging.operation.type = "process",
-            messaging.destination.name = round.event,
+            messaging.operation.name = DOES,
+            messaging.operation.type = DOES,
+            { IS } = delivery.data,
+            code.function.name = delivery.subscriber,
         );
-        let name = Name(KeyValue::new("rpc.method", method.to_owned()));
+        let belongs = delivery.known.get().map_or_else(Context::new, step);
         // It fails only when nobody takes the steps, and then `of` says so.
-        let _ = span.set_parent(Context::new().with_value(name));
-        let (step, place) = Step::of(span, Kind::Round)?;
-        round.known.insert(place);
+        let _ = span.set_parent(belongs.with_value(Name(KeyValue::new(IS, delivery.data))));
+        let (step, place) = Step::of(span, Is::Delivery)?;
+        delivery.known.insert(place);
         Some(Box::new(step))
     }
 }
 
-/// What a step is of.
-enum Kind {
-    Call,
-    GoesOut,
-    Round,
-}
-
-/// The step of one call, or of one round of a listener.
+/// The step of one call, or of one message that comes to a subscriber.
 struct Step {
     span: Span,
-    kind: Kind,
+    is: Is,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Is {
+    /// A call that the program answers.
+    Answered,
+    /// One that it makes.
+    Made,
+    Delivery,
 }
 
 impl Step {
-    fn of(span: Span, kind: Kind) -> Option<(Self, Trace)> {
+    fn of(span: Span, is: Is) -> Option<(Self, Trace)> {
         static NOBODY: Once = Once::new();
         let Some(place) = place(&span.context()) else {
             NOBODY.call_once(|| {
@@ -207,16 +210,15 @@ impl Step {
             });
             return None;
         };
-        Some((Self { span, kind }, place))
+        Some((Self { span, is }, place))
     }
 
     /// Whether the step has failed. One that answers has done well also when it says no: that there
-    /// is no such book is no fault of the program. So has a listener that is told to stop.
+    /// is no such book is no fault of the program. For one that calls and for a subscriber every error
+    /// counts.
     fn is_broken(&self, code: ErrorCode) -> bool {
-        match self.kind {
-            Kind::GoesOut => true,
-            Kind::Round => code != ErrorCode::Canceled,
-            Kind::Call => matches!(
+        self.is != Is::Answered
+            || matches!(
                 code,
                 ErrorCode::Unknown
                     | ErrorCode::DeadlineExceeded
@@ -224,8 +226,7 @@ impl Step {
                     | ErrorCode::Internal
                     | ErrorCode::Unavailable
                     | ErrorCode::DataLoss
-            ),
-        }
+            )
     }
 }
 
@@ -236,7 +237,9 @@ impl Follow for Step {
 
     fn ended(self: Box<Self>, how: End<'_>) {
         if let Some(code) = how.code() {
-            self.span.set_attribute("rpc.status_code", code.as_str());
+            if self.is != Is::Delivery {
+                self.span.set_attribute("rpc.status_code", code.as_str());
+            }
             if self.is_broken(code) {
                 self.span.set_attribute("error.type", code.as_str());
                 self.span.set_status(Status::error(""));
@@ -249,21 +252,9 @@ impl Follow for Step {
 
 #[cfg(test)]
 mod tests {
-    use connectrpc::ErrorCode;
     use http::Uri;
-    use tracing::Span;
 
-    use super::{Kind, Step, port};
-
-    #[test]
-    fn a_listener_that_is_told_to_stop_has_done_well() {
-        let step = Step {
-            span: Span::none(),
-            kind: Kind::Round,
-        };
-        assert!(!step.is_broken(ErrorCode::Canceled));
-        assert!(step.is_broken(ErrorCode::NotFound));
-    }
+    use super::port;
 
     #[test]
     fn a_step_names_the_port_that_the_address_leaves_out() {

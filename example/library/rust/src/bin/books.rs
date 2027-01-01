@@ -20,7 +20,7 @@ async fn main() -> ExitCode {
 async fn start(arguments: &Arguments, telemetry: Option<Telemetry>) -> Result<(), Failed> {
     let stop = told_to_stop();
     let (program, where_to_sign_in) = program("books", arguments, telemetry).await?;
-    let shelf = Shelf::new();
+    let shelf = Shelf::new(program.publisher()?);
     let books = program.component(shelf.books())?;
     let copies = program.component(shelf.copies())?;
     let orders = program.component(Orders::service())?;

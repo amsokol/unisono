@@ -91,7 +91,7 @@ func withTexts(said []slog.Attr) []slog.Attr {
 
 type nameKey struct{}
 
-// names says in each line of which call it is, also to whoever reads the line alone, by the name that OpenTelemetry has
+// names says in each line of which call it is, or of which message, also to whoever reads the line alone, by the name that OpenTelemetry has
 // for it.
 type names struct{}
 
@@ -104,7 +104,7 @@ func (names) OnEmit(ctx context.Context, line *sdklog.Record) error {
 	said, path, number := make([]attribute.KeyValue, 0, line.AttributesLen()+1), name.Value.String(), line.TraceID().String()
 	line.WalkAttributes(func(one attribute.KeyValue) bool {
 		switch text := one.Value.String(); {
-		case one.Key == "method" && (text == path || text == "/"+path):
+		case (one.Key == "method" || one.Key == "data") && (text == path || text == "/"+path):
 		case one.Key == "trace" && text == number:
 		default:
 			said = append(said, one)

@@ -7,8 +7,8 @@ modules:
   # The contracts of the example, and the option of its journal.
   - path: example/books/api/proto
   - path: example/journal/proto
+  - path: example/letters/api/proto
   - path: example/loans/api/proto
-  - path: example/notices/api/proto
   # The protos of others, put there by `mise run protos`; not linted.
   - path: .cache/proto
 lint:
@@ -34,5 +34,9 @@ breaking:
     - PACKAGE
     # Our own: the errors, the limits, the tools, the events, who may call.
     - UNISONO_BREAKING
+  ignore_only:
+    # Until the next release: an event no longer says in the contract how it is delivered.
+    FIELD_NO_DELETE:
+      - proto/unisono/mcp/v1/tool.proto
 plugins:
   - plugin: target/plugins/buf-plugin-unisono

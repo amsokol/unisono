@@ -22,17 +22,17 @@ func (p *Program) panics(next connect.ServerFunc) connect.ServerFunc {
 			if recover() == nil {
 				return
 			}
-			logPanic(ctx, spec.Procedure)
+			logPanic(ctx, "method", spec.Procedure)
 			err = connect.NewError(connect.CodeInternal, "The method broke.")
 		}()
 		return next(ctx, spec, stream)
 	}
 }
 
-// logPanic is asked while a panic is caught.
-func logPanic(ctx context.Context, path string) {
+// logPanic is asked while a panic is caught: at a method, or at data that were published.
+func logPanic(ctx context.Context, at, name string) {
 	slog.ErrorContext(ctx, "a panic, which is a mistake in the code",
-		"part", "unisono/panic", "method", path, "place", placeOfPanic())
+		"part", "unisono/panic", at, name, "place", placeOfPanic())
 }
 
 // placeOfPanic is asked while the panic is caught. Below the function of Go that panics may come more of

@@ -16,7 +16,7 @@ mod start {
     use http::Uri;
     use journal::Journal;
     use serde_json::Value;
-    use unisono::{Contract, Extension, InputCheck, Program, StartError};
+    use unisono::{Contract, Extension, InputCheck, Program, Publisher, StartError};
     use unisono_auth::{Auth, Settings};
     use unisono_authz::Authz;
 
@@ -204,7 +204,7 @@ mod start {
     async fn a_component_whose_contract_the_program_was_not_given() {
         let extensions = vec![journal().await, auth()];
         let program = program(&[loans_api::CONTRACT], extensions).unwrap();
-        let unknown = why(program.component(Shelf::new().books()));
+        let unknown = why(program.component(Shelf::new(Publisher::default()).books()));
         let expected = "The program does not know the contract of library.books.v1.BooksService/";
         assert!(unknown.starts_with(expected), "{unknown}");
     }
@@ -212,7 +212,9 @@ mod start {
     #[tokio::test]
     async fn two_methods_that_would_be_one_tool() {
         let program = program(&CONTRACTS, vec![journal().await, auth()]).unwrap();
-        let books = program.component(Shelf::new().books()).unwrap();
+        let books = program
+            .component(Shelf::new(Publisher::default()).books())
+            .unwrap();
         let twice = why(program.open(&[books.clone(), books]));
         let expected = "Two methods would be one tool of MCP: FindBooks";
         assert_eq!(twice, expected);
@@ -271,7 +273,9 @@ mod start {
             // Behind the address of the neighbour it could even make that of somebody else.
             assert_eq!(why(neighbour.clone().over_mcp(wrong)), expected);
         }
-        let books = program.component(Shelf::new().books()).unwrap();
+        let books = program
+            .component(Shelf::new(Publisher::default()).books())
+            .unwrap();
         let of_a_method = "/library.books.v1.BooksService/GetBook";
         let there = program.with_mcp_at(of_a_method).unwrap();
         let refused = why(there.open(&[books]));

@@ -1,0 +1,31 @@
+[package]
+name = "letters"
+description = "The logic of the letters to the readers, which has subscribed to the books and to the loans"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+books-api.workspace = true
+letters-api.workspace = true
+loans-api.workspace = true
+unisono.workspace = true
+unisono-auth.workspace = true
+
+buffa-types.workspace = true
+connectrpc.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+journal.workspace = true
+unisono = { workspace = true, features = ["test_support"] }
+unisono-auth = { workspace = true, features = ["test_support"] }
+
+http.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

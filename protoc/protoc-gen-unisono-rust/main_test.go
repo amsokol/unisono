@@ -8,13 +8,10 @@ import (
 
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
 
 	"github.com/amsokol/unisono/protoc/contract"
-	"github.com/amsokol/unisono/protoc/description"
 )
 
 // Cargo formats the root of the crate as the application has set it, and no other file that is
@@ -190,52 +187,6 @@ func TestTheModuleOfAService(t *testing.T) {
 	} {
 		if got := moduleOf(service); got != module {
 			t.Errorf("%s has the module %s, and not %s", service, got, module)
-		}
-	}
-}
-
-// A field that says whether it is there is an Option in Rust, and another one is none.
-func TestAnEventWhoseFieldsSayWhetherTheyAreThereOrNot(t *testing.T) {
-	t.Parallel()
-	for presence, lines := range map[string][]string{
-		"EXPLICIT": {
-			`question.after.is_none() && question.limit.is_none()`,
-			`question.after = after.map(::core::convert::Into::into);`,
-			`question.limit = ::core::option::Option::Some(limit);`,
-			`(news.events.len(), news.mark.as_deref().unwrap_or_default())`,
-		},
-		"IMPLICIT": {
-			`question.after.is_empty() && question.limit == 0`,
-			`question.after = after.unwrap_or_default().to_owned();`,
-			`question.limit = limit;`,
-			`(news.events.len(), news.mark.as_str())`,
-		},
-	} {
-		file := &descriptorpb.FileDescriptorProto{}
-		if err := prototext.Unmarshal([]byte(`
-			name: "desk.proto" package: "library.desk.v1" syntax: "editions" edition: EDITION_2024
-			options { features { field_presence: `+presence+` } }
-			message_type {
-				name: "Said"
-				field { name: "after" number: 1 type: TYPE_STRING label: LABEL_OPTIONAL }
-				field { name: "limit" number: 2 type: TYPE_INT32 label: LABEL_OPTIONAL }
-				field { name: "events" number: 3 type: TYPE_STRING label: LABEL_REPEATED }
-				field { name: "mark" number: 4 type: TYPE_STRING label: LABEL_OPTIONAL }
-			}`), file); err != nil {
-			t.Fatal(err)
-		}
-		made, err := protodesc.NewFile(file, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		field := made.Messages().Get(0).Fields().ByName
-		written := listened("ListQuestions", &description.Event{
-			Name: "question.asked", Most: 50, After: field("after"), Limit: field("limit"), Events: field("events"), Mark: field("mark"),
-		})
-		for _, line := range append(lines, `impl ::unisono::Event for ListQuestions`, `NAME: &'static str = "question.asked";`, `MOST: u32 = 50;`) {
-			if !strings.Contains(written, line) {
-				t.Errorf("%s: %s stands not in\n%s", presence, line, written)
-			}
 		}
 	}
 }

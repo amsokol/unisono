@@ -29,8 +29,6 @@ const (
 	LoansServiceReturnBookProcedure = "/library.loans.v1.LoansService/ReturnBook"
 	// LoansServiceListLoansProcedure is the procedure name of the LoansService's ListLoans RPC.
 	LoansServiceListLoansProcedure = "/library.loans.v1.LoansService/ListLoans"
-	// LoansServiceListNewLoansProcedure is the procedure name of the LoansService's ListNewLoans RPC.
-	LoansServiceListNewLoansProcedure = "/library.loans.v1.LoansService/ListNewLoans"
 )
 
 var (
@@ -56,14 +54,6 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
-	loansServiceListNewLoansSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType:       connect.StreamTypeUnary,
-			Schema:           File_library_loans_v1_loans_proto.Services().ByName("LoansService").Methods().ByName("ListNewLoans"),
-			Procedure:        LoansServiceListNewLoansProcedure,
-			IdempotencyLevel: connect.IdempotencyNoSideEffects,
-		}
-	})
 )
 
 // LoansServiceClient is a client for the library.loans.v1.LoansService service.
@@ -74,9 +64,6 @@ type LoansServiceClient interface {
 	ReturnBook(context.Context, *ReturnBookRequest) (*ReturnBookResponse, error)
 	// The books that whoever calls has now.
 	ListLoans(context.Context, *ListLoansRequest) (*ListLoansResponse, error)
-	// Tells who has got which book. It is for the other parts of the library: it says what people read, so
-	// whoever asks needs a permission for it, and no agent hears of it.
-	ListNewLoans(context.Context, *ListNewLoansRequest) (*ListNewLoansResponse, error)
 }
 
 // NewLoansServiceClient constructs a client for the library.loans.v1.LoansService service. Multiple
@@ -93,9 +80,6 @@ type LoansServiceHandler interface {
 	ReturnBook(context.Context, *ReturnBookRequest) (*ReturnBookResponse, error)
 	// The books that whoever calls has now.
 	ListLoans(context.Context, *ListLoansRequest) (*ListLoansResponse, error)
-	// Tells who has got which book. It is for the other parts of the library: it says what people read, so
-	// whoever asks needs a permission for it, and no agent hears of it.
-	ListNewLoans(context.Context, *ListNewLoansRequest) (*ListNewLoansResponse, error)
 }
 
 // RegisterLoansServiceHandler registers svc as the library.loans.v1.LoansService implementation on
@@ -106,7 +90,6 @@ func RegisterLoansServiceHandler(server *connect.Server, svc LoansServiceHandler
 		connect.Method{Spec: loansServiceLendBookSpec(), Handler: adapter.lendBook},
 		connect.Method{Spec: loansServiceReturnBookSpec(), Handler: adapter.returnBook},
 		connect.Method{Spec: loansServiceListLoansSpec(), Handler: adapter.listLoans},
-		connect.Method{Spec: loansServiceListNewLoansSpec(), Handler: adapter.listNewLoans},
 	)
 }
 
@@ -123,10 +106,6 @@ func (UnimplementedLoansServiceHandler) ReturnBook(context.Context, *ReturnBookR
 
 func (UnimplementedLoansServiceHandler) ListLoans(context.Context, *ListLoansRequest) (*ListLoansResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "library.loans.v1.LoansService.ListLoans is not implemented")
-}
-
-func (UnimplementedLoansServiceHandler) ListNewLoans(context.Context, *ListNewLoansRequest) (*ListNewLoansResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "library.loans.v1.LoansService.ListNewLoans is not implemented")
 }
 
 type loansServiceClient struct {
@@ -152,14 +131,6 @@ func (c *loansServiceClient) ReturnBook(ctx context.Context, req *ReturnBookRequ
 func (c *loansServiceClient) ListLoans(ctx context.Context, req *ListLoansRequest) (*ListLoansResponse, error) {
 	var res ListLoansResponse
 	if err := c.client.CallUnary(ctx, loansServiceListLoansSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *loansServiceClient) ListNewLoans(ctx context.Context, req *ListNewLoansRequest) (*ListNewLoansResponse, error) {
-	var res ListNewLoansResponse
-	if err := c.client.CallUnary(ctx, loansServiceListNewLoansSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -197,18 +168,6 @@ func (h loansServiceHandler) listLoans(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.ListLoans(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h loansServiceHandler) listNewLoans(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req ListNewLoansRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.ListNewLoans(ctx, &req)
 	if err != nil {
 		return err
 	}

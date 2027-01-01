@@ -6,11 +6,12 @@ How the framework is made, how it is used, and why it is so. What comes next is 
 
 1. **Connect RPC is the base.** What it, proto, buf or protovalidate already do, the framework does not do again.
 2. **The contract is all that one component knows of another.** Never its code, not even in one program.
-3. **MCP is a protocol like the others.** The logic does not know of it. A contract only marks the methods that are made for an agent.
-4. **There is one way of a call.** Inside of a program it is the same request as over the network, and all extensions see it.
-5. **A promise that nobody keeps stops the program at the start:** an option without an extension that carries it out.
-6. **Nothing is opened in silence.** A program names the components that are open, and every address that is not a method is named [below](#the-addresses).
-7. **The framework knows no application,** and an application changes nothing in it for an extension of its own.
+3. **How two components talk is their own affair.** unisono is the contract, the transports and the extensions. What a message means, which fields it has and what one component does because of another is the protocol of the components, and unisono neither lays it down nor looks at it. HTTP does not say which fields a request has, and [a subscription](#a-component-subscribes-to-another-one) does not say what is in the data.
+4. **MCP is a protocol like the others.** The logic does not know of it. A contract only marks the methods that are made for an agent.
+5. **There is one way of a call.** Inside of a program it is the same request as over the network, and all extensions see it.
+6. **A promise that nobody keeps stops the program at the start:** an option without an extension that carries it out.
+7. **Nothing is opened in silence.** A program names the components that are open, and every address that is not a method is named [below](#the-addresses).
+8. **The framework knows no application,** and an application changes nothing in it for an extension of its own.
 
 ## A contract
 
@@ -26,15 +27,14 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 | `(unisono.mcp.v1.tool)`        | the method is a tool for an agent                          | [MCP](#mcp)                           |
 | `(unisono.mcp.v1.goes_on_in)`  | the work goes on after the answer, and which method tells how it stands | [MCP](#mcp)              |
 | `(unisono.mcp.v1.goes_on)`     | at this value of an enum the work goes on                  | [MCP](#mcp)                           |
-| `(unisono.event.v1.tells)`     | the method tells an event, and which one                   | the framework                         |
-| `(unisono.mcp.v1.event)`       | agents can subscribe to the event of the method            | [MCP](#mcp)                           |
+| `(unisono.mcp.v1.event)`       | the method tells an event that an agent can subscribe to   | [MCP](#mcp)                           |
 | your own                       | what your extension needs                                  | your extension                        |
 
 - **A method for neighbours only** stands in a service of its own, and the program does not open that service. This holds in one program only: when the components live in two, the service has to be open, and whoever may call its methods by the contract can do so from outside too.
 - **A method for an agent** does a whole task: "lend a book", and not "find the copy", "take it" and "write it down". The more tools there are, the worse an agent chooses, so nothing is a tool unless the contract marks it. The mark protects nothing: a program calls every method that is open, over MCP too.
-- **Work that takes longer than a call** has two methods, as the [orders](example/books/api/proto/library/books/v1/orders.proto) of the example do: `OrderBook` begins it and answers at once, and `GetOrder` tells how it stands. The component keeps the work, so it is there after a restart when the component wants it to be. For an agent the contract says that the two belong together: `goes_on_in` at the first method names the second one, and `goes_on` marks the states in which the work goes on. Both are tools and have the same fields in their answers, and the number and the state are `required` there. What does not fit is refused when the files are written.
-- **What has happened** is told by a method, as `ListOrderDecisions` of the same example does: what is new since a mark, for whoever asks. `tells` gives the event a name, and a program [listens to it](#listening-to-a-neighbour). [The option](proto/unisono/event/v1/event.proto) says which fields such a method has, and by which whoever listens chooses what they hear of. What does not fit is refused when the files are written.
-- **An agent hears of an event** when `(unisono.mcp.v1.event)` stands beside `tells`, also of what it has not begun. Without it no list for agents names the event. It protects nothing either. In which ways an event is delivered the contract does not say, for that is the affair of the server.
+- **Work that takes longer than a call** goes on after the answer, and how a component does that with the others, it decides itself. Only a method that is marked for agents has a form for it, two methods, as in the [orders](example/books/api/proto/library/books/v1/orders.proto) of the example: `OrderBook` begins it and answers at once, and `GetOrder` tells how it stands. The component keeps the work, so it is there after a restart when the component wants it to be. The contract says that the two belong together: `goes_on_in` at the first method names the second one, and `goes_on` marks the states in which the work goes on. Both are tools and have the same fields in their answers, and the number and the state are `required` there. What does not fit is refused when the files are written.
+- **What an agent wants to hear of although it has not begun it** is told by a method, as `ListOrderDecisions` of the same example does: what has happened since a mark, for whoever asks. `event` gives it a name. [The option](proto/unisono/mcp/v1/tool.proto) says which fields such a method has, and by which an agent chooses what it hears of. What does not fit is refused when the files are written. In which ways an event is delivered the contract does not say, for that is the affair of the server.
+- **The form of such a method, as that of `goes_on`, is what MCP demands,** and it holds only for a method that the contract marks for MCP. No other method has to look so.
 - **A field keeps the default of the edition,** so it knows whether it was set. A zero is then sent and not left out, and what is not said is not a zero. `UNISONO_PRESENCE`, a rule for `buf lint`, looks after it.
 - **A default is told in the comment and set by the logic:** "14, when it is not said".
 - **An error has a name when whoever calls does something else because of it:** `NO_COPY_LEFT` means another book, `BOOK_NOT_FOUND` a wrong number. For all others the code of Connect and the text are enough. The code stands in the logic and not in the contract, and what any method may answer, such as `unauthenticated` or `unavailable`, is not declared.
@@ -49,7 +49,7 @@ It is proto in edition 2024, with the rules of `buf lint`. The [loans](example/l
 
 Others have written their code against a contract, so what has been released only grows. `buf breaking` holds it against the last release, in the example by [one script](scripts/mise/lint_breaking.py). The rules of buf, `PACKAGE`, see what has gone or has another type. Our own, `UNISONO_BREAKING`, see what buf cannot know:
 
-- an error that the method had, an event that it told and a tool that an agent had are still there, and an agent can still subscribe to what it could;
+- an error that the method had, a tool that an agent had and an event that it had are still there;
 - whoever could call a method still can, and an agent that found it in a list still does: its permissions have the same names and are about the same. A method that names its first one breaks nobody here, because nobody can see what kept strangers away before;
 - a method takes whatever it took: no limit of its input is narrower or new, and no new field has to be there. How two patterns stand to each other, or a pattern and a longest length, nobody can see, so such a change is named too: it _may_ take less. So is the same limit in other words, such as `const` written as `in`;
 - what an answer always had, it still has: a field, one of several, a list that is not empty.
@@ -124,18 +124,19 @@ It is the logic behind one or more services: a type with the interface that conn
 | `with_calls_at_once`       | says how many calls it answers at once: 100, when it is not said                |
 | `with_time_for_a_call`     | says how long a call may take when its caller names no time, and how long at most: 30 and 60 seconds. The second is also the time of a call from a task of its own |
 | `with_time_to_wait`        | says how long a call waits for its place: 10 seconds                             |
-| `with_time_to_finish`      | says how long calls may still take when the program stops: 20 seconds            |
+| `with_time_to_finish`      | says how long calls and then subscribers may still take, together, when the program stops: 20 seconds |
 | `with_time_to_rest`        | says how long a connection stays without a call, and how long the head of one may take: 100 seconds |
 | `with_largest_message`     | says how large a message may be that the program takes: 4 MiB                   |
 | `with_largest_message_over_mcp` | says it for a message of MCP: 1 MiB                                        |
 | `component`                | puts the extensions and the check of the answer around services                 |
 | `nearby`                   | the way to a component of this program, through memory                          |
 | `at`                       | the way to one in another program, at `http://…` or `https://…`, over Connect; `.over_grpc()` or `.over_mcp("/mcp")` takes another protocol, `.over_http1()` or `.over_http2()` a version of HTTP |
-| `listen`, `listen_until`   | hears the events of a neighbour: [below](#listening-to-a-neighbour)            |
+| `publisher`, `subscribe`   | one component publishes data, and another one gets them: [below](#a-component-subscribes-to-another-one) |
+| `delivered`                | waits until the subscribers have done what was published: for a test, and for a server of the application's own |
 | `open`                     | opens the components that it names, over every protocol, and gives the routes   |
-| `serve`                    | answers until the program is told to stop, and lets the calls that have begun finish. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
+| `serve`                    | answers until the program is told to stop, and lets the calls that have begun finish, and then the subscribers. `told_to_stop` listens from the moment it is called, so a program calls it before it prepares itself |
 
-**The numbers below are those of a program that sets none.** All of them are set in the code, before `nearby`, `at` and `open`: what these give keeps the numbers that the program has at that moment. No time is longer than a year, and zero is never "without an end".
+**The numbers below are those of a program that sets none.** All of them are set in the code, before `nearby`, `at`, `subscribe` and `open`: what these give keeps the numbers that the program has at that moment. No time is longer than a year, and zero is never "without an end".
 
 **Whoever answers a contract sees to it that they can bear the calls,** as they see to it that the answers are right: with the places below, with a proxy, or with more programs. No caller holds back for their sake, so there is no setting for how much a program asks of others.
 
@@ -161,29 +162,29 @@ It is the logic behind one or more services: a type with the interface that conn
 
 Settings are values in code. The framework reads no file and no variable of the environment, not even those that name a proxy. There is one exception: on Linux `SSL_CERT_FILE` and `SSL_CERT_DIR` say where the certificates of the system lie, as they do for other programs.
 
-### Listening to a neighbour
+### A component subscribes to another one
 
-A program hears what happens in another component by asking it: the method with [`tells`](#a-contract) says what is new since a mark. The one that listens keeps the mark, so the source knows nobody of those who do, and there is no broker. It is the same whether the source is in this program or in another one.
+One component publishes data, and whoever has subscribed in the same program gets them at once: its function is called with them. This is a transport and nothing more. Any message of a contract goes, and nothing looks inside.
 
 ```rust
-program.listen::<ListReturnedBooks>(&own, &books, notices)?;                          // as long as the program answers
-program.listen_until::<ListReturnedBooks>(stop, &own, &books, its_notices).await?;    // one of many, for as long as it is needed
+let shelf = Shelf::new(program.publisher::<ReturnedBook>()?);   // and there: self.returned.publish(returned).await
+program.subscribe::<ReturnedBook>(&to_books, letters)?;         // impl Subscriber<ReturnedBook> for Letters
 ```
 
 ```go
-err := program.Listen(own, books.ListReturnedBooks, notices.Returned())
-err := program.ListenUntil(ctx, own, books.ListReturnedBooks, notices.For(organisation).Returned())
+returned, err := program.Publisher[*booksv1.ReturnedBook]()     // NewShelf(returned), and there: s.returned.Publish(ctx, returned)
+err = program.Subscribe(toBooks, letters.Returned)              // func(context.Context, *booksv1.ReturnedBook) error
 ```
 
-- **The component has three functions:** `mark` gives the mark that it keeps, `heard` does the work for some events and moves the mark, both in one transaction, and `begin` keeps the first mark and looks how things stand. The library asks, tries again and stops. What they look like with a database stands in the [skill](skills/unisono-component/SKILL.md#listening-to-another-component).
-- **An event may come twice, and the work for it is done once,** also when a program is killed in the middle and when several copies of it run. They all get the same events, and only the one that moves the mark from where they have asked has done the work.
-- **It asks at once after a full answer, and otherwise after a second.** How many events come at once is what the contract allows. The listener can name other numbers, and with the other fields of the question it chooses among the events.
-- **It listens in the name that the program gives,** mostly [its own](#an-extension). Nobody has called, so the work passes no extension as a call does. It has a [step in the chain](#the-chain-of-calls), lines in [the log](#the-log), an end for each of the three functions after the longest time of a call, and a panic ends only the one try.
-- **After an error it tries again,** after a second and then after longer pauses, up to a minute, and asks for one event until that is done. So on an event that fails it stays, and only `heard` can leave one out. When the source no longer knows the mark, `out_of_range`, it takes a new one and calls `begin`.
-- **A question that the source refuses,** `not_found` or `invalid_argument`, ends `listen_until` with that error. `listen` has nobody to give it to: it says so in the log and asks again after a minute. When the source is away, does not let the program in or has not got the method, both go on trying.
-- **All copies of a source have one journal.** The next question may go to another copy, and one that does not know the mark makes the listener begin anew. When that goes on, it asks less and less, up to once a minute.
-- **A program that stops waits for its listeners,** as it does for its calls: the work that has begun is done, and no new one begins. `listen` hears only as long as `serve` answers; an application with a server of its own takes `listen_until`.
-- **What cannot be right keeps the program from starting:** a source whose contract the program was not given, more events at once than the contract allows, or no pause at all between two questions. That the method tells an event Rust knows when it is compiled, and Go at the start.
+- **Nothing is kept.** A program that is killed after a commit loses what its subscribers had not done yet. What must not be lost the author puts into a database of their own.
+- **Whoever publishes waits for nobody's work,** hears of no error, and does not know whether anybody has subscribed. One that the program has not made, `Publisher::default()`, in Go the zero `Publisher`, reaches nobody: it is for the test of a component alone.
+- **Each subscriber has a queue of its own,** of 1000 messages, and gets one after the other, in the order in which they were published. When two calls publish at the same moment, either may be the first. In Go each gets a copy, and in Rust all share one that nobody can change. They are counted and not weighed: 1000 of 4 MiB each are 4 GiB.
+- **When a queue is full, whoever publishes waits for a place,** for a second at most and no longer than their call lasts. The others have the data before that. Without a place they are lost for this one subscriber, and the log says who it was and how many they have lost, at once and then not more than once a second. When the second has brought no place, nobody waits for that subscriber again until it has one. So one that is slow slows down whoever publishes, and one that is stuck stops neither the calls nor the program. That whoever has called hangs up right after the commit loses nothing by itself.
+- **A subscriber has as much time for a message as a call at most.** An error, a panic or the end of that time is a line in the log, and then the next message comes. Nothing is tried again.
+- **It works in nobody's name.** Who has called stays with the call, and only the [chain](#the-chain-of-calls) goes along. A subscriber that calls a neighbour where one has to sign in does so in the name of the program.
+- **A program that stops ends its calls first,** and then the subscribers do what was published, also by one of them meanwhile, within `with_time_to_finish`. When it answers at several addresses, the last one that ends waits for them.
+- **Only the subscribers in this copy of the program get it,** and none in another program yet: [ROADMAP.md](ROADMAP.md#5-a-component-subscribes-to-one-in-another-program).
+- **The program does not start** when it subscribes to a neighbour in another program, or to a message that nobody in it publishes, and when two components publish the same one: whoever subscribes names a neighbour, and would get what another one publishes.
 
 ### A program in Go
 
@@ -209,7 +210,7 @@ err = program.Serve(ctx, listener, routes)                        // until ctx e
 - **The framework reads a call, between `InterceptHead` and `InterceptUnary`.** connect-go does it in the code of the method, inside of all interceptors, and one that opens a transaction would open it there for a call that has not arrived. Those that have let such a call pass hear of it by `Refused`, and so they do of one that is too large or cannot be read; in Rust that step hears only of one whose [many small parts](#a-program) take too much.
 - **How many calls it answers at once, how long one may take and how large it may be** is [as in Rust](#a-program), with the same numbers. An application sets others for `NewProgram`: `WithCallsAtOnce`, `WithTimeForACall`, `WithTimeToWait`, `WithLargestMessage`, `WithLargestMessageOverMCP`, `WithTimeToFinish` and `WithTimeToRest`.
 - **When whoever calls hangs up,** the `context` of a method that only reads is cancelled. That of any other is not: its work is carried to its end, and `<-unisono.HungUp(ctx)` tells it that nobody waits any more.
-- **Work ends in its time only when it looks at its `context`,** and so does an extension. Go stops no goroutine, where Rust breaks it off at an `await`. Whoever calls hears `deadline_exceeded` in time all the same. But the work that goes on keeps its place, and the log names its method: a hundred of them, and the program answers nobody. The function of a listener that does not look at it holds that listener for as long as it goes on.
+- **Work ends in its time only when it looks at its `context`,** and so does an extension. Go stops no goroutine, where Rust breaks it off at an `await`. Whoever calls hears `deadline_exceeded` in time all the same. But the work that goes on keeps its place, and the log names its method: a hundred of them, and the program answers nobody. A subscriber that does not look at it gets no other message for as long.
 - **What an extension does after the work happens always,** because nothing breaks it off. Its `context` may have ended by then, so what has to be written all the same takes `context.WithoutCancel(ctx)`.
 - **A rule of a contract that is wrong stops the start.** In Rust the first call finds it.
 - **An error that is not of Connect** goes out without its words, as connect-go has it: as `canceled` or `deadline_exceeded` when it is that of a `context`, and else as `unknown`. The log names its types.
@@ -217,7 +218,7 @@ err = program.Serve(ctx, listener, routes)                        // until ctx e
 - **A service that is in no contract of the program** is refused by the `ServeMux` with a plain 404, which a client of each protocol reads as "unimplemented". So "/" and "GET /" are free for the pages of the application, but no pattern such as "/{a}/{b}", at which the `ServeMux` panics: it fits the addresses of the program and others.
 - **It answers until the `context` of `Serve` ends,** which `signal.NotifyContext` makes of a signal of the system. The calls that have begun do not hear of it, and have the time to finish. The last answer over HTTP/2 is not cut off as [in Rust](ROADMAP.md#1-a-stop-loses-no-answer): the program waits up to five seconds for its caller to take it and to close the connection. Whoever takes the answer of a method for longer than a call may take, 60 seconds, loses the rest of it and the connection.
 - **An `http.ResponseWriter` of the application's own** around the routes needs the method `Unwrap`, as [`http.ResponseController`](https://pkg.go.dev/net/http#ResponseController) has it: without it a call that never arrives is not answered, and its connection stays. `Serve` has to get the routes as `Open` has given them, with nothing around them: only then what a `ServeMux` refuses by itself is refused before it is read, and the extensions see each message to the address of MCP, whatever its verb.
-- **A server of the application's own** can take the routes too, such as one that listens at several addresses. What the program hears by `Listen` it hears only with `Serve`, so there it is `ListenUntil`. For gRPC without TLS it has to be told to speak HTTP/2: `server.Protocols.SetUnencryptedHTTP2(true)`, and `SetHTTP1(true)` for the others. How long a call may take to arrive, and its answer to be taken, the program says for each, so the `ReadTimeout` and the `WriteTimeout` of the server do not count at its addresses. At the address of MCP its `ServeMux` refuses every verb but `GET` and `POST` by itself, and only with `Serve` do the extensions hear of it.
+- **A server of the application's own** can take the routes too, such as one that listens at several addresses. When its calls have ended, `program.Delivered(ctx)` waits for the subscribers. For gRPC without TLS it has to be told to speak HTTP/2: `server.Protocols.SetUnencryptedHTTP2(true)`, and `SetHTTP1(true)` for the others. How long a call may take to arrive, and its answer to be taken, the program says for each, so the `ReadTimeout` and the `WriteTimeout` of the server do not count at its addresses. At the address of MCP its `ServeMux` refuses every verb but `GET` and `POST` by itself, and only with `Serve` do the extensions hear of it.
 - **The log** is `slog.Default()`. Its lines have the parts below as `part`, such as `unisono/limits`, for the sign-in `unisono/auth`, for the rights `unisono/authz` and for the way to the collector `unisono/telemetry`, and beside it the method. The handler of a program goes into another one, `slog.New(unisono.NewLogHandler(handler))`: it gives every line that is written with the `context` of a call, `slog.InfoContext(ctx, …)`, its method, and with `LogCalls` its number as `trace`. That handler says by its level which lines it takes, and `unisono.AtMost("unisono/places", unisono.NoLines)` after it takes fewer of one part. What the server of Go itself has to say comes with the part `net/http`. An error of an extension that is not of Connect, or that a neighbour has given it, is treated as one of the logic, in `unisono/problem` too.
 - **[The chain of calls](#the-chain-of-calls)** goes to a collector with the package [`telemetry`](extensions/telemetry/go/telemetry/telemetry.go): `telemetry.Start(…)` gives `sends.Calls()` for the list of extensions, `sends.LogHandler(handler)` to put into `NewLogHandler`, and `sends.Finish()` for when `Serve` has ended. The tests of an application see the steps with [`telemetrytest`](extensions/telemetry/go/telemetrytest/telemetrytest.go), a collector made up for them.
 - **A step of the logic** is one of OpenTelemetry that is made from the `context`, `ctx, step := trace.SpanFromContext(ctx).TracerProvider().Tracer("library").Start(ctx, "close a key")`, and all that is said of it goes along. Without a collector it costs nothing and goes nowhere. Outside of any call it begins with `sends.TracerProvider()`. `otel.Tracer(…)` makes no step unless the program says `otel.SetTracerProvider(sends.TracerProvider())`.
@@ -225,12 +226,12 @@ err = program.Serve(ctx, listener, routes)                        // until ctx e
 
 ### The log
 
-The library writes a few lines by itself, and none of them holds what a call says; only the reason that [`authz`](#who-may-do-what) writes down is in the words of whoever decides, and they know what they were asked. A program that wants fewer names the part, such as `Log::new(…).with_at_most("unisono::places", LevelFilter::OFF)`; in the same way it makes any other library quieter. With the extension `log::Calls`, each line that is written during a call says its number and its method, whatever else the log leaves out:
+The library writes a few lines by itself, and none of them holds what a call says; only the reason that [`authz`](#who-may-do-what) writes down is in the words of whoever decides, and they know what they were asked. A program that wants fewer names the part, such as `Log::new(…).with_at_most("unisono::places", LevelFilter::OFF)`; in the same way it makes any other library quieter. With the extension `log::Calls`, each line that is written during a call says its number and its method, and while a subscriber works the number and the message, whatever else the log leaves out:
 
 | Part | What it writes |
 | --- | --- |
-| `unisono::serve` | the program answers, it stops, calls of methods or listeners did not finish in time. Of the application's own addresses it says nothing |
-| `unisono::listen` | who listens to what, how many events were heard, that the neighbour does not know the mark any more or gives fewer events at once, that the mark does not move although the work was done, and every error, with the time until the next try; only in Go: work goes on a second after its time |
+| `unisono::serve` | the program answers, it stops, calls of methods or subscribers did not finish in time. Of the application's own addresses it says nothing |
+| `unisono::subscribe` | a subscriber did not do its work; its queue is full, and whoever publishes waits; it has lost data, and how many messages by now, the last two once a second at most; only in Go: its work goes on a second after its time |
 | `unisono::places` | a call waits, because the program answers as many as it can |
 | `unisono/work` | only in Go: work goes on a second after its time, and keeps its place |
 | `unisono::limits` | an answer breaks the contract: its fields and the rules; an input cannot be checked, because a rule of the contract is wrong |
@@ -240,7 +241,7 @@ The library writes a few lines by itself, and none of them holds what a call say
 | `unisono_auth` | a call without a good token is refused; the keys of the issuer cannot be read; the program gets no token of its own |
 | `unisono_authz` | a call is refused, with the permission and what whoever decides has said of it; a tool or an event is not shown, when they have said why; nobody can say who may do it |
 | `unisono_telemetry` | the collector does not take what is sent, takes it again, or got more than can be sent; the last of it did not arrive |
-| `unisono::log` | the line of each call, only with the extension `log::Calls` |
+| `unisono::log` | the line of each call, and of each message that a subscriber has got, only with the extension `log::Calls` |
 
 That an input was wrong is no line of its own. `log::Calls::new().with_wrong_fields()` adds to the line of the call which fields break which rules, such as `title: string.max_len`, and never what stands in them.
 
@@ -251,11 +252,11 @@ axum, hyper, rmcp and others print whole calls when they are asked for details, 
 A program that takes the package [`unisono-telemetry`](extensions/telemetry/rust), or [`telemetry`](extensions/telemetry/go/telemetry) in Go, sends to a collector of OpenTelemetry what it does: each call is a step in a chain that goes through all programs, and each line of the log belongs to the step in which it was written. The program names [the one address](#the-addresses) to which both go, and says in whose name. Whoever does not take the package gets none of its dependencies, except that `auth` and `authz` of Go take the interface of OpenTelemetry, by which they make their steps, and nothing that sends them.
 
 - **A step** is a call that the program answers, one that goes out to a neighbour, also in the same program, and a message to the address of MCP, in which the call of the tool is a step again. The names are those of the [conventions for Connect](https://opentelemetry.io/docs/specs/semconv/rpc/connect-rpc/).
-- **Each time that a listener asks is a chain of its own,** for nobody has called: a step `hear book.returned`, in which are its question and all that it does because of the answer, with the names of the [conventions for messages](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/).
+- **What a subscriber does with a message is a step,** `process library.books.v1.ReturnedBook`, inside of the call in which it was published, with the names of the [conventions for messages](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/).
 - **What a call waits for at the issuer of the tokens, or at whoever decides about the rights,** is a step of it too: each question, by its path and with the names of the [conventions for HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/), or `wait for the issuer` while another call asks. A token that is renewed while the old one holds stops no call, so it is a chain of its own. The issuer hears of no chain.
 - **A step of the logic** is a span of `tracing` with the field `otel.kind`, `info_span!("close a key", otel.kind = "internal")`, and its fields go along. Any other span stays in the program, because `#[instrument]` writes down the arguments of a function.
 - **The lines** are those that the log takes, with the method of their call. The steps go also when the log takes only errors.
-- **A step has failed** when the program has broken, and not when there is no such book. For whoever has asked a neighbour every error is one.
+- **A step has failed** when the program has broken, and not when there is no such book. For whoever has asked a neighbour, and for a subscriber, every error is one.
 - **What a call or an answer says goes nowhere,** nor does a token or what stands in an address behind the `?`. Of the headers only those of the chain go along, `traceparent` and `tracestate`.
 - **The chain comes and goes on** by `traceparent` of W3C Trace Context. For a tool it stands in `_meta` of the message too, as MCP has it, because a gateway in between may know nothing of it. When the two name different chains, the tool is in that of its message, and the step points to the other.
 - **Whoever begins a chain decides whether it is recorded,** and the header says so to all others. A program without the package gives its calls a number for the log and says that nobody records them: its neighbours send none of these steps.
@@ -285,7 +286,7 @@ It is what stands around every call: sign-in, a journal, a limit. It is an [inte
 | `options`        | names the options that it carries out                                                |
 | `check`          | looks at each method at the start, and can refuse it                                 |
 | `follow`, `follow_out` | stays with a call from its first moment to its last, one that is answered or one that goes out to a neighbour: may give the span in which everything is done, and hears how it ended |
-| `follow_round`   | stays with a [listener](#listening-to-a-neighbour) in the same way, while it asks once and does the work that comes of it |
+| `follow_delivery` | stays in the same way with what a [subscriber](#a-component-subscribes-to-another-one) does with one message |
 | `send`           | adds headers to a call that goes out to a neighbour, and may fetch first what it adds |
 | `intercept_head`, `intercept_unary` | those of Connect: before a call is read, and around it. What the first waits for is a part of the time of the call |
 | `refused`        | hears of a call that goes no further than its head: an extension further inside has refused it or took too long, there was no place for it, or its many small parts take too much |
@@ -385,7 +386,7 @@ An error arrives as a text for an agent and whole, with its code and details, fo
 
 Common to all are the contracts, what the rules of buf say, the two descriptions and [the tests that look from outside](tests/outside). For each language there are the library, the code of the extensions and the package for MCP. Components in one program are in one language; any other pair calls over the network. A program in a language that unisono knows nothing of [calls a component](README.md#how-to-call-a-component-over-the-network) all the same.
 
-**A language is ready when its example passes the same tests:** they start the programs `library`, `books`, `loans` and `notices` from the folder that `PROGRAMS` names and know nothing of what is inside. They themselves are written in Rust.
+**A language is ready when its example passes the same tests:** they start the programs `library`, `books` and `loans` from the folder that `PROGRAMS` names and know nothing of what is inside. They themselves are written in Rust.
 
 ## The folders
 

@@ -85,7 +85,7 @@ func (r *readiness) begins() chan verdict {
 		how := verdict{why: "the check broke"}
 		defer func() {
 			if why := recover(); why != nil {
-				logPanic(ctx, "")
+				logPanic(ctx, "method", "")
 			}
 			said <- how
 		}()

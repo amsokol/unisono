@@ -1139,14 +1139,14 @@ const file_library_books_v1_orders_proto_rawDesc = "" +
 	"\x17ORDER_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x13ORDER_STATE_WAITING\x10\x01\x1a\x04\xa0\xbd\x18\x01\x12\x18\n" +
 	"\x14ORDER_STATE_APPROVED\x10\x02\x12\x17\n" +
-	"\x13ORDER_STATE_REFUSED\x10\x032\xca\x04\n" +
+	"\x13ORDER_STATE_REFUSED\x10\x032\xc6\x04\n" +
 	"\rOrdersService\x12z\n" +
 	"\tOrderBook\x12\".library.books.v1.OrderBookRequest\x1a#.library.books.v1.OrderBookResponse\"$\xf0\xbb\x18\x02\x90\xbd\x18\x01\x9a\xbd\x18\bGetOrder\xc2\xc1\x18\fBOOK_ORDERED\x12q\n" +
-	"\bGetOrder\x12!.library.books.v1.GetOrderRequest\x1a\".library.books.v1.GetOrderResponse\"\x1e\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\x90\xbd\x18\x01\x12\xa2\x01\n" +
-	"\x12ListOrderDecisions\x12+.library.books.v1.ListOrderDecisionsRequest\x1a,.library.books.v1.ListOrderDecisionsResponse\"1\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\xb0\xbd\x18\x01\xb2\xbe\x18\x0f\n" +
+	"\bGetOrder\x12!.library.books.v1.GetOrderRequest\x1a\".library.books.v1.GetOrderResponse\"\x1e\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\x90\xbd\x18\x01\x12\x9e\x01\n" +
+	"\x12ListOrderDecisions\x12+.library.books.v1.ListOrderDecisionsRequest\x1a,.library.books.v1.ListOrderDecisionsResponse\"-\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND\xaa\xbd\x18\x0f\n" +
 	"\rorder.decided\x12\xa4\x01\n" +
 	"\vDecideOrder\x12$.library.books.v1.DecideOrderRequest\x1a%.library.books.v1.DecideOrderResponse\"H\xf0\xbb\x18\x02¼\x18\x0fORDER_NOT_FOUND¼\x18\tOWN_ORDER¼\x18\x0fALREADY_DECIDED\xc2\xc1\x18\rORDER_DECIDEDB\xd7\x01\n" +
-	"\x14com.library.books.v1B\vOrdersProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x1cunisono/event/v1/event.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
+	"\x14com.library.books.v1B\vOrdersProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
 var file_library_books_v1_orders_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_library_books_v1_orders_proto_msgTypes = make([]protoimpl.MessageInfo, 10)

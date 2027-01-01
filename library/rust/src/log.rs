@@ -21,7 +21,7 @@ use uuid::Uuid;
 pub use tracing::Level;
 pub use tracing_subscriber::filter::LevelFilter;
 
-use crate::{End, Extension, Follow, Open, Round, limits::wrong_fields, panic};
+use crate::{Delivery, End, Extension, Follow, Open, limits::wrong_fields, panic};
 
 /// Libraries that see whole calls with their tokens, and the least important lines that each may
 /// write, whatever the settings are. When they are asked for details, they write calls out; rmcp
@@ -225,7 +225,8 @@ fn parent(id: &str, step: &str, flags: &str) -> Option<HeaderValue> {
 }
 
 /// The extension that writes a line for each call, however it ends, and gives a number to one that
-/// brings none. The number goes along to the neighbours. It has no options.
+/// brings none. The number goes along to the neighbours, and to those who have subscribed to what is
+/// published meanwhile: there is a line for each message that one of them gets. It has no options.
 ///
 /// One that sends the steps of a call somewhere stands outside of it: that one begins the chain.
 #[derive(Clone, Copy, Debug, Default)]
@@ -267,12 +268,17 @@ impl Extension for Calls {
         }))
     }
 
-    fn follow_round(&self, round: &mut Round<'_>) -> Option<Box<dyn Follow>> {
-        let trace = round.known.get::<Trace>().cloned().or_else(Trace::new)?;
-        // The listener has said already which method it is.
-        let span = error_span!(target: "unisono::call", "round", trace = trace.id);
-        round.known.insert(trace);
-        Some(Box::new(Numbered(span)))
+    fn follow_delivery(&self, delivery: &mut Delivery<'_>) -> Option<Box<dyn Follow>> {
+        let (data, trace) = (delivery.data, delivery.known.get::<Trace>().cloned());
+        // No call may have published it.
+        let trace = trace.or_else(Trace::new)?;
+        let span = error_span!(target: "unisono::call", "delivery", data, trace = trace.id);
+        delivery.known.insert(trace);
+        Some(Box::new(Received {
+            span,
+            subscriber: delivery.subscriber,
+            begun: Instant::now(),
+        }))
     }
 
     async fn send(
@@ -291,17 +297,6 @@ impl Extension for Calls {
 }
 
 impl Interceptor for Calls {}
-
-/// Gives its number to all that is written in a round of a listener, and has no line of its own.
-struct Numbered(Span);
-
-impl Follow for Numbered {
-    fn span(&self) -> Option<Span> {
-        Some(self.0.clone())
-    }
-
-    fn ended(self: Box<Self>, _: End<'_>) {}
-}
 
 /// The line of a call.
 struct Line {
@@ -328,6 +323,27 @@ impl Follow for Line {
             }
             End::Stopped(_) => info!(code, ms, "stopped"),
         });
+    }
+}
+
+/// The line of what a subscriber has done with one message.
+struct Received {
+    span: Span,
+    subscriber: &'static str,
+    begun: Instant,
+}
+
+impl Follow for Received {
+    fn span(&self) -> Option<Span> {
+        Some(self.span.clone())
+    }
+
+    fn ended(self: Box<Self>, how: End<'_>) {
+        let ms = self.begun.elapsed().as_secs_f64() * 1000.0;
+        let code = how.code().map_or("ok", |code| code.as_str());
+        let subscriber = self.subscriber;
+        self.span
+            .in_scope(|| info!(subscriber, code, ms, "received"));
     }
 }
 

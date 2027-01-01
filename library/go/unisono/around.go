@@ -88,7 +88,7 @@ func (p *Program) around(next connect.ServerFunc) connect.ServerFunc {
 func orBroke(ctx context.Context, path string, do func() error) (said *connect.Error) {
 	defer func() {
 		if why := recover(); why != nil {
-			logPanic(ctx, path)
+			logPanic(ctx, "method", path)
 			said = broke()
 		}
 	}()

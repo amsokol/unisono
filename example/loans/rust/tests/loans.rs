@@ -12,7 +12,8 @@ use journal::Journal;
 use loans::Desk;
 use loans_api::{LendBookRequest, ListLoansRequest, LoansServiceClient, loans_service::LendBook};
 use unisono::{
-    Extension, InputCheck, Neighbour, Program, problem::Problem as _, test_support::stand_in,
+    Extension, InputCheck, Neighbour, Program, Publisher, problem::Problem as _,
+    test_support::stand_in,
 };
 use unisono_auth::{
     Auth, Settings,
@@ -41,7 +42,7 @@ async fn loans(
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];
     let program = Program::new("loans", "0.0.0", &contracts, extensions).unwrap();
     let books = program.component(books).unwrap();
-    let desk = Desk::new(&program.nearby(&books));
+    let desk = Desk::new(&program.nearby(&books), Publisher::default());
     let loans = program.component(desk.loans()).unwrap();
     let by = move |reader: &str| {
         let mut claims = issuer.claims();

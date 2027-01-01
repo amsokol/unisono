@@ -24,17 +24,21 @@ use books_api::{
     copies_service::{ReturnCopy, TakeCopy},
 };
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
-use unisono::problem::Problem;
+use unisono::{Publisher, problem::Problem};
 
 use crate::news::News;
 pub use crate::orders::Orders;
 
 /// The shelf with the books.
-pub struct Shelf(Mutex<Stock>);
+pub struct Shelf {
+    stock: Mutex<Stock>,
+    returned: Publisher<ReturnedBook>,
+}
 
 struct Stock {
     books: Vec<Book>,
-    returned: News<ReturnedBook>,
+    /// The books that came back, for an agent that asks for them.
+    told: News<ReturnedBook>,
 }
 
 impl Stock {
@@ -45,9 +49,9 @@ impl Stock {
 }
 
 impl Shelf {
-    /// A shelf with a few of them.
+    /// A shelf with a few of them. It publishes each book that comes back.
     #[must_use]
-    pub fn new() -> Arc<Self> {
+    pub fn new(returned: Publisher<ReturnedBook>) -> Arc<Self> {
         let book = |id: &str, title: &str, author: &str, genre: Genre, copies| {
             let book = Book::default().with_id(id).with_title(title);
             book.with_author(author)
@@ -71,8 +75,9 @@ impl Shelf {
                 1,
             ),
         ];
-        let returned = News::new();
-        Arc::new(Self(Mutex::new(Stock { books, returned })))
+        let told = News::new();
+        let stock = Mutex::new(Stock { books, told });
+        Arc::new(Self { stock, returned })
     }
 
     /// The service for readers.
@@ -86,7 +91,21 @@ impl Shelf {
     }
 
     fn all(&self) -> MutexGuard<'_, Stock> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.stock.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn put_back(&self, number: Option<&str>) -> Result<ReturnedBook, ConnectError> {
+        let mut stock = self.all();
+        let book = stock.find(number);
+        let book = book.ok_or_else(|| not_found(ReturnCopy::BOOK_NOT_FOUND))?;
+        book.copies = Some(book.copies.unwrap_or_default() + 1);
+        let book = book.clone();
+        Ok(stock.told.add(|number, now| ReturnedBook {
+            event_id: Some(format!("return-{number}")),
+            happened_at: now.into(),
+            book: book.into(),
+            ..ReturnedBook::default()
+        }))
     }
 }
 
@@ -141,7 +160,7 @@ impl BooksService for Shelf {
         let fits = |one: &ReturnedBook| {
             request.book_id.is_none() || one.book.id.as_deref() == request.book_id
         };
-        let (events, mark) = stock.returned.since(request.after, request.limit, fits)?;
+        let (events, mark) = stock.told.since(request.after, request.limit, fits)?;
         Response::ok(ListReturnedBooksResponse {
             events: events.into_iter().cloned().collect(),
             mark: Some(mark),
@@ -171,25 +190,17 @@ impl CopiesService for Shelf {
         })
     }
 
-    /// That the copy is there and that somebody is told of it is one step.
     async fn return_copy(
         &self,
         _: RequestContext,
         request: ServiceRequest<'_, ReturnCopyRequest>,
     ) -> ServiceResult<ReturnCopyResponse> {
-        let mut stock = self.all();
-        let book = stock.find(request.id);
-        let book = book.ok_or_else(|| not_found(ReturnCopy::BOOK_NOT_FOUND))?;
-        book.copies = Some(book.copies.unwrap_or_default() + 1);
-        let book = book.clone();
-        stock.returned.add(|number, now| ReturnedBook {
-            event_id: Some(format!("return-{number}")),
-            happened_at: now.into(),
-            book: book.clone().into(),
-            ..ReturnedBook::default()
-        });
+        let returned = self.put_back(request.id)?;
+        let book = returned.book.clone();
+        // Only now: whoever gets it may call the shelf, and finds the copy there.
+        self.returned.publish(returned).await;
         Response::ok(ReturnCopyResponse {
-            book: book.into(),
+            book,
             ..ReturnCopyResponse::default()
         })
     }

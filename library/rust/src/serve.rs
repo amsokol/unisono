@@ -3,12 +3,15 @@
 use std::{
     future::{self, IntoFuture as _},
     io,
-    sync::Arc,
+    pin::pin,
     time::Duration,
 };
 
 use connectrpc::server::ConnectionConfig;
-use tokio::{net::TcpListener, time::sleep};
+use tokio::{
+    net::TcpListener,
+    time::{Instant, timeout_at},
+};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
@@ -17,7 +20,8 @@ use crate::Program;
 impl Program {
     /// Answers with these routes, which [`Self::open`] gives, until the program is told to stop. The
     /// calls that have begun may then finish, also those whose callers have hung up, for as long as
-    /// [`Self::with_time_to_finish`] has it.
+    /// [`Self::with_time_to_finish`] has it, and then the subscribers do all that was published: when the
+    /// program answers at several addresses, the last one to end waits for them.
     ///
     /// How many connections there are is the work of a proxy, such as Envoy, and so is keeping off
     /// whoever does not take their answer. A program that strangers can reach needs one beside it.
@@ -45,45 +49,45 @@ impl Program {
             .with_http2_max_header_list_size(64 * 1024);
         let stopped = CancellationToken::new();
         let tells = stopped.clone();
-        let listening = Arc::new(self.listeners.begin());
-        let ends = Arc::clone(&listening);
+        let mut serving = self.subscriptions.serves();
         let served = connectrpc::axum::serve(listener, routes)
             .with_connection_config(connections)
             .with_graceful_shutdown(async move {
                 stop.await;
                 info!("the program stops");
                 tells.cancel();
-                ends.end();
             });
+        let mut served = pin!(served.into_future());
+        let broken = tokio::select! {
+            // Nobody has told it to stop.
+            ended = &mut served => Some(ended),
+            () = stopped.cancelled() => None,
+        };
         let mut ended = Ok(());
-        let finished = async {
-            ended = served.into_future().await.map_err(io::Error::other);
-            // It may have broken without being told to stop.
-            stopped.cancel();
-            listening.end();
-            // As long as the program answers elsewhere too, they hear on.
-            if self.listeners.have_stopped() {
-                self.listeners.all_done().await;
-            }
-            self.places.all_done().await;
+        let mut is_last = false;
+        let calls_end = async {
+            let served = match broken {
+                Some(ended) => ended,
+                None => served.await,
+            };
+            ended = served.map_err(io::Error::other);
+            // Until now what has come to this address may have published something.
+            is_last = serving.ends();
+            self.places.calls_done().await;
         };
-        let too_late = async {
-            stopped.cancelled().await;
-            sleep(self.bounds.to_finish).await;
-        };
-        let in_time = tokio::select! {
-            () = finished => true,
-            () = too_late => false,
-        };
-        if in_time {
-            return ended;
-        }
+        let until = Instant::now() + self.bounds.to_finish;
         // Whoever only stays connected has nothing to finish.
-        if self.places.are_taken() {
+        if timeout_at(until, calls_end).await.is_err() && self.places.are_taken() {
             warn!("calls did not finish in time");
         }
-        if self.listeners.have_stopped() && self.listeners.are_at_work() {
-            warn!("listeners did not finish in time");
+        // Calls that come to another address may publish on and on.
+        if is_last || serving.ends() {
+            let all_done = timeout_at(until, self.places.all_done()).await.is_ok();
+            let left = self.subscriptions.undone();
+            if !all_done && left > 0 {
+                warn!(left, "subscribers did not finish in time");
+            }
+            self.subscriptions.tells_the_rest();
         }
         ended
     }

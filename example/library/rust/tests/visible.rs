@@ -12,20 +12,16 @@ mod visible {
 
     use books_api::{
         Book, BooksServiceClient, FindBooksRequest, FindBooksResponse, GetBookResponse,
-        GetOrderResponse, ListOrderDecisionsRequest, ListOrderDecisionsResponse, Order,
-        OrderBookResponse, OrderDecision, OrderState, OrdersServiceClient,
+        GetOrderResponse, ListOrderDecisionsResponse, OrderBookResponse,
         books_service::{FindBooks, GetBook},
         orders_service::{GetOrder, ListOrderDecisions, OrderBook},
     };
-    use buffa::{Message as _, MessageField};
-    use buffa_descriptor::generated::descriptor::{FileDescriptorSet, MethodDescriptorProto};
-    use buffa_types::google::protobuf::Timestamp;
     use connectrpc::{ConnectError, ErrorCode, Interceptor, RequestHead, Router, async_trait};
     use http::{Extensions, Uri, header::WWW_AUTHENTICATE};
     use serde_json::{Value, json};
     use tokio::{net::TcpListener, sync::Notify, time::timeout};
     use unisono::{
-        Contract, End, Extension, Follow, InputCheck, Method, Neighbour, Open, Program,
+        End, Extension, Follow, InputCheck, Method, Neighbour, Open, Program,
         test_support::stand_in,
     };
     use unisono_auth::{
@@ -384,89 +380,6 @@ mod visible {
             &[BOOKS, ORDERS],
         );
         assert_eq!(running.shows("").await, everything);
-    }
-
-    /// An event is for whoever calls the method, and for agents only when the contract says so.
-    #[tokio::test]
-    async fn an_event_that_is_not_for_agents() {
-        const FOR_AGENTS: u32 = 50134;
-        let is_it =
-            |method: &MethodDescriptorProto| method.name.as_deref() == Some("ListOrderDecisions");
-        let mut files =
-            FileDescriptorSet::decode_from_slice(books_api::CONTRACT.descriptors).unwrap();
-        let services = files.file.iter_mut().flat_map(|file| &mut file.service);
-        for method in services
-            .flat_map(|service| &mut service.method)
-            .filter(|one| is_it(one))
-        {
-            if let Some(options) = method.options.as_option_mut() {
-                let said = &mut options.__buffa_unknown_fields;
-                said.retain(|option| option.number != FOR_AGENTS);
-            }
-        }
-        let untold = Contract {
-            descriptors: files.encode_to_vec().leak(),
-            ..books_api::CONTRACT
-        };
-        let started =
-            |contract| Program::new("test", "0.0.0", &[contract], with_the_rest(Vec::new()));
-        assert_eq!(
-            started(untold).err().unwrap().to_string(),
-            "A contract cannot be read: its events are not the methods that it marks: \
-             /library.books.v1.OrdersService/ListOrderDecisions"
-        );
-
-        let mut description: Value = serde_json::from_str(untold.tools).unwrap();
-        let events = description["events"].as_array_mut().unwrap();
-        events.retain(|event| event["name"] != "order.decided");
-        let program = started(Contract {
-            tools: description.to_string().leak(),
-            ..untold
-        });
-        let program = program.unwrap();
-        let decides = || {
-            stand_in::<ListOrderDecisions>(|_| {
-                let order = Order {
-                    order_id: Some("an-order".to_owned()),
-                    title: Some("A title".to_owned()),
-                    state: Some(OrderState::Approved.into()),
-                    ..Order::default()
-                };
-                Ok(ListOrderDecisionsResponse {
-                    events: vec![OrderDecision {
-                        event_id: Some("a-decision".to_owned()),
-                        happened_at: MessageField::some(Timestamp::default()),
-                        order: MessageField::some(order),
-                        ..OrderDecision::default()
-                    }],
-                    mark: Some("1".to_owned()),
-                    ..ListOrderDecisionsResponse::default()
-                })
-            })
-        };
-        let services =
-            || stand_in::<GetOrder>(|_| Ok(GetOrderResponse::default())).merge(decides());
-        let running = Running::open(&program, services()).await;
-        let address = format!("http://{}", running.0).parse().unwrap();
-        for neighbour in [
-            program.nearby(&program.component(services()).unwrap()),
-            program.at(address).unwrap(),
-        ] {
-            let orders = neighbour.client(OrdersServiceClient::new);
-            let heard = orders.list_order_decisions(ListOrderDecisionsRequest::default());
-            let heard = heard.await.unwrap().into_owned();
-            assert_eq!(heard.events[0].event_id.as_deref(), Some("a-decision"));
-        }
-
-        let tools = running.asks("tools/list", json!({})).send().await.unwrap();
-        let tools = tools.text().await.unwrap();
-        assert!(tools.contains("GetOrder"), "{tools}");
-        assert!(!tools.contains("ListOrderDecisions"), "{tools}");
-        // It is the only event here, and a program that has none for agents does not know the word.
-        let events = running.asks("events/list", json!({})).send().await.unwrap();
-        assert_eq!(events.status(), 404);
-        let events = events.text().await.unwrap();
-        assert!(!events.contains("order.decided"), "{events}");
     }
 
     /// What an extension does that cannot say who sees what.

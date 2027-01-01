@@ -3,11 +3,11 @@ members = [
     "example/books/api",
     "example/books/rust",
     "example/journal/rust",
+    "example/letters/api",
+    "example/letters/rust",
     "example/library/rust",
     "example/loans/api",
     "example/loans/rust",
-    "example/notices/api",
-    "example/notices/rust",
     "extensions/auth/rust",
     "extensions/authz/rust",
     "extensions/internal/rust",
@@ -32,10 +32,10 @@ books = { path = "example/books/rust" }
 books-api = { path = "example/books/api" }
 connectrpc-mcp = { path = "mcp/rust" }
 journal = { path = "example/journal/rust" }
+letters = { path = "example/letters/rust" }
+letters-api = { path = "example/letters/api" }
 loans = { path = "example/loans/rust" }
 loans-api = { path = "example/loans/api" }
-notices = { path = "example/notices/rust" }
-notices-api = { path = "example/notices/api" }
 unisono = { path = "library/rust" }
 unisono-auth = { path = "extensions/auth/rust" }
 unisono-authz = { path = "extensions/authz/rust" }

@@ -22,9 +22,11 @@ type news[Event any] struct {
 
 func newNews[Event any]() news[Event] { return news[Event]{begun: time.Now().UnixMilli()} }
 
-// add tells of one more event, which gets this number.
-func (n *news[Event]) add(event func(number string) Event) {
-	n.all = append(n.all, event(n.mark(len(n.all)+1)))
+// add tells of one more event, which gets this number, and gives it back.
+func (n *news[Event]) add(event func(number string) Event) Event {
+	one := event(n.mark(len(n.all) + 1))
+	n.all = append(n.all, one)
+	return one
 }
 
 // A question for what is new, as every contract has it.

@@ -24,7 +24,8 @@ import (
 // Nearby is the way to a component of this program: through memory. What it is asked is copied and never
 // packed, and it passes the same as a call over the network does.
 //
-// A client that connect-go has generated takes it: `booksv1.NewCopiesServiceClient(program.Nearby(copies))`.
+// A client that connect-go has generated takes it: `booksv1.NewCopiesServiceClient(program.Nearby(copies))`. And whoever
+// subscribes to what this component publishes names it so: [Program.Subscribe].
 func (p *Program) Nearby(component *Component) *connect.Client {
 	entry := connect.NewServer()
 	entry.SetUnknownHandler(func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
@@ -38,7 +39,11 @@ func (p *Program) Nearby(component *Component) *connect.Client {
 		info, _ := connect.CallInfoForServerContext(ctx)
 		return component.call(inside, info, spec.Procedure, stream)
 	})
-	return connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)), p.out("", p.bounds.hold))
+	way := connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)), p.out("", p.bounds.hold))
+	if component.program == p {
+		p.subscriptions.nearby.add(way)
+	}
+	return way
 }
 
 // copied refuses what no protocol would carry. Else a test with a neighbour in memory would pass, and the

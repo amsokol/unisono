@@ -1675,582 +1675,20 @@ pub const __LIST_LOANS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry =
     from_json: ::buffa::type_registry::any_from_json::<ListLoansResponse>,
     is_wkt: false,
 };
-#[derive(Clone, PartialEq, Default)]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-#[serde(default)]
-pub struct ListNewLoansRequest {
-    /// The mark of the last answer. Without it there are no loans, only the mark of now.
-    ///
-    /// Field 1: `after`
-    #[serde(rename = "after", skip_serializing_if = "::core::option::Option::is_none")]
-    pub after: ::core::option::Option<::buffa::alloc::string::String>,
-    /// How many at most: 100, when it is not said.
-    ///
-    /// Field 2: `limit`
-    #[serde(
-        rename = "limit",
-        with = "::buffa::json_helpers::opt_int32",
-        skip_serializing_if = "::core::option::Option::is_none"
-    )]
-    pub limit: ::core::option::Option<i32>,
-    #[serde(skip)]
-    #[doc(hidden)]
-    pub __buffa_unknown_fields: ::buffa::UnknownFields,
-}
-impl ::core::fmt::Debug for ListNewLoansRequest {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("ListNewLoansRequest")
-            .field("after", &self.after)
-            .field("limit", &self.limit)
-            .finish()
-    }
-}
-impl ListNewLoansRequest {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
-    ///
-    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
-    pub const TYPE_URL: &'static str = "type.googleapis.com/library.loans.v1.ListNewLoansRequest";
-}
-impl ListNewLoansRequest {
-    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
-    #[inline]
-    ///Sets [`Self::after`] to `Some(value)`, consuming and returning `self`.
-    pub fn with_after(
-        mut self,
-        value: impl Into<::buffa::alloc::string::String>,
-    ) -> Self {
-        self.after = Some(value.into());
-        self
-    }
-    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
-    #[inline]
-    ///Sets [`Self::limit`] to `Some(value)`, consuming and returning `self`.
-    pub fn with_limit(mut self, value: i32) -> Self {
-        self.limit = Some(value);
-        self
-    }
-}
-::buffa::impl_default_instance!(ListNewLoansRequest);
-impl ::buffa_descriptor::reflect::ReflectMessage for ListNewLoansRequest {
-    fn message_descriptor(&self) -> &::buffa_descriptor::MessageDescriptor {
-        __buffa::reflect::descriptor_pool()
-            .message(Self::__buffa_reflect_message_index())
-    }
-    fn pool(&self) -> &::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool> {
-        __buffa::reflect::descriptor_pool()
-    }
-    fn unknown_fields(&self) -> &::buffa::UnknownFields {
-        &self.__buffa_unknown_fields
-    }
-    fn get(
-        &self,
-        field: &::buffa_descriptor::FieldDescriptor,
-    ) -> ::buffa_descriptor::reflect::ValueRef<'_> {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        match field.number() {
-            1u32 => {
-                ::buffa_descriptor::reflect::ValueRef::String(
-                    self.after.as_deref().unwrap_or(""),
-                )
-            }
-            2u32 => ::buffa_descriptor::reflect::ValueRef::I32(self.limit.unwrap_or(0)),
-            _ => {
-                ::core::debug_assert!(
-                    false,
-                    "field number {} is not a member of this message's reflect get()",
-                    field.number(),
-                );
-                ::buffa_descriptor::reflect::ValueRef::Bool(false)
-            }
-        }
-    }
-    fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
-        match field.number() {
-            1u32 => self.after.is_some(),
-            2u32 => self.limit.is_some(),
-            _ => false,
-        }
-    }
-    fn for_each_set(
-        &self,
-        f: &mut dyn ::core::ops::FnMut(
-            &::buffa_descriptor::FieldDescriptor,
-            ::buffa_descriptor::reflect::ValueRef<'_>,
-        ),
-    ) {
-        let md = ::buffa_descriptor::reflect::ReflectMessage::message_descriptor(self);
-        for fd in md.fields() {
-            if ::buffa_descriptor::reflect::ReflectMessage::has(self, fd) {
-                f(fd, ::buffa_descriptor::reflect::ReflectMessage::get(self, fd));
-            }
-        }
-    }
-    fn to_dynamic(&self) -> ::buffa_descriptor::reflect::DynamicMessage {
-        ::buffa_descriptor::reflect::DynamicMessage::from_message(
-            self,
-            ::buffa::alloc::sync::Arc::clone(__buffa::reflect::descriptor_pool()),
-            Self::__buffa_reflect_message_index(),
-        )
-    }
-}
-impl ::buffa_descriptor::reflect::ReflectElement for ListNewLoansRequest {
-    #[inline]
-    fn as_value_ref(&self) -> ::buffa_descriptor::reflect::ValueRef<'_> {
-        ::buffa_descriptor::reflect::ValueRef::Message(
-            ::buffa_descriptor::reflect::ReflectCow::Borrowed(self),
-        )
-    }
-}
-impl ListNewLoansRequest {
-    /// Memoized `MessageIndex` for this message type, resolved once
-    /// against the package's embedded descriptor pool.
-    #[doc(hidden)]
-    fn __buffa_reflect_message_index() -> ::buffa_descriptor::MessageIndex {
-        static IDX: ::std::sync::OnceLock<::buffa_descriptor::MessageIndex> = ::std::sync::OnceLock::new();
-        *IDX
-            .get_or_init(|| {
-                __buffa::reflect::descriptor_pool()
-                    .message_index(<Self as ::buffa::MessageName>::FULL_NAME)
-                    .expect(
-                        "generated message is registered in the embedded descriptor pool",
-                    )
-            })
-    }
-}
-impl ::buffa_descriptor::reflect::Reflectable for ListNewLoansRequest {
-    /// Vtable-mode reflective handle: borrows `self` directly. No
-    /// encode/decode round-trip and no allocation — the reflective
-    /// accessors read this message's fields in place.
-    #[inline]
-    fn reflect(&self) -> ::buffa_descriptor::reflect::ReflectCow<'_> {
-        ::buffa_descriptor::reflect::ReflectCow::Borrowed(self)
-    }
-}
-impl ::buffa::MessageName for ListNewLoansRequest {
-    const PACKAGE: &'static str = "library.loans.v1";
-    const NAME: &'static str = "ListNewLoansRequest";
-    const FULL_NAME: &'static str = "library.loans.v1.ListNewLoansRequest";
-    const TYPE_URL: &'static str = "type.googleapis.com/library.loans.v1.ListNewLoansRequest";
-}
-impl ::buffa::Message for ListNewLoansRequest {
-    /// Returns the total encoded size in bytes.
-    ///
-    /// Accumulates in `u64` (which cannot overflow for in-memory
-    /// data) and saturates to `u32` at return, so a message whose
-    /// encoded size exceeds the 2 GiB protobuf limit yields a value
-    /// above [`::buffa::MAX_MESSAGE_BYTES`] that the encode entry
-    /// points reject, never a silently wrapped size.
-    #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        let mut size = 0u64;
-        if let Some(ref v) = self.after {
-            size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
-        }
-        if let Some(v) = self.limit {
-            size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
-        }
-        size += self.__buffa_unknown_fields.encoded_len() as u64;
-        ::buffa::saturate_size(size)
-    }
-    fn write_to(
-        &self,
-        _cache: &mut ::buffa::SizeCache,
-        buf: &mut impl ::buffa::EncodeSink,
-    ) {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        if let Some(ref v) = self.after {
-            ::buffa::types::put_string_field(1u32, v, buf);
-        }
-        if let Some(v) = self.limit {
-            ::buffa::types::put_int32_field(2u32, v, buf);
-        }
-        self.__buffa_unknown_fields.write_to(buf);
-    }
-    fn merge_field(
-        &mut self,
-        tag: ::buffa::encoding::Tag,
-        buf: &mut impl ::buffa::bytes::Buf,
-        ctx: ::buffa::DecodeContext<'_>,
-    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
-        #[allow(unused_imports)]
-        use ::buffa::bytes::Buf as _;
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                ::buffa::types::merge_string(
-                    self.after.get_or_insert_with(::buffa::alloc::string::String::new),
-                    buf,
-                )?;
-            }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.limit = ::core::option::Option::Some(
-                    ::buffa::types::decode_int32(buf)?,
-                );
-            }
-            _ => {
-                self.__buffa_unknown_fields
-                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
-            }
-        }
-        ::core::result::Result::Ok(())
-    }
-    fn clear(&mut self) {
-        self.after = ::core::option::Option::None;
-        self.limit = ::core::option::Option::None;
-        self.__buffa_unknown_fields.clear();
-    }
-}
-impl ::buffa::ExtensionSet for ListNewLoansRequest {
-    const PROTO_FQN: &'static str = "library.loans.v1.ListNewLoansRequest";
-    fn unknown_fields(&self) -> &::buffa::UnknownFields {
-        &self.__buffa_unknown_fields
-    }
-    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
-        &mut self.__buffa_unknown_fields
-    }
-}
-impl ::buffa::json_helpers::ProtoElemJson for ListNewLoansRequest {
-    fn serialize_proto_json<S: ::serde::Serializer>(
-        v: &Self,
-        s: S,
-    ) -> ::core::result::Result<S::Ok, S::Error> {
-        ::serde::Serialize::serialize(v, s)
-    }
-    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
-        d: D,
-    ) -> ::core::result::Result<Self, D::Error> {
-        <Self as ::serde::Deserialize>::deserialize(d)
-    }
-}
-#[doc(hidden)]
-pub const __LIST_NEW_LOANS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
-    type_url: "type.googleapis.com/library.loans.v1.ListNewLoansRequest",
-    to_json: ::buffa::type_registry::any_to_json::<ListNewLoansRequest>,
-    from_json: ::buffa::type_registry::any_from_json::<ListNewLoansRequest>,
-    is_wkt: false,
-};
-#[derive(Clone, PartialEq, Default)]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-#[serde(default)]
-pub struct ListNewLoansResponse {
-    /// The loans that have begun, the oldest first.
-    ///
-    /// Field 1: `events`
-    #[serde(
-        rename = "events",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-        deserialize_with = "::buffa::json_helpers::null_as_default"
-    )]
-    pub events: ::buffa::alloc::vec::Vec<NewLoan>,
-    /// Where the next question goes on.
-    ///
-    /// Field 2: `mark`
-    #[serde(rename = "mark", skip_serializing_if = "::core::option::Option::is_none")]
-    pub mark: ::core::option::Option<::buffa::alloc::string::String>,
-    #[serde(skip)]
-    #[doc(hidden)]
-    pub __buffa_unknown_fields: ::buffa::UnknownFields,
-}
-impl ::core::fmt::Debug for ListNewLoansResponse {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("ListNewLoansResponse")
-            .field("events", &self.events)
-            .field("mark", &self.mark)
-            .finish()
-    }
-}
-impl ListNewLoansResponse {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
-    ///
-    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
-    pub const TYPE_URL: &'static str = "type.googleapis.com/library.loans.v1.ListNewLoansResponse";
-}
-impl ListNewLoansResponse {
-    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
-    #[inline]
-    ///Sets [`Self::mark`] to `Some(value)`, consuming and returning `self`.
-    pub fn with_mark(
-        mut self,
-        value: impl Into<::buffa::alloc::string::String>,
-    ) -> Self {
-        self.mark = Some(value.into());
-        self
-    }
-}
-::buffa::impl_default_instance!(ListNewLoansResponse);
-impl ::buffa_descriptor::reflect::ReflectMessage for ListNewLoansResponse {
-    fn message_descriptor(&self) -> &::buffa_descriptor::MessageDescriptor {
-        __buffa::reflect::descriptor_pool()
-            .message(Self::__buffa_reflect_message_index())
-    }
-    fn pool(&self) -> &::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool> {
-        __buffa::reflect::descriptor_pool()
-    }
-    fn unknown_fields(&self) -> &::buffa::UnknownFields {
-        &self.__buffa_unknown_fields
-    }
-    fn get(
-        &self,
-        field: &::buffa_descriptor::FieldDescriptor,
-    ) -> ::buffa_descriptor::reflect::ValueRef<'_> {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        match field.number() {
-            1u32 => ::buffa_descriptor::reflect::ValueRef::List(&self.events),
-            2u32 => {
-                ::buffa_descriptor::reflect::ValueRef::String(
-                    self.mark.as_deref().unwrap_or(""),
-                )
-            }
-            _ => {
-                ::core::debug_assert!(
-                    false,
-                    "field number {} is not a member of this message's reflect get()",
-                    field.number(),
-                );
-                ::buffa_descriptor::reflect::ValueRef::Bool(false)
-            }
-        }
-    }
-    fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
-        match field.number() {
-            1u32 => !self.events.is_empty(),
-            2u32 => self.mark.is_some(),
-            _ => false,
-        }
-    }
-    fn for_each_set(
-        &self,
-        f: &mut dyn ::core::ops::FnMut(
-            &::buffa_descriptor::FieldDescriptor,
-            ::buffa_descriptor::reflect::ValueRef<'_>,
-        ),
-    ) {
-        let md = ::buffa_descriptor::reflect::ReflectMessage::message_descriptor(self);
-        for fd in md.fields() {
-            if ::buffa_descriptor::reflect::ReflectMessage::has(self, fd) {
-                f(fd, ::buffa_descriptor::reflect::ReflectMessage::get(self, fd));
-            }
-        }
-    }
-    fn to_dynamic(&self) -> ::buffa_descriptor::reflect::DynamicMessage {
-        ::buffa_descriptor::reflect::DynamicMessage::from_message(
-            self,
-            ::buffa::alloc::sync::Arc::clone(__buffa::reflect::descriptor_pool()),
-            Self::__buffa_reflect_message_index(),
-        )
-    }
-}
-impl ::buffa_descriptor::reflect::ReflectElement for ListNewLoansResponse {
-    #[inline]
-    fn as_value_ref(&self) -> ::buffa_descriptor::reflect::ValueRef<'_> {
-        ::buffa_descriptor::reflect::ValueRef::Message(
-            ::buffa_descriptor::reflect::ReflectCow::Borrowed(self),
-        )
-    }
-}
-impl ListNewLoansResponse {
-    /// Memoized `MessageIndex` for this message type, resolved once
-    /// against the package's embedded descriptor pool.
-    #[doc(hidden)]
-    fn __buffa_reflect_message_index() -> ::buffa_descriptor::MessageIndex {
-        static IDX: ::std::sync::OnceLock<::buffa_descriptor::MessageIndex> = ::std::sync::OnceLock::new();
-        *IDX
-            .get_or_init(|| {
-                __buffa::reflect::descriptor_pool()
-                    .message_index(<Self as ::buffa::MessageName>::FULL_NAME)
-                    .expect(
-                        "generated message is registered in the embedded descriptor pool",
-                    )
-            })
-    }
-}
-impl ::buffa_descriptor::reflect::Reflectable for ListNewLoansResponse {
-    /// Vtable-mode reflective handle: borrows `self` directly. No
-    /// encode/decode round-trip and no allocation — the reflective
-    /// accessors read this message's fields in place.
-    #[inline]
-    fn reflect(&self) -> ::buffa_descriptor::reflect::ReflectCow<'_> {
-        ::buffa_descriptor::reflect::ReflectCow::Borrowed(self)
-    }
-}
-impl ::buffa::MessageName for ListNewLoansResponse {
-    const PACKAGE: &'static str = "library.loans.v1";
-    const NAME: &'static str = "ListNewLoansResponse";
-    const FULL_NAME: &'static str = "library.loans.v1.ListNewLoansResponse";
-    const TYPE_URL: &'static str = "type.googleapis.com/library.loans.v1.ListNewLoansResponse";
-}
-impl ::buffa::Message for ListNewLoansResponse {
-    /// Returns the total encoded size in bytes.
-    ///
-    /// Accumulates in `u64` (which cannot overflow for in-memory
-    /// data) and saturates to `u32` at return, so a message whose
-    /// encoded size exceeds the 2 GiB protobuf limit yields a value
-    /// above [`::buffa::MAX_MESSAGE_BYTES`] that the encode entry
-    /// points reject, never a silently wrapped size.
-    #[allow(clippy::let_and_return)]
-    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        let mut size = 0u64;
-        for v in &self.events {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
-        }
-        if let Some(ref v) = self.mark {
-            size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
-        }
-        size += self.__buffa_unknown_fields.encoded_len() as u64;
-        ::buffa::saturate_size(size)
-    }
-    fn write_to(
-        &self,
-        __cache: &mut ::buffa::SizeCache,
-        buf: &mut impl ::buffa::EncodeSink,
-    ) {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        for v in &self.events {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
-        }
-        if let Some(ref v) = self.mark {
-            ::buffa::types::put_string_field(2u32, v, buf);
-        }
-        self.__buffa_unknown_fields.write_to(buf);
-    }
-    fn merge_field(
-        &mut self,
-        tag: ::buffa::encoding::Tag,
-        buf: &mut impl ::buffa::bytes::Buf,
-        ctx: ::buffa::DecodeContext<'_>,
-    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
-        #[allow(unused_imports)]
-        use ::buffa::bytes::Buf as _;
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                let mut elem = ::core::default::Default::default();
-                ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&elem),
-                )?;
-                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
-                self.events.push(elem);
-            }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                ::buffa::types::merge_string(
-                    self.mark.get_or_insert_with(::buffa::alloc::string::String::new),
-                    buf,
-                )?;
-            }
-            _ => {
-                self.__buffa_unknown_fields
-                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
-            }
-        }
-        ::core::result::Result::Ok(())
-    }
-    fn clear(&mut self) {
-        self.events.clear();
-        self.mark = ::core::option::Option::None;
-        self.__buffa_unknown_fields.clear();
-    }
-}
-impl ::buffa::ExtensionSet for ListNewLoansResponse {
-    const PROTO_FQN: &'static str = "library.loans.v1.ListNewLoansResponse";
-    fn unknown_fields(&self) -> &::buffa::UnknownFields {
-        &self.__buffa_unknown_fields
-    }
-    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
-        &mut self.__buffa_unknown_fields
-    }
-}
-impl ::buffa::json_helpers::ProtoElemJson for ListNewLoansResponse {
-    fn serialize_proto_json<S: ::serde::Serializer>(
-        v: &Self,
-        s: S,
-    ) -> ::core::result::Result<S::Ok, S::Error> {
-        ::serde::Serialize::serialize(v, s)
-    }
-    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
-        d: D,
-    ) -> ::core::result::Result<Self, D::Error> {
-        <Self as ::serde::Deserialize>::deserialize(d)
-    }
-}
-#[doc(hidden)]
-pub const __LIST_NEW_LOANS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
-    type_url: "type.googleapis.com/library.loans.v1.ListNewLoansResponse",
-    to_json: ::buffa::type_registry::any_to_json::<ListNewLoansResponse>,
-    from_json: ::buffa::type_registry::any_from_json::<ListNewLoansResponse>,
-    is_wkt: false,
-};
-/// Somebody has got a book.
+/// Who has got which book. No method gives it, for it says what people read: the loans publish it to the other
+/// components of their program.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct NewLoan {
-    /// The number of the loan.
-    ///
-    /// Field 1: `event_id`
-    #[serde(
-        rename = "eventId",
-        alias = "event_id",
-        skip_serializing_if = "::core::option::Option::is_none"
-    )]
-    pub event_id: ::core::option::Option<::buffa::alloc::string::String>,
-    /// When it was.
-    ///
-    /// Field 2: `happened_at`
-    #[serde(
-        rename = "happenedAt",
-        alias = "happened_at",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
-    )]
-    pub happened_at: ::buffa::MessageField<
-        ::buffa_types::google::protobuf::Timestamp,
-        ::buffa::Inline<::buffa_types::google::protobuf::Timestamp>,
-    >,
     /// Who has got it, as their tokens name them.
     ///
-    /// Field 3: `reader`
+    /// Field 1: `reader`
     #[serde(rename = "reader", skip_serializing_if = "::core::option::Option::is_none")]
     pub reader: ::core::option::Option<::buffa::alloc::string::String>,
     /// What they have got, and until when.
     ///
-    /// Field 4: `loan`
+    /// Field 2: `loan`
     #[serde(
         rename = "loan",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
@@ -2263,8 +1701,6 @@ pub struct NewLoan {
 impl ::core::fmt::Debug for NewLoan {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("NewLoan")
-            .field("event_id", &self.event_id)
-            .field("happened_at", &self.happened_at)
             .field("reader", &self.reader)
             .field("loan", &self.loan)
             .finish()
@@ -2278,16 +1714,6 @@ impl NewLoan {
     pub const TYPE_URL: &'static str = "type.googleapis.com/library.loans.v1.NewLoan";
 }
 impl NewLoan {
-    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
-    #[inline]
-    ///Sets [`Self::event_id`] to `Some(value)`, consuming and returning `self`.
-    pub fn with_event_id(
-        mut self,
-        value: impl Into<::buffa::alloc::string::String>,
-    ) -> Self {
-        self.event_id = Some(value.into());
-        self
-    }
     #[must_use = "with_* setters return `self` by value; assign or chain the result"]
     #[inline]
     ///Sets [`Self::reader`] to `Some(value)`, consuming and returning `self`.
@@ -2320,20 +1746,10 @@ impl ::buffa_descriptor::reflect::ReflectMessage for NewLoan {
         match field.number() {
             1u32 => {
                 ::buffa_descriptor::reflect::ValueRef::String(
-                    self.event_id.as_deref().unwrap_or(""),
-                )
-            }
-            2u32 => {
-                ::buffa_descriptor::reflect::ValueRef::Message(
-                    ::buffa_descriptor::reflect::Reflectable::reflect(&*self.happened_at),
-                )
-            }
-            3u32 => {
-                ::buffa_descriptor::reflect::ValueRef::String(
                     self.reader.as_deref().unwrap_or(""),
                 )
             }
-            4u32 => {
+            2u32 => {
                 ::buffa_descriptor::reflect::ValueRef::Message(
                     ::buffa_descriptor::reflect::Reflectable::reflect(&*self.loan),
                 )
@@ -2350,10 +1766,8 @@ impl ::buffa_descriptor::reflect::ReflectMessage for NewLoan {
     }
     fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
         match field.number() {
-            1u32 => self.event_id.is_some(),
-            2u32 => self.happened_at.is_set(),
-            3u32 => self.reader.is_some(),
-            4u32 => self.loan.is_set(),
+            1u32 => self.reader.is_some(),
+            2u32 => self.loan.is_set(),
             _ => false,
         }
     }
@@ -2431,17 +1845,6 @@ impl ::buffa::Message for NewLoan {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
-        if let Some(ref v) = self.event_id {
-            size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
-        }
-        if self.happened_at.is_set() {
-            let __slot = __cache.reserve();
-            let inner_size = self.happened_at.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
-        }
         if let Some(ref v) = self.reader {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
@@ -2463,23 +1866,12 @@ impl ::buffa::Message for NewLoan {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if let Some(ref v) = self.event_id {
-            ::buffa::types::put_string_field(1u32, v, buf);
-        }
-        if self.happened_at.is_set() {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            self.happened_at.write_to(__cache, buf);
-        }
         if let Some(ref v) = self.reader {
-            ::buffa::types::put_string_field(3u32, v, buf);
+            ::buffa::types::put_string_field(1u32, v, buf);
         }
         if self.loan.is_set() {
             ::buffa::types::put_len_delimited_header(
-                4u32,
+                2u32,
                 u64::from(__cache.consume_next()),
                 buf,
             );
@@ -2504,34 +1896,11 @@ impl ::buffa::Message for NewLoan {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::types::merge_string(
-                    self
-                        .event_id
-                        .get_or_insert_with(::buffa::alloc::string::String::new),
-                    buf,
-                )?;
-            }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                ::buffa::Message::merge_length_delimited(
-                    self.happened_at.get_or_insert_default(),
-                    buf,
-                    ctx,
-                )?;
-            }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                ::buffa::types::merge_string(
                     self.reader.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
                 )?;
             }
-            4u32 => {
+            2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
@@ -2550,8 +1919,6 @@ impl ::buffa::Message for NewLoan {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.event_id = ::core::option::Option::None;
-        self.happened_at = ::buffa::MessageField::none();
         self.reader = ::core::option::Option::None;
         self.loan = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();

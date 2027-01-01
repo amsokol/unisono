@@ -1,1 +1,1 @@
-library.orders.v1.OrdersService.ListDecisions and library.orders.v1.OrdersService.ListRefusals would be one event: order.decided
+library.orders.v1.OrdersService.ListDecisions and library.orders.v1.OrdersService.ListRefusals would be one event of MCP: order.decided

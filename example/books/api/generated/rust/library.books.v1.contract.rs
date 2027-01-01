@@ -96,24 +96,6 @@ pub mod books_service {
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
     }
-
-    impl ::unisono::Event for ListReturnedBooks {
-        const NAME: &'static str = "book.returned";
-        const MOST: u32 = 1000;
-
-        fn is_new(question: &Self::Input) -> bool {
-            question.after.is_none() && question.limit.is_none()
-        }
-
-        fn ask(question: &mut Self::Input, after: ::core::option::Option<&str>, limit: i32) {
-            question.after = after.map(::core::convert::Into::into);
-            question.limit = ::core::option::Option::Some(limit);
-        }
-
-        fn told(news: &Self::Answer) -> (usize, &str) {
-            (news.events.len(), news.mark.as_deref().unwrap_or_default())
-        }
-    }
 }
 
 /// The methods of `library.books.v1.CopiesService`, a type for each.
@@ -254,24 +236,6 @@ pub mod orders_service {
             ::connectrpc::StreamType::Unary,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
-    }
-
-    impl ::unisono::Event for ListOrderDecisions {
-        const NAME: &'static str = "order.decided";
-        const MOST: u32 = 100;
-
-        fn is_new(question: &Self::Input) -> bool {
-            question.after.is_none() && question.limit.is_none()
-        }
-
-        fn ask(question: &mut Self::Input, after: ::core::option::Option<&str>, limit: i32) {
-            question.after = after.map(::core::convert::Into::into);
-            question.limit = ::core::option::Option::Some(limit);
-        }
-
-        fn told(news: &Self::Answer) -> (usize, &str) {
-            (news.events.len(), news.mark.as_deref().unwrap_or_default())
-        }
     }
 
     /// `/library.books.v1.OrdersService/DecideOrder` and the errors that it declares.

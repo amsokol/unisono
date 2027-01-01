@@ -36,7 +36,8 @@ use crate::{
 };
 
 /// Stays with one call until its end. An extension gives one in [`Extension::follow`] for a call
-/// that the program answers, and in [`Extension::follow_out`] for one that goes out to a neighbour.
+/// that the program answers, in [`Extension::follow_out`] for one that goes out to a neighbour, and in
+/// [`Extension::follow_delivery`] for what a subscriber does.
 pub trait Follow: Send {
     /// All that is done for the call is done in this span. It is asked for once, at the beginning.
     /// None is said by whoever only wants to hear of the end: the span of the one before stays.
@@ -94,16 +95,17 @@ pub struct Outgoing<'call> {
     pub headers: &'call mut HeaderMap,
 }
 
-/// One round of a listener.
+/// One message that was published, for one who has subscribed: [`Subscriber`](crate::Subscriber).
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct Round<'round> {
-    /// The one that is asked what is new.
-    pub method: &'round Method,
-    /// The name of what it tells, `book.returned`.
-    pub event: &'static str,
-    /// What is known to the calls that go out in this round, where the next extension finds it too.
-    pub known: &'round mut Extensions,
+pub struct Delivery<'delivery> {
+    /// The name of the message, `library.books.v1.ReturnedBook`.
+    pub data: &'static str,
+    /// The type of the subscriber.
+    pub subscriber: &'static str,
+    /// What is known to the calls that the subscriber makes, where the next extension finds it too. At
+    /// first it is the place of whoever has published in the chain of calls, and nothing else of them.
+    pub known: &'delivery mut Extensions,
 }
 
 /// All who follow one call. The last of them to begin is the first to hear of its end.

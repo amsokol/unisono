@@ -12,20 +12,8 @@ use crate::{
 
 const DECIDED: &str = "order.decided";
 
-/// A message of an agent to the program with the books. `name` is what the header says of it.
-async fn ask(
-    library: &Library,
-    token: Option<&str>,
-    method: &str,
-    name: &str,
-    params: Value,
-) -> Reply {
-    ask_at(&library.books, library, token, method, name, params).await
-}
-
-/// The same, to the program at this address.
-pub async fn ask_at(
-    address: &str,
+/// A message of an agent. `name` is what the header says of it.
+pub async fn ask(
     library: &Library,
     token: Option<&str>,
     method: &str,
@@ -40,7 +28,7 @@ pub async fn ask_at(
         },
     });
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    let mut request = library.http.post(format!("{address}/mcp"));
+    let mut request = library.http.post(format!("{}/mcp", library.books));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }

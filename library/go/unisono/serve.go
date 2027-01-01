@@ -14,7 +14,8 @@ import (
 
 // Serve answers with these routes, which [Program.Open] gives, until ctx ends: over HTTP/1.1 and HTTP/2, both without
 // TLS, at one address. The calls that have begun may then finish, also those whose callers have hung up, for as long as
-// [WithTimeToFinish] has it. They do not hear of the end of ctx. A program lets the system end it so:
+// [WithTimeToFinish] has it, and then the subscribers do all that was published: when the program answers at several
+// addresses, the last one to end waits for them. They do not hear of the end of ctx. A program lets the system end it so:
 //
 //	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 //	defer stop()
@@ -41,8 +42,7 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	}
 	line := slog.With("part", "unisono/serve")
 	line.InfoContext(ctx, "the program answers", "address", listener.Addr().String())
-	endListening := p.listeners.begin()
-	defer endListening()
+	p.serving.Add(1)
 	callers := &callers{Listener: listener}
 	served, why := make(chan struct{}), error(nil)
 	go func() {
@@ -56,7 +56,6 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	case <-ctx.Done():
 		line.InfoContext(ctx, "the program stops")
 	}
-	endListening()
 	finishing, end := context.WithTimeout(context.WithoutCancel(ctx), p.bounds.toFinish)
 	defer end()
 	callers.stop()
@@ -67,12 +66,18 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 		end()
 	}
 	noneLeft(finishing, atWork)
-	// Their work calls neighbours in this program. As long as it answers elsewhere too, they hear on.
-	if p.listeners.haveStopped() && !noneLeft(finishing, &p.listeners.atWork) {
-		line.WarnContext(ctx, "listeners did not finish in time")
-	}
-	if !noneLeft(finishing, &p.places.atWork) {
+	// Until now what has come to this address may have published something.
+	isLast := p.serving.Add(-1) == 0
+	if !noneLeft(finishing, &p.places.calls) {
 		line.WarnContext(ctx, "calls did not finish in time")
+	}
+	// Calls that come to another address may publish on and on.
+	if isLast {
+		isDone := noneLeft(finishing, &p.places.atWork)
+		if left := p.subscriptions.undone.Load(); !isDone && left > 0 {
+			line.WarnContext(ctx, "subscribers did not finish in time", "left", left)
+		}
+		p.subscriptions.tellsTheRest()
 	}
 	// What has not finished in time is broken off.
 	callers.breakOff()
@@ -112,7 +117,7 @@ func (p *Program) serves(routes http.Handler, atWork *atomic.Int64) http.Handler
 			case http.ErrAbortHandler:
 			default:
 				// net/http would write down what the panic says, which often quotes the value that the code stumbled over.
-				logPanic(request.Context(), request.Pattern)
+				logPanic(request.Context(), "method", request.Pattern)
 			}
 			// It ends the connection, and says nothing.
 			panic(http.ErrAbortHandler)

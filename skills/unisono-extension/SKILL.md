@@ -31,7 +31,7 @@ In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-exte
 
 - **Believing a header.** Who calls the sign-in says, to whoever stands further inside than it.
 - **A tool that is hidden and not refused.** Whoever knows its name can call it, so `intercept_head` refuses the call as if nobody had hidden it. And who may call a method also has to see it, or their agent never finds it.
-- **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`. One that breaks off before its work comes to neither in Rust, and in Go to `Refused`. `follow` sees them all.
+- **Seeing only what went well.** A call that is refused before it is read comes to `refused` and not to `intercept_unary`. One that breaks off before its work comes to neither in Rust, and in Go to `Refused`. `follow` sees them all. What a [subscriber](../../ARCHITECTURE.md#a-component-subscribes-to-another-one) does is no call and comes to none of them, only to `follow_delivery`, in Go `FollowDelivery`.
 - **Writing down what a call says.** The names of methods and fields are enough, and nobody's secret gets into the log.
 - **An error that a program acts on, as a text alone.** It has a name: in Rust a type with the trait [`Problem`](../../library/rust/src/problem.rs), in Go `contract.WithProblem(err, "", "TOO_MANY_CALLS")`.
 - **An argument that goes through all components,** because a call to a neighbour somewhere below has to bring something along. What the extension knows of the call, `send` finds: in Rust `unisono::knowing(…, work)` says it for a piece of work, in Go it is a value in the `ctx`.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -24,7 +25,9 @@ type Program struct {
 	mcp           string
 	bounds        bounds
 	places        *places
-	listeners     *listeners
+	subscriptions *subscriptions
+	// serving counts the addresses at which it answers.
+	serving atomic.Int64
 }
 
 // A Component is one that is ready to answer.
@@ -64,7 +67,7 @@ func NewProgram(name, version string, contracts []Contract, extensions []Extensi
 	}
 	program := &Program{
 		name: name, version: version, contracts: contracts, extensions: extensions, methods: known, mcp: "/mcp",
-		bounds: usual, places: &places{free: make(chan struct{}, 100), toWait: 10 * time.Second}, listeners: newListeners(),
+		bounds: usual, places: &places{free: make(chan struct{}, 100), toWait: 10 * time.Second}, subscriptions: newSubscriptions(),
 	}
 	for _, set := range options {
 		if err := set(program); err != nil {

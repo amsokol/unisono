@@ -1,3 +1,3 @@
 kind: Added
-body: The skills say how a component listens to another one, with code for a database in Rust and in Go that keeps the mark and the work in one transaction.
+body: 'The skills say how one component publishes data and another one subscribes to them, in Rust and in Go. The skill for contracts says that an event and work that goes on have their form for agents only: how components talk with each other, their authors decide.'
 time: 2027-01-01T15:10:47.090232096+01:00

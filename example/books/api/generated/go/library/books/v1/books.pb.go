@@ -1309,11 +1309,11 @@ const file_library_books_v1_books_proto_rawDesc = "" +
 	"\x05Genre\x12\x15\n" +
 	"\x11GENRE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vGENRE_NOVEL\x10\x01\x12\x10\n" +
-	"\fGENRE_POETRY\x10\x022\x81\x03\n" +
+	"\fGENRE_POETRY\x10\x022\xfd\x02\n" +
 	"\fBooksService\x12a\n" +
 	"\tFindBooks\x12\".library.books.v1.FindBooksRequest\x1a#.library.books.v1.FindBooksResponse\"\v\x90\x02\x01\xf0\xbb\x18\x01\x90\xbd\x18\x01\x12m\n" +
-	"\aGetBook\x12 .library.books.v1.GetBookRequest\x1a!.library.books.v1.GetBookResponse\"\x1d\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\x90\xbd\x18\x01\x12\x9e\x01\n" +
-	"\x11ListReturnedBooks\x12*.library.books.v1.ListReturnedBooksRequest\x1a+.library.books.v1.ListReturnedBooksResponse\"0\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\xb0\xbd\x18\x01\xb2\xbe\x18\x0f\n" +
+	"\aGetBook\x12 .library.books.v1.GetBookRequest\x1a!.library.books.v1.GetBookResponse\"\x1d\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\x90\xbd\x18\x01\x12\x9a\x01\n" +
+	"\x11ListReturnedBooks\x12*.library.books.v1.ListReturnedBooksRequest\x1a+.library.books.v1.ListReturnedBooksResponse\",\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\xaa\xbd\x18\x0f\n" +
 	"\rbook.returned2\x9c\x02\n" +
 	"\rCopiesService\x12\x87\x01\n" +
 	"\bTakeCopy\x12!.library.books.v1.TakeCopyRequest\x1a\".library.books.v1.TakeCopyResponse\"4\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND¼\x18\fNO_COPY_LEFT\xc2\xc1\x18\n" +
@@ -1321,7 +1321,7 @@ const file_library_books_v1_books_proto_rawDesc = "" +
 	"\n" +
 	"ReturnCopy\x12#.library.books.v1.ReturnCopyRequest\x1a$.library.books.v1.ReturnCopyResponse\"'\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\xc2\xc1\x18\rCOPY_RETURNEDB\xd6\x01\n" +
 	"\x14com.library.books.v1B\n" +
-	"BooksProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x1cunisono/event/v1/event.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
+	"BooksProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
 var file_library_books_v1_books_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_library_books_v1_books_proto_msgTypes = make([]protoimpl.MessageInfo, 12)

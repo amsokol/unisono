@@ -42,13 +42,13 @@ It is built on [Connect RPC](https://connectrpc.com/) and adds only what is miss
 - **MCP as one more protocol.** A service answers over Connect, gRPC, gRPC-Web and MCP, all at one address. An agent gets as tools those methods that the contract marks for it, one that knows the tasks of MCP hears by itself how work ends that takes longer than a call, and one that knows its events hears what has happened. It is a package that works with Connect alone, without the rest of the framework: [for connect-rust](mcp/rust) and [for connect-go](mcp/go/connectmcp).
 - **Options for contracts,** such as `(unisono.auth.v1.callers)`, and extensions that carry them out. Two come with the framework: [`auth`](proto/unisono/auth/v1/auth.proto), the sign-in by OAuth 2 and OpenID Connect, and [`authz`](proto/unisono/authz/v1/authz.proto), which asks by [AuthZEN](https://openid.net/specs/authorization-api-1_0.html) who may call a method, and whose agent hears of it. Your own ones are made the same way, and the framework need not know of them.
 - **Calls between components.** The generated client of Connect goes through memory in one program and over the network between two, in the name of the same caller.
-- **Events between components.** A component tells in a method of its contract what has happened, and another one hears it wherever it lives. [None is lost, and the work for it is done once](ARCHITECTURE.md#listening-to-a-neighbour), also when programs are stopped or run in several copies.
+- **Subscriptions between components.** One publishes data, and whoever has subscribed in the same program gets them at once. It is [a transport and nothing more](ARCHITECTURE.md#a-component-subscribes-to-another-one): what is in the data the components decide.
 - **One chain.** With one more package every call can be seen on its way through all programs, with the lines of the log that belong to it, by [OpenTelemetry](ARCHITECTURE.md#the-chain-of-calls).
 - **Descriptions.** From the same contract come a document of OpenAPI and a list of tools and events for MCP.
 
 ## What it does not do
 
-It has no database, no migrations, no jobs and no broker for events, and it does not know who has which rights: it asks. How a component keeps its data, where it notes how far it has heard, and what it does with a call is its own affair.
+It has no database, no migrations, no jobs and no broker, and it does not know who has which rights: it asks. How a component keeps its data, what it says to another one and what it does with a call is its own affair.
 
 It hides no network either: every call of a neighbour can end with "unavailable", and no transaction reaches over two components.
 
@@ -80,7 +80,7 @@ A program with two components, one of which calls the other:
 let program = Program::new("library", "1.0.0", &contracts, extensions)?;
 let books = program.component(shelf.books())?;
 let copies = program.component(shelf.copies())?;
-let loans = program.component(Desk::new(&program.nearby(&copies)).loans())?;
+let loans = program.component(Desk::new(&program.nearby(&copies), lent).loans())?;
 let open = program.open(&[books, loans])?;
 ```
 
@@ -90,11 +90,11 @@ The same in Go, each line without its `if err != nil`:
 program, err := unisono.NewProgram("library", "1.0.0", contracts, extensions)
 books, err := program.Component(shelf.Books)
 copies, err := program.Component(shelf.Copies)
-loans, err := program.Component(NewDesk(program.Nearby(copies)).Loans)
+loans, err := program.Component(NewDesk(program.Nearby(copies), lent).Loans)
 routes, err := program.Open(books, loans)
 ```
 
-When the books live in another program, one line is different: `program.at("http://books.internal:8080".parse()?)?` in place of `program.nearby(&copies)`. In Go the way there is a line of its own, `copies, err := program.At("http://books.internal:8080")`, and the desk takes it, `NewDesk(copies)`.
+When the books live in another program, one line is different: `program.at("http://books.internal:8080".parse()?)?` in place of `program.nearby(&copies)`. In Go the way there is a line of its own, `copies, err := program.At("http://books.internal:8080")`, and the desk takes it, `NewDesk(copies, lent)`. With `lent` the desk [publishes](ARCHITECTURE.md#a-component-subscribes-to-another-one) each loan that begins, for whoever has subscribed.
 
 All of it is in [example/](example): a library with three components and an extension of its own. To see it work, install [mise](https://mise.jdx.dev/getting-started.html) and run:
 
@@ -140,8 +140,8 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
   # Each contract has a file that says what is made of it, and where it lies.
   run = [
     "buf generate --template books/api/buf.gen.yaml",
+    "buf generate --template letters/api/buf.gen.yaml",
     "buf generate --template loans/api/buf.gen.yaml",
-    "buf generate --template notices/api/buf.gen.yaml",
   ]
 
   [tasks."lint:breaking"]
@@ -221,7 +221,7 @@ Everything has one version, and the [changelog](CHANGELOG.md) says what is in it
 
 - **Skills for the agents that write the application** say how a contract, a component and an extension are written, and what is easily done wrong. They come in the archive too, in the form of [Agent Skills](https://agentskills.io), each with all that it links to, so that an agent needs no network for them, and `mise run skills` puts them where Claude Code looks for them, `.claude/skills`. `unisono skills <folder>` takes another folder of the application. What begins with `unisono-` in there belongs to the framework: a skill that a new version has no more is taken out. Run it again with each new version, and commit what it brings, so that every agent has them from the start. It says when a `go.mod` or a `Cargo.lock` of the application still has the library in another version, for the two are brought up to date in different places.
 
-- **What agents had better not read** is the generated code. All that they need of a contract stands in its `.proto`, and what is made of it is many times as long: of the three contracts of the example, 600 lines, come 41,000 lines of Rust. With this in the `.claude/settings.json` of the application, Claude Code does not open, search or change a file in any folder `generated`:
+- **What agents had better not read** is the generated code. All that they need of a contract stands in its `.proto`, and what is made of it is many times as long: of the three contracts of the example, 565 lines, come 39,000 lines of Rust. With this in the `.claude/settings.json` of the application, Claude Code does not open, search or change a file in any folder `generated`:
 
   ```json
   { "permissions": { "deny": ["Read(generated/**)"] } }

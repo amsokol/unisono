@@ -21,6 +21,15 @@ def check(was: str) -> None:
         shutil.unpack_archive(archive, before, filter="data")
         shutil.copytree(".cache/proto", before / ".cache/proto")
 
+        # With an exception in buf.yaml it wants the same folders on both sides. A new one breaks
+        # nobody.
+        settings = before / "buf.yaml"
+        for contracts in output("buf", "config", "ls-modules").split():
+            if not (before / contracts).exists():
+                shutil.copytree(contracts, before / contracts)
+                added = f"modules:\n  - path: {contracts}\n"
+                settings.write_text(settings.read_text().replace("modules:\n", added, 1))
+
         # buf compares each folder of contracts by itself. Without this, a file of another folder
         # that a contract no longer imports would be one that has gone.
         if not succeeds("buf", "breaking", "--exclude-imports", "--against", before):

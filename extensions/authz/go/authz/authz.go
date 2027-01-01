@@ -319,7 +319,7 @@ func wrongThing(method *unisono.Method, call *authzv1.ToCall) error {
 
 // isListed tells whether it stands in a list of MCP.
 func isListed(method *unisono.Method) bool {
-	return proto.GetExtension(method.Options(), mcpv1.E_Tool) == true || proto.GetExtension(method.Options(), mcpv1.E_Event) == true
+	return proto.GetExtension(method.Options(), mcpv1.E_Tool) == true || proto.HasExtension(method.Options(), mcpv1.E_Event)
 }
 
 func (a *Authz) besideOthers(path string, speaks bool) error {

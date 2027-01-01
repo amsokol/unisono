@@ -1,6 +1,6 @@
 ---
 name: unisono-component
-description: Write or change the logic behind a contract of unisono in Rust or in Go, call another component, listen to its events, or test a component alone. Use before touching a type that carries out a generated service, calls a generated client or listens to one.
+description: Write or change the logic behind a contract of unisono in Rust or in Go, call another component, publish data to others or subscribe to them, or test a component alone. Use before touching a type that carries out a generated service, calls a generated client, or has a publisher or a subscription.
 license: Apache-2.0
 ---
 
@@ -23,21 +23,39 @@ license: Apache-2.0
 - **A tool that is not for everybody, sorted out in the logic.** Who may call a method, and whose agent gets to see it in the list of tools, the contract says, by `(unisono.authz.v1.to_call)` and `to_see` or by an option that the application has for it, and an extension asks whether they may. The logic decides only what depends on the data, such as whose loan it is.
 - **Checking first and changing later.** Calls come at the same moment, and two of them see the same last piece. Check and change in one step: under one lock, or in one statement or with the row locked in a database. When a neighbour has to change something in between, take the place first and give it back when the neighbour refuses. One that is only asked is asked before. The test makes many such calls at once, many times, because this mistake shows only now and then.
 - **Half of a change.** The program may be killed at any moment: what has to happen as a whole is one transaction.
-- **Work that takes longer than its call.** That has 30 seconds, when its caller does not say how long they wait, and never more than 60. What has begun when the program stops has 20. [The program can set other numbers](../../ARCHITECTURE.md#a-program), but what takes minutes is begun by one method and told of by another, as the skill for contracts says.
+- **Work that takes longer than its call.** That has 30 seconds, when its caller does not say how long they wait, and never more than 60. What has begun when the program stops has 20. [The program can set other numbers](../../ARCHITECTURE.md#a-program), but what takes minutes goes on after the answer. How the others hear of its end, you decide. Only a method for agents has a form for it, which the skill for contracts names.
 - **Calling a neighbour while the program is put together.** It may not be there yet.
 - **The logic of a neighbour.** Only a program takes its crate or its package, and no component, also not for a test: `unisono borders` finds it by itself and refuses it. A test of several components lies beside the program, so that what puts them together is a function that the test can call.
 
-## Listening to another component
+## Publishing and subscribing
 
-Something is to happen here because something has happened there: a letter goes out when a book is back. When the contract of the neighbour has a method with `(unisono.event.v1.tells)`, the program listens, and the component says three things: how far it has heard, what it does with what is new, and where it begins. **Copy the code for your language,** [listening-go.md](listening-go.md) or [listening-rust.md](listening-rust.md): with a database the rules below are in it already.
+One component publishes data, and others in the same program get them at once: the function of each subscriber is called with them. Any message of a contract goes. In the example the shelf publishes the whole book that came back, and the letters have subscribed.
 
-- **The mark and the work are one transaction,** and the mark goes first: "from this one to that one". When it does not stand where it should, another copy of the program was faster: do nothing and say `false`. So each event is worked on once, also with many copies, and also when one of them is killed in the middle.
-- **A mark for each listener: for the event and for the choice.** Two that share one lose events, and nobody tells: the first moves the mark, and the second takes it for the work of another copy. A listener that is to choose otherwise gets a new mark, and begins anew.
-- **What was before the first mark nobody tells.** Whoever begins gets a mark first, and then looks how things stand now, in the same function. Some of what it finds there comes as an event too, so work that is done twice does no harm.
-- **What leaves the database is not in the transaction,** such as a mail or a call that changes something elsewhere. Write into the transaction that it is to be done, with the number of the event, and let something else do it from there. It may happen twice, so the other side gets the number too, where it can take one.
-- **An event that fails stops the listener there,** and it tries again until it works: later ones wait, and the log says it each time. Nobody leaves one out but your own function, by returning without an error. Do that only for what will never work, and write it into the log.
-- **Another transaction in the way is no failure.** The database says `40001` or `40P01`, and the same transaction is done again at once. Whoever hands this error on, or says `false`, makes the listener wait. `READ COMMITTED` is enough for all of it, and more than that brings only more of these errors.
-- **The program listens in its own name,** and needs the permission that `to_call` names there. Somebody has to give it. Until then the log says `permission_denied`, and it goes on asking.
-- **An event that tells each caller only of what is theirs tells a program nothing,** and no error says so: `order.decided` of the example is for the people who have ordered. Read above the method who hears what.
-- **A source has one journal,** which all copies of its program share. The next question may go to another copy. A journal in memory is for a source with one copy, and for an example.
-- **The test** makes two copies with one database and many events, and counts: each of them once. Then it stops one in the middle. What only the three functions do needs no neighbour: a test calls them by themselves.
+In Go, [the shelf](../../example/books/go/books/books.go), [the letters](../../example/letters/go/letters/letters.go) and [the program](../../example/library/go/programs/library/main.go):
+
+```go
+s.returned.Publish(ctx, returned)                            // the shelf has a unisono.Publisher[*booksv1.ReturnedBook]
+func (l *Letters) Returned(ctx context.Context, returned *booksv1.ReturnedBook) error { … }
+
+returned, err := program.Publisher[*booksv1.ReturnedBook]()  // for books.NewShelf(returned)
+err = program.Subscribe(toBooks, letters.Returned)           // toBooks is program.Nearby(readers)
+```
+
+In Rust, [the shelf](../../example/books/rust/src/lib.rs), [the letters](../../example/letters/rust/src/lib.rs) and [the program](../../example/library/rust/src/bin/library.rs):
+
+```rust
+self.returned.publish(returned).await;                       // the shelf has a Publisher<ReturnedBook>
+impl Subscriber<ReturnedBook> for Letters { type Error = …; async fn receive(&self, returned: &ReturnedBook) -> … }
+
+let shelf = Shelf::new(program.publisher::<ReturnedBook>()?);
+program.subscribe::<ReturnedBook>(&to_books, letters)?;      // to_books is program.nearby(&books)
+```
+
+- **A subscription keeps nothing,** and what must not be lost the author puts into their own database.
+- **Publish after the commit, and outside of a lock.** Whoever gets the data may call you at the same moment.
+- **Whoever publishes hears nothing of the subscribers,** neither that one has failed nor that there is none.
+- **An error and a panic of a subscriber are a line in the log,** and the next message comes. Nothing is tried again.
+- **Messages come one after the other.** While a subscriber works at one, up to 1000 wait. Then whoever publishes waits for a place too, a second at most, and after that the data are lost for this subscriber, which the log says. It has as much time for one as a call at most.
+- **A subscriber works in nobody's name.** A neighbour that wants to know who calls refuses it, unless it calls in the name of the program: the file of your language says how a task of its own does that.
+- **Only the subscribers in the same copy of the program get the data.** A program that subscribes to a neighbour in another one does not start, and says so.
+- **The test of the one that publishes** gives it an empty publisher, `unisono.Publisher[…]{}`, in Rust `Publisher::default()`. **That of a subscriber** publishes what it likes and waits with `program.Delivered(ctx)`, in Rust `program.delivered().await`: [in Go](../../example/letters/go/letters/letters_test.go), [in Rust](../../example/letters/rust/tests/letters.rs).

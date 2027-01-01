@@ -1,3 +1,3 @@
 kind: Added
-body: 'An extension can stay with each question of a listener and the work that comes of it: `follow_round` in Rust, `FollowRound` in Go. With telemetry each of them is a chain of its own, `hear book.returned`, and the lines of the log that belong to a listener have the part `unisono::listen`, in Go `unisono/listen`.'
+body: 'An extension can stay with what a subscriber does with one message: `follow_delivery` in Rust, `FollowDelivery` in Go. With telemetry it is a step of the call in which it was published, `process library.books.v1.ReturnedBook`, `log::Calls` and `LogCalls` write a line `received` for it, and what a subscriber did not do or has lost stands in the log under `unisono::subscribe`, in Go `unisono/subscribe`.'
 time: 2027-01-01T15:10:47.005978623+01:00

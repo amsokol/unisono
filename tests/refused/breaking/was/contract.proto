@@ -7,7 +7,6 @@ import "google/protobuf/duration.proto";
 import option "buf/validate/validate.proto";
 import option "unisono/auth/v1/auth.proto";
 import option "unisono/authz/v1/authz.proto";
-import option "unisono/event/v1/event.proto";
 import option "unisono/mcp/v1/tool.proto";
 import option "unisono/problem/v1/problem.proto";
 
@@ -19,26 +18,19 @@ service BooksService {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
     option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
     option (unisono.problem.v1.problems) = "BOOK_IS_LENT";
-    option (unisono.event.v1.tells) = {name: "book.refused"};
-    option (unisono.mcp.v1.event) = true;
+    option (unisono.mcp.v1.event) = {name: "book.refused"};
   }
   rpc Help(HelpRequest) returns (HelpResponse) {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
     option (unisono.mcp.v1.tool) = true;
-    option (unisono.event.v1.tells) = {name: "help.wanted"};
-    option (unisono.mcp.v1.event) = true;
-  }
-  rpc Hear(HearRequest) returns (HearResponse) {
-    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
-    option (unisono.event.v1.tells) = {name: "help.offered"};
-    option (unisono.mcp.v1.event) = true;
+    option (unisono.mcp.v1.event) = {name: "help.wanted"};
   }
   rpc Narrow(NarrowRequest) returns (NarrowResponse) {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
   }
   rpc Widen(WidenRequest) returns (WidenResponse) {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
-    option (unisono.event.v1.tells) = {name: "book.found"};
+    option (unisono.mcp.v1.event) = {name: "book.found"};
   }
   rpc Borrow(BorrowRequest) returns (BorrowResponse) {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
@@ -94,8 +86,6 @@ message RefuseRequest {}
 message RefuseResponse {}
 message HelpRequest {}
 message HelpResponse {}
-message HearRequest {}
-message HearResponse {}
 message BorrowRequest {
   string id = 1 [
     (buf.validate.field).required = true,

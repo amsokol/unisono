@@ -1,8 +1,7 @@
 """Run the tests that know only the address of a program, with the programs of the example in Go.
 
-Then with the books in one language and the others, which call them and listen to them, in the
-other, both ways round. With all of them in Rust they run in `mise run test:rust`. Run it as
-`mise run test:outside`.
+Then with the books in one language and the loans in the other, both ways round. With all of them in
+Rust they run in `mise run test:rust`. Run it as `mise run test:outside`.
 """
 
 import os
@@ -18,8 +17,8 @@ IN_RUST = Path("target/debug")
 IN_GO = BUILT / "go"
 # Each folder with the language of each program.
 MIXED = {
-    "books-in-go": {"books": IN_GO, "loans": IN_RUST, "notices": IN_RUST, "library": IN_GO},
-    "loans-in-go": {"books": IN_RUST, "loans": IN_GO, "notices": IN_GO, "library": IN_RUST},
+    "books-in-go": {"books": IN_GO, "loans": IN_RUST, "library": IN_GO},
+    "loans-in-go": {"books": IN_RUST, "loans": IN_GO, "library": IN_RUST},
 }
 
 

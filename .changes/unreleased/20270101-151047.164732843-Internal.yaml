@@ -1,3 +1,3 @@
 kind: Internal
-body: 'The example has a third component, the notices: it writes to those who wait for a book that has come back, and tells their agents. The books tell `book.returned`, and the loans `loan.begun`, which only a component with a permission hears.'
+body: 'The example has a third component, the letters: it writes to those who wait for a book that has come back, and to those who have got one. It has subscribed to what the books and the loans publish. Agents can subscribe to `book.returned` and `letter.written`.'
 time: 2027-01-01T15:10:47.164732843+01:00

@@ -5,6 +5,14 @@ package unisono.mcp.v1;
 
 import "google/protobuf/descriptor.proto";
 
+// An event of MCP. In which ways it is delivered the program says, and not the contract.
+message Event {
+  // By this an agent subscribes to it, such as `order.decided`.
+  string name = 1;
+
+  reserved 2;
+}
+
 extend google.protobuf.MethodOptions {
   // The method is a tool of MCP under its own name, and its comment is what an agent reads. Mark a
   // method that does a whole task for an agent, and not its small steps: the more tools there are,
@@ -27,14 +35,29 @@ extend google.protobuf.MethodOptions {
   // ask for it.
   string goes_on_in = 50131;
 
-  // An agent can subscribe to the event that the method tells, by its name in `unisono.event.v1.tells`. It
-  // then hears of each by itself, also of what it has not begun. It sees the fields by which it can choose
-  // with their comments, and fills them in when it subscribes. In which ways the event is delivered the
-  // program says, and not the contract.
+  // The method tells what has happened since the last question, and an agent can subscribe to it as an
+  // event of MCP. It then hears of each by itself, also of what it has not begun. For everybody else
+  // this is a method like all others.
   //
-  // Without this no list for agents names the event. It protects nothing, for a program calls every
-  // method that is open: who may hear of the event, the options for callers and for permissions say.
-  bool event = 50134;
+  // The method only reads. It takes `string after`, the mark that the last answer gave, and `int32
+  // limit`, how many events at most, any number up to a highest. It answers with `events`, a list of
+  // messages with the oldest first, which may be empty, and with `string mark`, from which the next
+  // question goes on. Without `after` it gives no events, only the mark of now. Each event has `string
+  // event_id`, which no other event ever has: by it one is known that comes twice. And it has
+  // `google.protobuf.Timestamp happened_at`.
+  //
+  // By every other field of the question an agent chooses which events it hears of: the number of one
+  // thing, a state, a price of at least so much, a time from and to, such as when a loan is due and not
+  // when the event was, for it hears only of what comes. There may be any number of them, of any type.
+  // The agent sees them with their comments and fills them in when it subscribes. Each may be left out:
+  // without any of them all events come, and with several those that fit them all. The method does the
+  // choosing, and the mark goes on past what does not fit.
+  //
+  // It is asked again and again in the name of whoever has subscribed, so it is quick, and decides
+  // itself who hears of what: a choice only narrows that. When it does not know what came after a mark,
+  // or does not know the mark, it answers with the error `out_of_range`, and the agent hears that it has
+  // missed something.
+  Event event = 50133;
 }
 
 extend google.protobuf.EnumValueOptions {

@@ -64,7 +64,7 @@ func lending(t *testing.T, books books) (by func(reader string) context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	desk, err := program.Component(loans.NewDesk(program.Nearby(copies)).Loans)
+	desk, err := program.Component(loans.NewDesk(program.Nearby(copies), unisono.Publisher[*loansv1.NewLoan]{}).Loans)
 	if err != nil {
 		t.Fatal(err)
 	}

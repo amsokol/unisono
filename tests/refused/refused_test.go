@@ -101,9 +101,8 @@ func refuse(t *testing.T, folder, programs string) map[string][]string {
 		// A method that streams can be described.
 		"protoc-gen-unisono":    {"openapi=a.yaml,mcp=a.json", regexp.MustCompile(`/streaming$`)},
 		"protoc-gen-unisono-go": {"paths=source_relative", regexp.MustCompile(`^$`)},
-		// It takes the description for an agent as protoc-gen-unisono has written it, and looks by itself at each
-		// method that tells an event, for a program listens to it.
-		"protoc-gen-unisono-rust": {"tools=a", regexp.MustCompile(`/(event-told-twice|goes-on-.*|one-tool)$`)},
+		// It takes the description for an agent as protoc-gen-unisono has written it.
+		"protoc-gen-unisono-rust": {"tools=a", regexp.MustCompile(`/(event-.*|goes-on-.*|one-tool)$`)},
 	} {
 		template := inline(t, object{
 			"version": "v2",

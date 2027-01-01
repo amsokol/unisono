@@ -37,23 +37,24 @@ func part(number protowire.Number, value []byte) []byte {
 	return protowire.AppendBytes(protowire.AppendTag(nil, number, protowire.BytesType), value)
 }
 
-// A compiler may write a message in one piece or in several.
+// A compiler may write a message in one piece or in several. What a contract that was written for 0.9 says behind the name,
+// how the event is delivered, is nothing that anybody reads.
 func TestEventIsReadHoweverItIsWritten(t *testing.T) {
-	name, more := part(1, []byte("order.decided")), part(7, []byte("else"))
+	name, delivery := part(1, []byte("order.decided")), part(2, []byte{1})
 	for _, written := range [][]byte{
-		part(Tells, slices.Concat(name, more)),
-		part(Tells, slices.Concat(part(1, []byte("another")), name)),
-		slices.Concat(part(Tells, name), part(Tool, []byte("other")), part(Tells, more)),
+		part(Event, name),
+		part(Event, slices.Concat(name, delivery)),
+		slices.Concat(part(Event, name), part(Tool, []byte("other")), part(Event, delivery)),
 	} {
-		if event, isTold := EventOf(method(t, written)); !isTold || event != "order.decided" {
+		if event, isTold := EventOf(method(t, written)); event != "order.decided" || !isTold {
 			t.Errorf("%x is read as %q, %t", written, event, isTold)
 		}
 	}
-	if event, isTold := EventOf(method(t, part(Tells, nil))); !isTold || event != "" {
-		t.Errorf("an event without a name is read as %q, %t", event, isTold)
+	if event, isTold := EventOf(method(t, part(Event, nil))); event != "" || !isTold {
+		t.Errorf("an event without anything is read as %q, %t", event, isTold)
 	}
-	if event, isTold := EventOf(method(t, part(Event, name))); isTold {
-		t.Errorf("another option is read as the event %q", event)
+	if event, isTold := EventOf(method(t, part(GoesOnIn, name))); event != "" || isTold {
+		t.Errorf("another option is read as %q, %t", event, isTold)
 	}
 }
 

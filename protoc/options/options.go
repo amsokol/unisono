@@ -19,14 +19,12 @@ const (
 	GoesOnIn protowire.Number = 50131
 	// GoesOn is the number of (unisono.mcp.v1.goes_on), which stands at a value of an enum.
 	GoesOn protowire.Number = 50132
-	// Event is the number of (unisono.mcp.v1.event). 50133 was an option of the same name that said more.
-	Event protowire.Number = 50134
+	// Event is the number of (unisono.mcp.v1.event).
+	Event protowire.Number = 50133
 	// ToCall is the number of (unisono.authz.v1.to_call).
 	ToCall protowire.Number = 50140
 	// ToSee is the number of (unisono.authz.v1.to_see).
 	ToSee protowire.Number = 50141
-	// Tells is the number of (unisono.event.v1.tells).
-	Tells protowire.Number = 50150
 )
 
 // The values of Callers.
@@ -65,9 +63,9 @@ func Texts(of protoreflect.Descriptor, option protowire.Number) []string {
 	return all
 }
 
-// EventOf gives the name of the event that a method tells, and whether it tells one.
+// EventOf gives the name of the event of MCP that a method tells, and whether it tells one.
 func EventOf(method protoreflect.MethodDescriptor) (named string, isTold bool) {
-	written, isSaid := message(said(method, Tells, protowire.BytesType))
+	written, isSaid := message(said(method, Event, protowire.BytesType))
 	const name protowire.Number = 1
 	return text(written, name), isSaid
 }

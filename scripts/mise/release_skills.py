@@ -83,9 +83,10 @@ def elsewhere(source: Path) -> Iterator[str]:
     """Give each link to what does not come along, such as another skill.
 
     One to a section of a file beside the skill leads nowhere either: the whole file is read.
+    Without an address it is no link, but a call in Go such as `Publisher[*Book]()`.
     """
     for number, line in enumerate(source.read_text().splitlines(), start=1):
-        for name in re.findall(r"\]\((?!\.\./\.\./|https?:|#)([^)]*)", line):
+        for name in re.findall(r"\]\((?!\.\./\.\./|https?:|#)([^)]+)", line):
             if "/" in name or not (source.parent / name).is_file():
                 yield f"{source}:{number} links to what an application does not have: {line}"
 

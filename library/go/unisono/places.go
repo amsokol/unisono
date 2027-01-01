@@ -17,8 +17,8 @@ type places struct {
 	free chan struct{}
 	// toWait is how long a call waits until one is free.
 	toWait time.Duration
-	// atWork counts the calls that are, also those that have none.
-	atWork atomic.Int64
+	// calls counts those at work, also those that have no place, and atWork also what was published and is not done yet.
+	calls, atWork atomic.Int64
 }
 
 // A place is taken by a call, for as long as anything of it is at work.
@@ -34,6 +34,7 @@ type placeKey struct{}
 func (p *places) give(isOne bool) *place {
 	given := &place{of: p, isOne: isOne}
 	given.holders.Store(1)
+	p.calls.Add(1)
 	p.atWork.Add(1)
 	return given
 }
@@ -78,6 +79,7 @@ func (p *place) leave() {
 		if p.isOne {
 			<-p.of.free
 		}
+		p.of.calls.Add(-1)
 		p.of.atWork.Add(-1)
 	}
 }

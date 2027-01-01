@@ -26,7 +26,7 @@ use std::{
 
 use buffa::{
     Extension as ProtoOption,
-    extension::codecs::{Bool, EnumI32},
+    extension::codecs::{Bool, BytesCodec, EnumI32},
 };
 use connectrpc::{
     ConnectError, Interceptor, Next, RequestHead, async_trait,
@@ -231,8 +231,8 @@ const ANYONE: i32 = 1;
 /// `(unisono.mcp.v1.tool)`
 const TOOL: ProtoOption<Bool> = ProtoOption::new(50130, "google.protobuf.MethodOptions");
 
-/// `(unisono.mcp.v1.event)`
-const EVENT: ProtoOption<Bool> = ProtoOption::new(50134, "google.protobuf.MethodOptions");
+/// `(unisono.mcp.v1.event)`, of which it matters only that it is there.
+const EVENT: ProtoOption<BytesCodec> = ProtoOption::new(50133, "google.protobuf.MethodOptions");
 
 impl ToCall {
     /// The permission that whoever calls needs, and none when they need none.
@@ -400,7 +400,7 @@ fn wrong_thing(method: &Method, call: &ToCall) -> Result<(), String> {
              always counts"
         ));
     }
-    let is_listed = method.option(&TOOL) == Some(true) || method.option(&EVENT) == Some(true);
+    let is_listed = method.option(&TOOL) == Some(true) || method.option(&EVENT).is_some();
     if is_listed && method.option(&TO_SEE).is_none() {
         return Err(
             "it needs a permission on one thing, and does not say who sees it: (unisono.authz.v1.to_see)"

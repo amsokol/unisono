@@ -16,7 +16,7 @@ pub(crate) struct News<Event> {
     all: Vec<Event>,
 }
 
-impl<Event> News<Event> {
+impl<Event: Clone> News<Event> {
     pub(crate) fn new() -> Self {
         Self {
             begun: Timestamp::now().as_millisecond(),
@@ -24,14 +24,18 @@ impl<Event> News<Event> {
         }
     }
 
-    /// Tells of one more event, which gets this number and happens now.
-    pub(crate) fn add(&mut self, event: impl FnOnce(String, protobuf::Timestamp) -> Event) {
+    /// Tells of one more event, which gets this number and happens now, and gives it back.
+    pub(crate) fn add(
+        &mut self,
+        event: impl FnOnce(String, protobuf::Timestamp) -> Event,
+    ) -> Event {
         let now = protobuf::Timestamp {
             seconds: Timestamp::now().as_second(),
             ..protobuf::Timestamp::default()
         };
         let event = event(self.mark(self.all.len() + 1), now);
-        self.all.push(event);
+        self.all.push(event.clone());
+        event
     }
 
     /// The events since this mark that fit, and the mark behind them.

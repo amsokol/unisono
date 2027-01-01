@@ -63,18 +63,18 @@ func (c calls) FollowOut(ctx context.Context, call *unisono.Outgoing) (context.C
 	return unisono.WithTrace(ctx, place), func(how unisono.End) { ended(step, how, how.Err != nil) }
 }
 
-// FollowRound makes a step of each round of a listener. It begins a chain: what has begun the listener is long over. The step
-// is named like those of messages: https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/
-func (c calls) FollowRound(ctx context.Context, round *unisono.Round) (context.Context, func(unisono.End)) {
-	const hear = "hear"
-	is := attribute.String("rpc.method", strings.TrimPrefix(round.Method.Path, "/"))
-	ctx, step := c.tracer.Start(ctx, hear+" "+round.Event, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(
-		is, attribute.String("messaging.system.name", "unisono"), attribute.String("messaging.operation.name", hear),
-		attribute.String("messaging.operation.type", "process"), attribute.String("messaging.destination.name", round.Event)))
-	return context.WithValue(unisono.WithTrace(ctx, placeOf(ctx)), nameKey{}, is), func(how unisono.End) {
-		// A listener that is told to stop has done well.
-		ended(step, how, how.Err != nil && how.Err.Code() != connect.CodeCanceled)
+// FollowDelivery makes a step of what one subscriber does with a message, in that of whoever has published it. It is named
+// like those of messages: https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/
+func (c calls) FollowDelivery(ctx context.Context, delivery *unisono.Delivery) (context.Context, func(unisono.End)) {
+	const does = "process"
+	is := attribute.String("messaging.destination.name", delivery.Data)
+	if here, has := unisono.TraceOf(ctx); has {
+		ctx = trace.ContextWithRemoteSpanContext(ctx, stepAt(here))
 	}
+	ctx, step := c.tracer.Start(ctx, does+" "+delivery.Data, trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(
+		is, attribute.String("messaging.system.name", "unisono"), attribute.String("messaging.operation.name", does),
+		attribute.String("messaging.operation.type", does), attribute.String("code.function.name", delivery.Subscriber)))
+	return context.WithValue(unisono.WithTrace(ctx, placeOf(ctx)), nameKey{}, is), func(how unisono.End) { finished(step, how, how.Err != nil) }
 }
 
 func portOf(there *url.URL) int {
@@ -108,10 +108,15 @@ func isBroken(code connect.Code) bool {
 	}, code)
 }
 
+// ended ends the step of a call, whose code stands there also when the step has done well.
 func ended(step trace.Span, how unisono.End, hasFailed bool) {
 	if how.Err != nil {
 		step.SetAttributes(attribute.String("rpc.status_code", how.Code()))
 	}
+	finished(step, how, hasFailed)
+}
+
+func finished(step trace.Span, how unisono.End, hasFailed bool) {
 	if hasFailed {
 		step.SetAttributes(attribute.String("error.type", how.Code()))
 		// What the error says may be of what was asked.

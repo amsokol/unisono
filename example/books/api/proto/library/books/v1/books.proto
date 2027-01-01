@@ -6,7 +6,6 @@ import "google/protobuf/timestamp.proto";
 import option "buf/validate/validate.proto";
 import option "library/journal/v1/journal.proto";
 import option "unisono/auth/v1/auth.proto";
-import option "unisono/event/v1/event.proto";
 import option "unisono/mcp/v1/tool.proto";
 import option "unisono/problem/v1/problem.proto";
 
@@ -40,8 +39,7 @@ service BooksService {
     option idempotency_level = NO_SIDE_EFFECTS;
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
     option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
-    option (unisono.event.v1.tells) = {name: "book.returned"};
-    option (unisono.mcp.v1.event) = true;
+    option (unisono.mcp.v1.event) = {name: "book.returned"};
   }
 }
 

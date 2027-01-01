@@ -1,9 +1,8 @@
 Method "Open" may break its callers: anyone could call it, and now only who has signed in.
-Method "Refuse" may break its callers: it tells the event book.refused no more, so whoever listens hears nothing, or loses their place when another method tells of it.
+Method "Refuse" may break its callers: it tells the event book.refused no more, so an agent that listens hears nothing, or loses its place when another method tells of it.
 Method "Refuse" may break its callers: they may look for the error BOOK_IS_LENT, which is gone.
-Method "Help" may break its callers: it tells the event help.wanted no more, so whoever listens hears nothing, or loses their place when another method tells of it.
+Method "Help" may break its callers: it tells the event help.wanted no more, so an agent that listens hears nothing, or loses its place when another method tells of it.
 Method "Help" may break its callers: it was a tool of MCP, and is none now.
-Method "Hear" may break its callers: an agent could subscribe to the event help.offered, and now it cannot.
 Method "Narrow" may break its callers: it may take less than it did: NarrowRequest: cel_expression has this.days > 2 now.
 Method "Narrow" may break its callers: it may take less than it did: NarrowRequest: oneof has at most one of shorter, longer, needed now.
 Method "Narrow" may break its callers: it may take less than it did: below: it was gt -5 and is gt -4.

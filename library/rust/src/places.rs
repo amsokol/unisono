@@ -25,6 +25,9 @@ const TO_WAIT: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 pub(crate) struct Places {
     free: Arc<Semaphore>,
+    /// The calls that are at work.
+    calls: TaskTracker,
+    /// Those, and what was published and is not done yet.
     at_work: TaskTracker,
     /// How long a call waits until one is free.
     to_wait: Duration,
@@ -34,6 +37,7 @@ pub(crate) struct Places {
 #[derive(Clone)]
 pub(crate) struct Place {
     _held: Option<Arc<OwnedSemaphorePermit>>,
+    _call: TaskTrackerToken,
     _at_work: TaskTrackerToken,
 }
 
@@ -41,6 +45,7 @@ impl Default for Places {
     fn default() -> Self {
         Self {
             free: Arc::new(Semaphore::new(USUALLY)),
+            calls: TaskTracker::new(),
             at_work: TaskTracker::new(),
             to_wait: TO_WAIT,
         }
@@ -77,27 +82,40 @@ impl Places {
             let text = "The program answers as many calls as it can. Try again later.";
             return Err(ConnectError::unavailable(text));
         };
-        Ok(Place {
-            _held: Some(Arc::new(held)),
-            _at_work: self.at_work.token(),
-        })
+        Ok(self.given(Some(Arc::new(held))))
     }
 
     /// For a call from inside of the program, which never waits: the one that needs its answer may
     /// have the last place.
     pub(crate) fn beside(&self) -> Place {
+        self.given(None)
+    }
+
+    fn given(&self, held: Option<Arc<OwnedSemaphorePermit>>) -> Place {
         Place {
-            _held: None,
+            _held: held,
+            _call: self.calls.token(),
             _at_work: self.at_work.token(),
         }
     }
 
+    /// For a message that was published, which takes none.
+    pub(crate) fn message(&self) -> TaskTrackerToken {
+        self.at_work.token()
+    }
+
     /// Whether a call is still at work.
     pub(crate) fn are_taken(&self) -> bool {
-        !self.at_work.is_empty()
+        !self.calls.is_empty()
     }
 
     /// Waits until no call is at work any more.
+    pub(crate) async fn calls_done(&self) {
+        self.calls.close();
+        self.calls.wait().await;
+    }
+
+    /// Waits until also nothing that was published is left to do.
     pub(crate) async fn all_done(&self) {
         self.at_work.close();
         self.at_work.wait().await;
