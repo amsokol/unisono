@@ -54,6 +54,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - In Rust an answer of 1 KiB or more to a component in the same program is not compressed on its way through memory. One of 40 KB, which took 340 microseconds, takes 120.
 - MCP for Rust: the client says the `content-type` of a call once. It said it twice, which a strict server or a proxy may refuse.
 - In Rust a program that the system gives no connections any more ends after its time to finish at the latest, 20 seconds, also when calls are still at work, and gives that error. It waited for them without an end of its own.
+- The skill for components says what whoever calls hears of an error of a neighbour that the logic only hands on: only `unavailable` and `deadline_exceeded` keep their code, every other one becomes "internal", and the text of the neighbour never goes out. Before, it said that such an error is passed on as it is. Nothing in the code changes.
 
 ### Internal
 

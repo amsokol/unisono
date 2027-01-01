@@ -16,7 +16,7 @@ license: Apache-2.0
 ## What is easily done wrong
 
 - **Checking the input again.** Its limits are checked before the logic. Only what needs data is checked here.
-- **Passing on an error that a neighbour names.** The caller hears "internal" and learns nothing. Say for each of them what it means in this contract. Any other is passed on as it is: the caller hears that something is away for now, takes too long or has broken, and the log says the rest.
+- **Passing on an error that a neighbour names.** The caller hears "internal" and learns nothing. Say for each of them what it means in this contract. Any other you may hand on, and the program changes it: only `unavailable` and `deadline_exceeded` keep their code, every other one becomes "internal", also `permission_denied`, and the text of the neighbour never goes out. The log has the code. When your caller should hear more, such as which right they lack, answer with an error of your own contract.
 - **An error of another method.** It compiles, and the callers of a method that does not declare it hear "internal". So what several methods share does not name the error: each method gives it the name that stands in its own contract.
 - **An answer that breaks the contract,** such as one without a title that is `required`. The caller hears "internal", and the log says which field it was.
 - **A test without the extensions of a neighbour.** The program in it carries out the options of every contract in its list, also of those that a stand-in answers. The error names the option that nobody carries out.
