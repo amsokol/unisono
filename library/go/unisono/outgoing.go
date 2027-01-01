@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect/v2"
@@ -135,7 +136,14 @@ func whyBroken(err error) string {
 	return "the connection broke, or what came is no answer of HTTP"
 }
 
+// Send refuses what no protocol would carry. Else a test with a neighbour in memory would pass, and the same call break as
+// soon as the neighbour lives elsewhere. What a neighbour answers is looked at before it leaves the method.
 func (s *sent) Send(message any) error {
+	if asked, isMessage := message.(proto.Message); isMessage && s.at == "" {
+		if place := notText(asked.ProtoReflect()); place != nil {
+			return s.unlessBroken(connect.Errorf(connect.CodeInternal, "%s is not written in UTF-8.", strings.Join(place, ".")))
+		}
+	}
 	return s.unlessBroken(s.ClientStream.Send(message))
 }
 

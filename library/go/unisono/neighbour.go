@@ -16,7 +16,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/connect/v2/connectinprocess"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/amsokol/unisono/mcp/go/connectmcp"
 )
@@ -39,22 +38,11 @@ func (p *Program) Nearby(component *Component) *connect.Client {
 		info, _ := connect.CallInfoForServerContext(ctx)
 		return component.call(inside, info, spec.Procedure, stream)
 	})
-	way := connect.NewClient(connectinprocess.New(entry, connectinprocess.WithCopyFunc(copied)), p.out("", p.bounds.hold))
+	way := connect.NewClient(connectinprocess.New(entry), p.out("", p.bounds.hold))
 	if component.program == p {
 		p.subscriptions.nearby.add(way)
 	}
 	return way
-}
-
-// copied refuses what no protocol would carry. Else a test with a neighbour in memory would pass, and the
-// same call break as soon as the neighbour lives elsewhere.
-func copied(to, from any) error {
-	if message, isMessage := from.(proto.Message); isMessage {
-		if place := notText(message.ProtoReflect()); place != nil {
-			return connect.Errorf(connect.CodeInternal, "%s is not written in UTF-8.", strings.Join(place, "."))
-		}
-	}
-	return connectinprocess.ProtoCopy(to, from)
 }
 
 // alone is the time and the end of a context, and nothing of what it holds. Else a neighbour in the same

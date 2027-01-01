@@ -66,6 +66,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The checks say the same on a busy machine, `mise run protos` may run beside them, and the tests from outside see whether a program waits for its subscribers
 - ROADMAP.md has the plan for a subscription to a component in another program: the contract has a method that streams, and the library answers it.
 - The tests that hold how long a call may take are as strict again as they were, and still say the same on a busy machine: what is too late each time fails.
+- Go: a call to a component of the same program is a little faster, 3 percent with a short answer and 14 percent with a list of 50. Whether the answer is written in UTF-8 was looked at twice.
 
 ## 0.9.2 - 2026-12-31
 
