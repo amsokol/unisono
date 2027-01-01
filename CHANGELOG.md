@@ -65,6 +65,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The example has a third component, the letters: it writes to those who wait for a book that has come back, and to those who have got one. It has subscribed to what the books and the loans publish. Agents can subscribe to `book.returned` and `letter.written`.
 - The checks say the same on a busy machine, `mise run protos` may run beside them, and the tests from outside see whether a program waits for its subscribers
 - ROADMAP.md has the plan for a subscription to a component in another program: the contract has a method that streams, and the library answers it.
+- The tests that hold how long a call may take are as strict again as they were, and still say the same on a busy machine: what is too late each time fails.
 
 ## 0.9.2 - 2026-12-31
 

@@ -1197,19 +1197,22 @@ mod program {
             }
         }
 
-        let slow = Slow::default();
-        let last = slow.start().await;
-        let running = Running::start_as(vec![Arc::new(Fetches)], |program| {
-            let last = program.at(format!("http://{}", last.address).parse().unwrap())?;
-            Asks::component(program, &last)
-        });
-        let running = running.await;
-        let begun = Instant::now();
-        let call = running.post(GET_BOOK, json!({ "id": "a-book" }).to_string());
-        let call = call.header("connect-timeout-ms", 5000).send().await;
-        assert_eq!(call.unwrap().status(), 200);
-        let until = slow.0.until.lock().unwrap().unwrap() - begun;
-        has_no_more_than(until, 5, "the time of the neighbour");
+        patiently("the time of the neighbour", async |_| {
+            let slow = Slow::default();
+            let last = slow.start().await;
+            let running = Running::start_as(vec![Arc::new(Fetches)], |program| {
+                let last = program.at(format!("http://{}", last.address).parse().unwrap())?;
+                Asks::component(program, &last)
+            });
+            let running = running.await;
+            let begun = Instant::now();
+            let call = running.post(GET_BOOK, json!({ "id": "a-book" }).to_string());
+            let call = call.header("connect-timeout-ms", 5000).send().await;
+            assert_eq!(call.unwrap().status(), 200);
+            let until = slow.0.until.lock().unwrap().unwrap() - begun;
+            has_no_more_than(until, 5)
+        })
+        .await;
     }
 
     /// So a test does not pass with what the contract forbids to the neighbour.
@@ -2144,20 +2147,29 @@ mod program {
         assert_eq!(said["code"], "deadline_exceeded");
     }
 
+    /// How much later than it should something may be. See [`patiently`].
+    const LATE: Duration = Duration::from_millis(300);
+
     /// The time that the last call of a chain has, reckoned from the beginning of the first. Two parts of
     /// 200 milliseconds may be gone when it begins, and it would have as much too much if they did not
-    /// count.
-    /// The time begins when the call comes, and on a busy machine that is later. Nobody here has less
-    /// than 3 seconds more of their own.
-    fn has_no_more_than(until: Duration, seconds: u64, which: &str) {
+    /// count. Each call is on its way for a moment, which is added, and only on a busy machine it is long.
+    fn has_no_more_than(until: Duration, seconds: u64) -> Result<(), String> {
         let expected = Duration::from_secs(seconds);
-        let is_so = until <= expected + Duration::from_secs(2)
-            && until + Duration::from_secs(1) >= expected;
-        assert!(is_so, "{which}: {until:?}");
+        let is_so = until <= expected + LATE && until + Duration::from_secs(1) >= expected;
+        let wrong = || format!("the neighbour has {until:?} of {expected:?}");
+        is_so.then_some(()).ok_or_else(wrong)
+    }
+
+    /// Holds a time against how long a caller waits.
+    fn is_in_time(took: Duration, milliseconds: u32) -> Result<(), String> {
+        let expected = Duration::from_millis(milliseconds.into());
+        let wrong = || format!("{took:?} in place of {expected:?}");
+        (took <= expected + LATE).then_some(()).ok_or_else(wrong)
     }
 
     /// Tries it again with two times as much time, up to 16 times, until it is as it should be. So a
-    /// busy machine has the time that it needs, and what is wrong stays wrong.
+    /// busy machine has the time that it needs. How late something may be does not grow with it: what is
+    /// too late each time stays wrong.
     async fn patiently(which: &str, tries: impl AsyncFn(u32) -> Result<(), String>) {
         let mut said = String::new();
         for times in [1, 2, 4, 8, 16] {
@@ -2170,55 +2182,61 @@ mod program {
     }
 
     /// Three calls, one of which needs the next. The first two are at work for a while before they ask.
-    #[tokio::test]
-    async fn a_chain_of_calls_ends_in_the_time_of_the_first() {
+    async fn ends_in_the_time_of_the_first(over: Option<Says>, times: u32) -> Result<(), String> {
         let slow = Slow::default();
         let last = slow.start().await;
         let at = |program: &Program, there: &Running| {
             program.at(format!("http://{}", there.address).parse().unwrap())
         };
-        let nearby = Running::start_as(Vec::new(), |program| {
-            let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
-            let last = program.component(last)?;
-            let second = Asks::component(program, &program.nearby(&last))?;
-            Asks::component(program, &program.nearby(&second))
-        });
         let asks = async |there: &Running, over: Says| {
             Running::start_as(Vec::new(), |program| {
                 Asks::component(program, &over(at(program, there)?)?)
             })
             .await
         };
-        let mut programs = vec![("in memory", nearby.await, None)];
-        for (how, over) in ELSEWHERE {
+        let (first, _second) = if let Some(over) = over {
             let second = asks(&last, over).await;
-            programs.push((how, asks(&second, over).await, Some(second)));
-        }
-        for (how, first, _second) in programs {
-            let call = async |id: &str, waits: u32| {
-                let call = first.post(GET_BOOK, json!({ "id": id }).to_string());
-                let call = call.header("connect-timeout-ms", waits).send().await;
-                call.unwrap().json::<Value>().await.unwrap()
-            };
-            let begun = Instant::now();
-            let said = call("slowly-slowly-a-book", 5000).await;
-            assert_eq!(said["book"]["id"], "a-book", "{how}: {said}");
-            let until = slow.0.until.lock().unwrap().take().unwrap() - begun;
-            has_no_more_than(until, 5, how);
+            (asks(&second, over).await, Some(second))
+        } else {
+            let nearby = Running::start_as(Vec::new(), |program| {
+                let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
+                let last = program.component(last)?;
+                let second = Asks::component(program, &program.nearby(&last))?;
+                Asks::component(program, &program.nearby(&second))
+            });
+            (nearby.await, None)
+        };
+        let call = async |id: &str, waits: u32| {
+            let call = first.post(GET_BOOK, json!({ "id": id }).to_string());
+            let call = call.header("connect-timeout-ms", waits).send().await;
+            call.unwrap().json::<Value>().await.unwrap()
+        };
+        let begun = Instant::now();
+        let said = call("slowly-slowly-a-book", 5000).await;
+        assert_eq!(said["book"]["id"], "a-book", "{said}");
+        slow.0.begun.notified().await;
+        slow.0.ended.notified().await;
+        let until = slow.0.until.lock().unwrap().take().unwrap() - begun;
+        has_no_more_than(until, 5)?;
 
-            slow.0.begun.notified().await;
-            slow.0.ended.notified().await;
-            patiently(how, async |times| {
-                let said = call("slowly-slowly-for-ever", 1000 * times).await;
-                assert_eq!(said["code"], "deadline_exceeded", "{how}: {said}");
-                let begun = time::timeout(Duration::from_secs(1), slow.0.begun.notified()).await;
-                begun.map_err(|_| "the last one never begins".to_owned())?;
-                // Its own time would go on for much longer.
-                let ended = time::timeout(Duration::from_secs(5), slow.0.ended.notified()).await;
-                ended.expect(how);
-                Ok(())
-            })
-            .await;
+        let said = call("slowly-slowly-for-ever", 1000 * times).await;
+        assert_eq!(said["code"], "deadline_exceeded", "{said}");
+        let a_moment = Duration::from_millis(200);
+        let ended = time::timeout(a_moment, slow.0.ended.notified()).await;
+        ended.map_err(|_| "the last one goes on, or has never begun".to_owned())
+    }
+
+    #[tokio::test]
+    async fn a_chain_of_calls_ends_in_the_time_of_the_first() {
+        let mut ways = JoinSet::new();
+        let elsewhere = ELSEWHERE.map(|(how, over)| (how, Some(over)));
+        for (how, over) in iter::once(("in memory", None)).chain(elsewhere) {
+            ways.spawn(patiently(how, move |times| {
+                ends_in_the_time_of_the_first(over, times)
+            }));
+        }
+        while let Some(way) = ways.join_next().await {
+            way.unwrap();
         }
     }
 
@@ -2251,23 +2269,26 @@ mod program {
     #[tokio::test]
     async fn whoever_asks_a_neighbour_may_wait_for_less() {
         for (waits, seconds) in [(2, 2), (3600, 5)] {
-            let slow = Slow::default();
-            let running = Running::start_as(Vec::new(), |program| {
-                let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
-                let neighbour = program.nearby(&program.component(last)?);
-                let waits = Duration::from_secs(waits);
-                let books = Asks(neighbour.client(|way, config| {
-                    BooksServiceClient::new(way, config.with_default_timeout(waits))
-                }));
-                program.component(Arc::new(books).register(Router::new()))
-            });
-            let running = running.await;
-            let begun = Instant::now();
-            let call = running.post(GET_BOOK, json!({ "id": "a-book" }).to_string());
-            let call = call.header("connect-timeout-ms", 5000).send().await;
-            assert_eq!(call.unwrap().status(), 200);
-            let until = slow.0.until.lock().unwrap().unwrap() - begun;
-            has_no_more_than(until, seconds, "the time of the neighbour");
+            patiently("the time of the neighbour", async |_| {
+                let slow = Slow::default();
+                let running = Running::start_as(Vec::new(), |program| {
+                    let last = BooksServiceExt::register(Arc::new(slow.clone()), Router::new());
+                    let neighbour = program.nearby(&program.component(last)?);
+                    let waits = Duration::from_secs(waits);
+                    let books = Asks(neighbour.client(|way, config| {
+                        BooksServiceClient::new(way, config.with_default_timeout(waits))
+                    }));
+                    program.component(Arc::new(books).register(Router::new()))
+                });
+                let running = running.await;
+                let begun = Instant::now();
+                let call = running.post(GET_BOOK, json!({ "id": "a-book" }).to_string());
+                let call = call.header("connect-timeout-ms", 5000).send().await;
+                assert_eq!(call.unwrap().status(), 200);
+                let until = slow.0.until.lock().unwrap().unwrap() - begun;
+                has_no_more_than(until, seconds)
+            })
+            .await;
         }
     }
 
@@ -2548,20 +2569,21 @@ mod program {
         };
         // Connect has it that such a call does not begin.
         assert_eq!(hurried(0).await["code"], "deadline_exceeded");
-        sleep(Duration::from_millis(400)).await;
-        slow.0.goes.notify_one();
-        assert_eq!(slow.0.counts(), (0, 0));
-        slow.0.goes.notified().await;
+        let begins = time::timeout(Duration::from_millis(400), slow.0.begun.notified()).await;
+        assert!(begins.is_err(), "it begins");
         patiently("the change", async |times| {
+            let (done, _) = slow.0.counts();
             // The work still goes on, so its caller has not waited for it.
+            let asked = Instant::now();
             assert_eq!(hurried(50 * times).await["code"], "deadline_exceeded");
+            let after = asked.elapsed();
             let begun = time::timeout(Duration::from_secs(1), slow.0.begun.notified()).await;
             begun.map_err(|_| "it never begins in time".to_owned())?;
-            assert_eq!(slow.0.counts(), (0, 0));
+            assert_eq!(slow.0.counts(), (done, 0));
             slow.0.goes.notify_one();
             slow.0.ended.notified().await;
-            assert_eq!(slow.0.counts(), (1, 0));
-            Ok(())
+            assert_eq!(slow.0.counts(), (done + 1, 0));
+            is_in_time(after, 50 * times)
         })
         .await;
     }
@@ -2670,28 +2692,32 @@ mod program {
             .into_iter()
             .chain([(MCP, true)])
         {
-            let (slow, outside) = (Slow::default(), Sees::default());
-            let time = Duration::from_secs(4);
-            let extensions: Vec<Arc<dyn Extension>> =
-                vec![Arc::new(outside.clone()), Arc::new(Waits { at_mcp, time })];
-            let running = slow.start_behind(extensions, as_it_is).await;
-            let (after, said) = ends_after(&running, over, 1).await;
-            assert!(
-                said.contains("deadline_exceeded"),
-                "{over:?} {at_mcp}: {said}"
-            );
-            assert!(after < time, "{over:?} {at_mcp}: {after:?}");
-            let heard = outside.0.lock().unwrap().clone();
-            assert_eq!(
-                heard[0],
-                Some(ErrorCode::DeadlineExceeded),
-                "{over:?} {at_mcp}"
-            );
-            assert_eq!(
-                slow.0.counts(),
-                (0, 0),
-                "{over:?} {at_mcp}: nothing has begun"
-            );
+            patiently(&format!("{over:?} {at_mcp}"), async |times| {
+                let (slow, outside) = (Slow::default(), Sees::default());
+                let time = Duration::from_secs(4) * times;
+                let extensions: Vec<Arc<dyn Extension>> =
+                    vec![Arc::new(outside.clone()), Arc::new(Waits { at_mcp, time })];
+                let running = slow.start_behind(extensions, as_it_is).await;
+                let (after, said) = ends_after(&running, over, times).await;
+                assert!(
+                    said.contains("deadline_exceeded"),
+                    "{over:?} {at_mcp}: {said}"
+                );
+                is_in_time(after, 900 * times)?;
+                let heard = outside.0.lock().unwrap().clone();
+                assert_eq!(
+                    heard[0],
+                    Some(ErrorCode::DeadlineExceeded),
+                    "{over:?} {at_mcp}"
+                );
+                assert_eq!(
+                    slow.0.counts(),
+                    (0, 0),
+                    "{over:?} {at_mcp}: nothing has begun"
+                );
+                Ok(())
+            })
+            .await;
         }
     }
 
@@ -2752,16 +2778,11 @@ mod program {
                     said.contains("deadline_exceeded"),
                     "{over:?} {at_mcp}: {said}"
                 );
-                if after > Duration::from_millis(1200) * times {
-                    return Err(format!("answered after {after:?}"));
-                }
+                is_in_time(after, 900 * times)?;
                 let until = *slow.0.until.lock().unwrap();
                 let until = until.ok_or("the work never begins in time")?;
                 let has = until.saturating_duration_since(begun);
-                if has >= Duration::from_millis(1100) * times {
-                    return Err(format!("the work has {has:?}"));
-                }
-                Ok(())
+                is_in_time(has, 900 * times)
             })
             .await;
         }
@@ -2779,10 +2800,7 @@ mod program {
             let after = begun.elapsed();
             let said = String::from_utf8_lossy(&said[..length]);
             assert!(said.contains("deadline_exceeded"), "{said}");
-            if after >= Duration::from_millis(1200) * times {
-                return Err(format!("answered after {after:?}"));
-            }
-            Ok(())
+            is_in_time(after, 900 * times)
         })
         .await;
     }

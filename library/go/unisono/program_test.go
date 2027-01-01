@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -782,13 +781,9 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 	there := component(t, program, logic.component)
 	reader := booksv1.NewBooksServiceClient(program.Nearby(there))
 	const findBooks = "/library.books.v1.BooksService/FindBooks"
-	lines := func() int {
-		// That work goes on for a while after its time is said too, and on a busy machine that is so.
-		return len(slices.DeleteFunc(logged.lines(t, map[string]string{"method": findBooks}), func(line map[string]string) bool {
-			return line["part"] == "unisono/work"
-		}))
-	}
-	for how, expected := range map[string]int{"asks": 0, "itself": 0, "fails": 1} {
+	lines := func() int { return len(logged.lines(t, map[string]string{"method": findBooks})) }
+	// saysOf gives how many lines there are of a call whose caller hangs up, and does not wait for more than are expected.
+	saysOf := func(how string, expected int) int {
 		before := lines()
 		ctx, hangUp := context.WithCancel(t.Context())
 		go func() {
@@ -805,7 +800,15 @@ func TestTheLogSaysOfACallThatIsOverOnlyWhatHasFailed(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		time.Sleep(50 * time.Millisecond)
-		if more := lines() - before; more != expected {
+		return lines() - before
+	}
+	for how, expected := range map[string]int{"asks": 0, "itself": 0, "fails": 1} {
+		more := saysOf(how, expected)
+		// On a busy machine work may go on for a while after its time, which the log says too: not each time.
+		for again := 0; more != expected && again < 4; again++ {
+			more = saysOf(how, expected)
+		}
+		if more != expected {
 			t.Errorf("%s: the log has %d lines of it", how, more)
 		}
 	}
