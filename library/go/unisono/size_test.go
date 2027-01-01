@@ -141,7 +141,7 @@ func TestAnAnswerIsCompressedFrom1KiBOnWhenItIsAskedFor(t *testing.T) {
 }
 
 // Between two programs the network is most often faster than gzip.
-func TestAProgramAsksNoNeighbourToCompress(t *testing.T) {
+func TestANeighbourIsAskedToCompressOnlyWhenTheProgramSaysSo(t *testing.T) {
 	t.Parallel()
 	asked := make(chan string, 1)
 	address := serve(t, http.HandlerFunc(func(answer http.ResponseWriter, request *http.Request) {
@@ -149,17 +149,36 @@ func TestAProgramAsksNoNeighbourToCompress(t *testing.T) {
 		answer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	program, _ := noting(t)
-	for name, ways := range map[string][]unisono.Way{"Connect": nil, "MCP": {unisono.OverMCP("/mcp")}} {
-		client, err := program.At(address, ways...)
+	for _, one := range []struct {
+		how  string
+		ways []unisono.Way
+		asks bool
+	}{
+		{"over Connect", nil, false},
+		{"over MCP", []unisono.Way{unisono.OverMCP("/mcp")}, false},
+		{"over Connect, asked for", []unisono.Way{unisono.CompressedAnswers()}, true},
+	} {
+		client, err := program.At(address, one.ways...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := keep(t.Context(), client, &structpb.Struct{}); connect.CodeOf(err) != connect.CodeUnavailable {
-			t.Errorf("%s: %v", name, err)
+			t.Errorf("%s: %v", one.how, err)
 		}
-		if said := <-asked; strings.Contains(said, "gzip") {
-			t.Errorf("%s: it asks for %s", name, said)
+		if said := <-asked; strings.Contains(said, "gzip") != one.asks {
+			t.Errorf("%s: it asks for %s", one.how, said)
 		}
+	}
+}
+
+// Else a program would wait for what never comes.
+func TestOverMCPNobodyIsAskedToCompress(t *testing.T) {
+	t.Parallel()
+	program, _ := noting(t)
+	mcp, compressed := unisono.OverMCP("/mcp"), unisono.CompressedAnswers()
+	for _, ways := range [][]unisono.Way{{mcp, compressed}, {compressed, mcp}} {
+		_, err := program.At("http://books.test", ways...)
+		refused(t, err, "over MCP no answer is compressed: take CompressedAnswers or OverMCP away")
 	}
 }
 
@@ -269,7 +288,13 @@ func TestAnAnswerOfANeighbourMayBeAsLargeAsTheProgramSays(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for way, client := range map[string]*connect.Client{"memory": program.Nearby(here), "Connect": connected, "MCP": overMCP} {
+		compressed, err := program.At(address, unisono.CompressedAnswers())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for way, client := range map[string]*connect.Client{
+			"memory": program.Nearby(here), "Connect": connected, "Connect, compressed": compressed, "MCP": overMCP,
+		} {
 			ways.Go(func() {
 				for _, gives := range []string{"little", "long", "many"} {
 					if one.takes && gives == "many" && way != "Connect" {

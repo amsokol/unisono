@@ -9,11 +9,14 @@ use std::{
 
 use axum::body::Bytes;
 use connectrpc::{
-    CodecFormat, CompressionRegistry, ConnectError, ErrorCode, Payload, Protocol,
+    CodecFormat, ConnectError, ErrorCode, Payload, Protocol,
     client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, HttpClient},
 };
 use connectrpc_mcp::McpTransport;
-use http::{HeaderName, HeaderValue, Request, Response, StatusCode, Uri, uri::Scheme};
+use http::{
+    HeaderName, HeaderValue, Request, Response, StatusCode, Uri, header::ACCEPT_ENCODING,
+    uri::Scheme,
+};
 use http_body::Frame;
 use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
 use tower::ServiceExt as _;
@@ -41,6 +44,8 @@ pub struct Neighbour {
     extensions: Arc<[Arc<dyn Extension>]>,
     places: Places,
     bounds: Bounds,
+    /// Whether the program asks for answers that are compressed.
+    compressed: bool,
 }
 
 #[derive(Clone)]
@@ -56,6 +61,12 @@ enum Place {
 /// Marks every answer of a neighbour, and so every error that a client makes of one: of an answer
 /// it keeps the headers. No answer of the program has it, because no such error leaves as it is.
 const MARK: HeaderName = HeaderName::from_static("unisono-of-a-neighbour");
+
+/// By these a client of Connect, and one of gRPC, says that it takes answers that are compressed.
+const ASKS_TO_COMPRESS: [HeaderName; 2] = [
+    ACCEPT_ENCODING,
+    HeaderName::from_static("grpc-accept-encoding"),
+];
 
 /// Whether a neighbour has made the error, or the way to it.
 pub(crate) fn has_made(error: &ConnectError) -> bool {
@@ -74,6 +85,7 @@ impl Neighbour {
             extensions: Arc::clone(&program.extensions),
             places: program.places.clone(),
             bounds: program.bounds,
+            compressed: false,
         }
     }
 
@@ -95,12 +107,15 @@ impl Neighbour {
     ///
     /// # Errors
     ///
-    /// When it is not what [`Program::with_mcp_at`] takes.
+    /// When it is not what [`Program::with_mcp_at`] takes, or after [`Self::with_compressed_answers`].
     pub fn over_mcp(mut self, mcp: &str) -> Result<Self, StartError> {
         if !is_path(mcp) {
             return Err(StartError::McpAddress(mcp.to_owned()));
         }
         if let Place::There(client) = self.place {
+            if self.compressed {
+                return Err(StartError::CompressedOverMcp);
+            }
             let base = self.config.base_uri().clone();
             let address = format!("{}{mcp}", base.to_string().trim_end_matches('/'));
             let address = address.parse().map_err(|_| StartError::Address(base))?;
@@ -110,6 +125,21 @@ impl Neighbour {
             self.config = held_to(&self.bounds, transport.config());
             self.place = Place::ThereOverMcp(transport);
         }
+        Ok(self)
+    }
+
+    /// The same way, but the neighbour is asked for answers that are compressed with gzip, which it
+    /// does from 1 KiB on. Take it where the way is slow, such as to a data centre far away: most
+    /// networks between two programs are faster than gzip. In one program it changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// After [`Self::over_mcp`]: there is no such answer over MCP.
+    pub fn with_compressed_answers(mut self) -> Result<Self, StartError> {
+        if matches!(self.place, Place::ThereOverMcp(_)) {
+            return Err(StartError::CompressedOverMcp);
+        }
+        self.compressed = true;
         Ok(self)
     }
 
@@ -123,11 +153,9 @@ impl Neighbour {
 
 /// A client takes no larger answer than the program takes a call, and waits no longer than a call may
 /// take. It has a time of its own because a task may call that no call has begun, and then nothing
-/// else ends it. It asks for no answer that is compressed: most networks between two programs are
-/// faster, and in memory there is none.
+/// else ends it.
 fn held_to(bounds: &Bounds, client: ClientConfig) -> ClientConfig {
     client
-        .with_compression(CompressionRegistry::new())
         .with_default_timeout(bounds.at_most)
         .with_default_max_message_size(bounds.message)
         .with_default_element_memory_limit(bounds.parts())
@@ -151,6 +179,12 @@ impl ClientTransport for Neighbour {
         let said = said.map(|time| Instant::now() + time);
         let until = said.into_iter().chain(until).min();
         let is_here = matches!(self.place, Place::Here(_));
+        if is_here || !self.compressed {
+            // Every client asks for it, and knows nothing of the way.
+            for asks in ASKS_TO_COMPRESS {
+                request.headers_mut().remove(asks);
+            }
+        }
         let address = (!is_here).then(|| self.config.base_uri());
         let (followers, span) = Followers::begin(&self.extensions, |extension| {
             extension.follow_out(&mut Outgoing {

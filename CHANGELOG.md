@@ -27,9 +27,13 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Added
+
+- A program may ask a neighbour to compress its answers, for where the way to it is slow: `program.at(…)?.with_compressed_answers()?` in Rust, `program.At("http://…", unisono.CompressedAnswers())` in Go.
+
 ### Changed
 
-- A program no longer asks its neighbours to compress their answers, in Rust and in Go: most networks between two programs are faster than gzip. Browsers and other callers that ask for it get it as before. Where the way to a neighbour is slow, a program in Rust asks with `config.with_compression(CompressionRegistry::default())` in the settings of the client.
+- A program no longer asks its neighbours to compress their answers, in Rust and in Go: most networks between two programs are faster than gzip. Browsers and other callers that ask for it get it as before. Where the way to a neighbour is slow, a program asks for it: in Rust with `with_compressed_answers()`, in Go with `unisono.CompressedAnswers()`.
 - A program in Go compresses no answer of less than 1 KiB, as one in Rust: one of 2 bytes became 27.
 
 ### Fixed

@@ -1629,6 +1629,7 @@ mod program {
             for (how, neighbour) in [
                 ("in memory", program.nearby(&logic.unwrap())),
                 ("over MCP", there.clone().over_mcp("/mcp").unwrap()),
+                ("over Connect, compressed", asks(&there)),
                 ("over Connect", there),
             ] {
                 ways.spawn(async move {
@@ -1653,7 +1654,8 @@ mod program {
         }
     }
 
-    /// Between two programs the network is most often faster than gzip, and in memory there is none.
+    /// Only the program knows the network to its neighbours. In memory there is none, and a component
+    /// does not know where its neighbour is, so what it says of itself changes nothing.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_neighbour_compresses_an_answer_only_when_the_program_asks_for_it() {
         let large = |program: Program| program.with_largest_message(48 << 20);
@@ -1664,18 +1666,74 @@ mod program {
         let nearby = program.nearby(&logic.unwrap());
         let there = format!("http://{}", other.address).parse().unwrap();
         let there = program.at(there).unwrap();
-        let asks = there.client(|to, config| {
-            BooksServiceClient::new(to, config.with_compression(CompressionRegistry::default()))
-        });
-        for (how, books, packed) in [
-            ("in memory", nearby.client(BooksServiceClient::new), None),
-            ("over Connect", there.client(BooksServiceClient::new), None),
-            ("over Connect, asked for", asks, Some("gzip")),
+        for (how, neighbour, packed) in [
+            ("in memory", &nearby, None),
+            ("in memory, asked for", &asks(&nearby), None),
+            ("over Connect", &there, None),
+            ("over Connect, asked for", &asks(&there), Some("gzip")),
         ] {
-            let asked = GetBookRequest::default().with_id("huge");
-            let answer = books.get_book(asked).await.unwrap();
-            let said = answer.headers().get(CONTENT_ENCODING);
-            assert_eq!(said.map(|said| said.to_str().unwrap()), packed, "{how}");
+            let usual = neighbour.client(BooksServiceClient::new);
+            let its_own = neighbour.client(|to, config| {
+                let all = CompressionRegistry::default();
+                BooksServiceClient::new(to, config.with_compression(all))
+            });
+            for books in [usual, its_own] {
+                let asked = GetBookRequest::default().with_id("huge");
+                let answer = books.get_book(asked).await.unwrap();
+                let said = answer.headers().get(CONTENT_ENCODING);
+                assert_eq!(said.map(|said| said.to_str().unwrap()), packed, "{how}");
+            }
+        }
+    }
+
+    fn asks(neighbour: &Neighbour) -> Neighbour {
+        neighbour.clone().with_compressed_answers().unwrap()
+    }
+
+    /// Whoever sends much over a slow way compresses that too, in the settings of the client.
+    #[tokio::test]
+    async fn a_call_to_a_neighbour_may_be_compressed() {
+        let other = Running::start().await;
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+        let logic = program.component(Arc::new(Logic).register(Router::new()));
+        let there = format!("http://{}", other.address).parse().unwrap();
+        for (how, neighbour) in [
+            ("in memory", program.nearby(&logic.unwrap())),
+            ("over Connect", program.at(there).unwrap()),
+        ] {
+            for protocol in [Protocol::Connect, Protocol::GrpcWeb] {
+                let books = neighbour.client(|to, config| {
+                    let config = config.with_protocol(protocol);
+                    BooksServiceClient::new(to, config.compress_requests("gzip"))
+                });
+                let good = books.get_book(GetBookRequest::default().with_id("good"));
+                good.await
+                    .unwrap_or_else(|error| panic!("{how}, {protocol:?}: {error}"));
+                // It is unpacked, and then the contract refuses it.
+                let refused = books.find_books(asks_with(2000)).await.unwrap_err();
+                let which = format!("{how}, {protocol:?}: {refused}");
+                assert_eq!(refused.code, ErrorCode::InvalidArgument, "{which}");
+            }
+        }
+    }
+
+    /// Else a program would wait for what never comes.
+    #[tokio::test]
+    async fn over_mcp_nobody_is_asked_to_compress() {
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+        let there = program.at(Uri::from_static("http://books.test")).unwrap();
+        let mcp_first = there.clone().over_mcp("/mcp").unwrap();
+        let mcp_last = there.with_compressed_answers().unwrap();
+        for refused in [
+            mcp_first.with_compressed_answers(),
+            mcp_last.over_mcp("/mcp"),
+        ] {
+            assert_eq!(
+                refused.err().map(|error| error.to_string()).as_deref(),
+                Some(
+                    "Over MCP no answer is compressed: take with_compressed_answers or over_mcp away"
+                )
+            );
         }
     }
 

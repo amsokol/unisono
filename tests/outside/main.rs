@@ -96,17 +96,34 @@ async fn a_zero_in_an_answer_is_told() {
     }
 }
 
-/// With gzip it would be longer.
+/// A browser asks for gzip with every call. What is short would be longer with it.
 #[tokio::test]
-async fn a_short_answer_is_not_compressed() {
+async fn a_long_answer_is_compressed_for_whoever_asks() {
     for form in FORMS {
         let library = Library::open(form).await;
-        let asked = json!({ "title": "no such title" });
-        let call = library.http.post(library.address(FIND_BOOKS)).json(&asked);
-        let answer = call.header("accept-encoding", "gzip").send().await.unwrap();
-        assert_eq!(answer.status(), 200, "{form:?}");
-        assert_eq!(answer.headers().get("content-encoding"), None, "{form:?}");
-        assert_eq!(answer.json::<Value>().await.unwrap(), json!({}), "{form:?}");
+        let anna = library.token("anna");
+        let packed = async |asks: &str| {
+            let call = library.http.post(library.address(LIST_LOANS));
+            let call = call.bearer_auth(&anna).header("accept-encoding", asks);
+            let answer = call.json(&json!({})).send().await.unwrap();
+            assert_eq!(answer.status(), 200, "{form:?}");
+            let packed = answer.headers().get("content-encoding").cloned();
+            let bytes = answer.bytes().await.unwrap().len();
+            (packed.map(|by| by.to_str().unwrap().to_owned()), bytes)
+        };
+        let gzip = Some("gzip".to_owned());
+        assert_eq!(packed("gzip, deflate, br").await.0, None, "{form:?}");
+        for _ in 0..19 {
+            let input = json!({ "bookId": NOVEL });
+            library.call(LEND_BOOK, Some(&anna), &input).await.good();
+        }
+        let (by, short) = packed("gzip, deflate, br").await;
+        let (by_nothing, long) = packed("identity").await;
+        assert_eq!((by, by_nothing), (gzip, None), "{form:?}: {long} bytes");
+        assert!(
+            short < long && long > 1024,
+            "{form:?}: {short} of {long} bytes"
+        );
     }
 }
 

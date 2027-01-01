@@ -91,6 +91,9 @@ pub enum StartError {
          {0:?}"
     )]
     McpAddress(String),
+    /// A neighbour is called over MCP, and asked to compress its answers.
+    #[error("Over MCP no answer is compressed: take with_compressed_answers or over_mcp away")]
+    CompressedOverMcp,
     /// The methods cannot be tools or events of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),

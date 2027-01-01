@@ -2,6 +2,7 @@ package unisono
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -58,10 +59,13 @@ func (alone) Value(any) any { return nil }
 // AfterFunc spares a goroutine for each context that is made of this one: package context looks for it.
 func (a alone) AfterFunc(do func()) (stop func() bool) { return context.AfterFunc(a.Context, do) }
 
-// A Way says how a component in another program is called, when not over Connect.
+// A Way changes how [Program.At] calls a component in another program.
 type Way func(*way) error
 
-type way struct{ mcp string }
+type way struct {
+	mcp        string
+	compressed bool
+}
 
 // OverMCP calls the neighbour over MCP, which its program answers at this address below its own: `/mcp`,
 // when it does not say another one with [WithMCPAt].
@@ -75,11 +79,21 @@ func OverMCP(address string) Way {
 	}
 }
 
+// CompressedAnswers asks the neighbour for answers that are compressed with gzip, which it does from 1 KiB on. Take it
+// where the way to the neighbour is slow, such as to a data centre far away: in a network of 1 Gbit/s and more a call
+// mostly takes longer with it. Over MCP there is no such answer, so [Program.At] refuses both together.
+func CompressedAnswers() Way {
+	return func(to *way) error {
+		to.compressed = true
+		return nil
+	}
+}
+
 // At is the way to a component in the program at this address, such as `http://127.0.0.1:9001`: over
 // Connect, or over MCP with [OverMCP]. It asks nobody whether the neighbour is there: a call then ends with
-// "unavailable".
+// "unavailable". No answer is compressed but with [CompressedAnswers].
 //
-// It gives an error when it is no address that begins with `http://`.
+// It gives an error when it is no address that begins with `http://`, or when two ways do not go together.
 func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 	there, err := url.Parse(address)
 	if err != nil || there.Scheme != "http" || there.Hostname() == "" || there.User != nil || strings.ContainsAny(address, "?#") {
@@ -92,11 +106,18 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 		}
 	}
 	if to.mcp != "" {
+		if to.compressed {
+			return nil, errors.New("over MCP no answer is compressed: take CompressedAnswers or OverMCP away")
+		}
 		transport := connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp, connectmcp.WithLargestAnswer(p.bounds.answerOverMCP()))
 		return connect.NewClient(transport, p.out(address, p.bounds.hold)), nil
 	}
-	// Without a compressor it asks for no answer that is compressed: most networks between two programs are faster.
-	transport := connecthttp.NewTransport(neighbours, address, p.bounds.codecs(), p.bounds.largest(), connecthttp.WithCompressors())
+	options := []connecthttp.Option{p.bounds.codecs(), p.bounds.largest()}
+	if !to.compressed {
+		// To ask for gzip is usual in connect-go, and most networks between two programs are faster.
+		options = append(options, connecthttp.WithCompressors())
+	}
+	transport := connecthttp.NewTransport(neighbours, address, options...)
 	return connect.NewClient(transport, p.out(address, nil)), nil
 }
 
