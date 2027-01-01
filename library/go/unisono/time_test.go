@@ -338,7 +338,7 @@ func TestAChainOfCallsEndsInTheTimeOfTheFirst(t *testing.T) {
 	// So long that a busy machine is not taken for one of them.
 	const works = 2 * time.Second
 	program := library(t)
-	for _, way := range []string{"through memory", "over Connect", "over MCP"} {
+	for _, way := range []string{"through memory", "over Connect", "over gRPC", "over MCP"} {
 		t.Run(way, func(t *testing.T) {
 			t.Parallel()
 			last := newSlow()

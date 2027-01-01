@@ -49,6 +49,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 connectrpc = { version = "0.10.0", default-features = false, features = ["axum", "client", "gzip", "json", "server"] }
 connectrpc-types = { version = "0.10.0", default-features = false, features = ["json"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+h2 = "0.4"
 http = "1"
 http-body = "1"
 http-body-util = "0.1.5"
@@ -63,6 +64,7 @@ opentelemetry-http = { version = "0.33.1", default-features = false }
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "logs", "trace"] }
 opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "logs", "trace"] }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["logs", "trace"] }
+percent-encoding = "2.3"
 prost = { version = "0.14", default-features = false }
 protovalidate-buffa = { version = "0.9.3", default-features = false, features = ["protos"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }

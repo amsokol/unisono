@@ -25,10 +25,11 @@ use tracing::Instrument as _;
 use crate::{
     Component, End, Extension, Method, Outgoing, Program, StartError,
     bounds::Bounds,
-    connections::{Body, Broken, Connections},
+    connections::{Body, Broken, Connections, Http},
     contract::Methods,
     current::{self, Call},
     follow::{Followed, Followers},
+    grpc::{self, OverGrpc},
     places::{self, Places},
     program::is_path,
     waits,
@@ -45,8 +46,35 @@ pub struct Neighbour {
     extensions: Arc<[Arc<dyn Extension>]>,
     places: Places,
     bounds: Bounds,
-    /// Whether the program asks for answers that are compressed.
+    chosen: Chosen,
+}
+
+/// What the program has said of the way.
+#[derive(Clone, Default)]
+struct Chosen {
+    /// That of the program of the neighbour. There is none in this one.
+    address: Option<Uri>,
+    over: Option<Over>,
+    /// The address of MCP below the other one.
+    mcp: Option<Box<str>>,
     compressed: bool,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Over {
+    Http1,
+    Http2,
+    Grpc,
+}
+
+impl Over {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Http1 => "over_http1",
+            Self::Http2 => "over_http2",
+            Self::Grpc => "over_grpc",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -55,6 +83,8 @@ enum Place {
     Here(Followed),
     /// In another one, over Connect.
     There(Connections),
+    /// In another one, over gRPC.
+    ThereOverGrpc(OverGrpc),
     /// In another one, over MCP.
     ThereOverMcp(McpTransport<Connections>),
 }
@@ -64,10 +94,7 @@ enum Place {
 const MARK: HeaderName = HeaderName::from_static("unisono-of-a-neighbour");
 
 /// By these a client of Connect, and one of gRPC, says that it takes answers that are compressed.
-const ASKS_TO_COMPRESS: [HeaderName; 2] = [
-    ACCEPT_ENCODING,
-    HeaderName::from_static("grpc-accept-encoding"),
-];
+const ASKS_TO_COMPRESS: [HeaderName; 2] = [ACCEPT_ENCODING, grpc::ACCEPTS];
 
 /// Whether a neighbour has made the error, or the way to it.
 pub(crate) fn has_made(error: &ConnectError) -> bool {
@@ -75,21 +102,22 @@ pub(crate) fn has_made(error: &ConnectError) -> bool {
 }
 
 impl Neighbour {
-    fn new(program: &Program, place: Place, address: Uri) -> Self {
+    fn new(program: &Program, place: Place, config: ClientConfig, chosen: Chosen) -> Self {
         Self {
             place,
-            config: held_to(&program.bounds, ClientConfig::new(address)),
+            config: held_to(&program.bounds, config),
             methods: Arc::clone(&program.methods),
             extensions: Arc::clone(&program.extensions),
             places: program.places.clone(),
             bounds: program.bounds,
-            compressed: false,
+            chosen,
         }
     }
 
     pub(crate) fn nearby(program: &Program, component: &Component) -> Self {
         let place = Place::Here(program.answers(component));
-        Self::new(program, place, Uri::from_static("http://nearby"))
+        let config = ClientConfig::new(Uri::from_static("http://nearby"));
+        Self::new(program, place, config, Chosen::default())
     }
 
     pub(crate) fn at(program: &Program, address: Uri) -> Result<Self, StartError> {
@@ -99,49 +127,86 @@ impl Neighbour {
         if !is_http || address.host().is_none() {
             return Err(StartError::Address(address));
         }
-        let connections = Connections::to(&address).map_err(StartError::Certificates)?;
-        let place = Place::There(connections);
-        Ok(Self::new(program, place, address))
+        let mut chosen = Chosen::default();
+        let (place, config) = chosen.way(&address, &program.bounds)?;
+        chosen.address = Some(address);
+        Ok(Self::new(program, place, config, chosen))
     }
 
-    /// The same way, but over MCP, which the program of the neighbour answers at this address below
-    /// its own: `/mcp`, when it does not say another one. In one program it changes nothing.
+    /// The same way, over HTTP/1.1: each call that is on its way has a connection of its own. It is so
+    /// too when the program chooses nothing.
+    ///
+    /// In one program it changes nothing, as all that is said here of the way.
     ///
     /// # Errors
     ///
-    /// When it is not what [`Program::with_mcp_at`] takes, or after [`Self::with_compressed_answers`].
+    /// After [`Self::over_http2`] or [`Self::over_grpc`].
+    pub fn over_http1(self) -> Result<Self, StartError> {
+        self.over(Over::Http1)
+    }
+
+    /// The same way, but over HTTP/2, at `http://…` too. All calls go over one connection, and wait
+    /// while there are more of them than the neighbour allows on it, which is often 100 to 250.
+    ///
+    /// # Errors
+    ///
+    /// After [`Self::over_http1`] or [`Self::over_grpc`].
+    pub fn over_http2(self) -> Result<Self, StartError> {
+        self.over(Over::Http2)
+    }
+
+    /// The same way, but over gRPC in place of Connect, and so as with [`Self::over_http2`].
+    ///
+    /// # Errors
+    ///
+    /// After [`Self::over_http1`], [`Self::over_http2`] or [`Self::over_mcp`].
+    pub fn over_grpc(self) -> Result<Self, StartError> {
+        self.over(Over::Grpc)
+    }
+
+    fn over(mut self, over: Over) -> Result<Self, StartError> {
+        if let Some(before) = self.chosen.over.replace(over)
+            && before != over
+        {
+            return Err(StartError::TwoWays(before.name(), over.name()));
+        }
+        self.goes_as_chosen()
+    }
+
+    /// The same way, but over MCP, which the program of the neighbour answers at this address below
+    /// its own: `/mcp`, when it does not say another one.
+    ///
+    /// # Errors
+    ///
+    /// When it is not what [`Program::with_mcp_at`] takes, or after [`Self::over_grpc`] or
+    /// [`Self::with_compressed_answers`].
     pub fn over_mcp(mut self, mcp: &str) -> Result<Self, StartError> {
         if !is_path(mcp) {
             return Err(StartError::McpAddress(mcp.to_owned()));
         }
-        if let Place::There(client) = self.place {
-            if self.compressed {
-                return Err(StartError::CompressedOverMcp);
-            }
-            let base = self.config.base_uri().clone();
-            let address = format!("{}{mcp}", base.to_string().trim_end_matches('/'));
-            let address = address.parse().map_err(|_| StartError::Address(base))?;
-            // It holds the message twice, and once in quotation marks.
-            let largest = self.bounds.message.saturating_mul(4);
-            let transport = McpTransport::new(client, address).with_largest_answer(largest);
-            self.config = held_to(&self.bounds, transport.config());
-            self.place = Place::ThereOverMcp(transport);
-        }
-        Ok(self)
+        self.chosen.mcp = Some(mcp.into());
+        self.goes_as_chosen()
     }
 
     /// The same way, but the neighbour is asked for answers that are compressed with gzip, which it
     /// does from 1 KiB on. Take it where the way is slow, such as to a data centre far away: most
-    /// networks between two programs are faster than gzip. In one program it changes nothing.
+    /// networks between two programs are faster than gzip.
     ///
     /// # Errors
     ///
     /// After [`Self::over_mcp`]: there is no such answer over MCP.
     pub fn with_compressed_answers(mut self) -> Result<Self, StartError> {
-        if matches!(self.place, Place::ThereOverMcp(_)) {
-            return Err(StartError::CompressedOverMcp);
+        self.chosen.compressed = true;
+        self.goes_as_chosen()
+    }
+
+    fn goes_as_chosen(mut self) -> Result<Self, StartError> {
+        self.chosen.fits()?;
+        if let Some(address) = &self.chosen.address {
+            let (place, config) = self.chosen.way(address, &self.bounds)?;
+            self.config = held_to(&self.bounds, config);
+            self.place = place;
         }
-        self.compressed = true;
         Ok(self)
     }
 
@@ -150,6 +215,48 @@ impl Neighbour {
     /// in the memory.
     pub fn client<Client>(&self, new: impl FnOnce(Self, ClientConfig) -> Client) -> Client {
         new(self.clone(), self.config.clone())
+    }
+}
+
+impl Chosen {
+    fn fits(&self) -> Result<(), StartError> {
+        let over_mcp = self.mcp.as_ref().map(|_| "over_mcp");
+        let other = match self.over {
+            Some(Over::Grpc) => Some(Over::Grpc.name()),
+            _ if self.compressed => Some("with_compressed_answers"),
+            _ => None,
+        };
+        match over_mcp.zip(other) {
+            Some((one, other)) => Err(StartError::TwoWays(one, other)),
+            None => Ok(()),
+        }
+    }
+
+    /// The way to the program at this address, and what a client of it has to know.
+    fn way(&self, address: &Uri, bounds: &Bounds) -> Result<(Place, ClientConfig), StartError> {
+        let version = match self.over {
+            None | Some(Over::Http1) => Http::One,
+            Some(Over::Http2 | Over::Grpc) => Http::Two,
+        };
+        let connections = Connections::to(address, version).map_err(StartError::Certificates)?;
+        let Some(mcp) = &self.mcp else {
+            let place = match self.over {
+                Some(Over::Grpc) => {
+                    Place::ThereOverGrpc(OverGrpc::new(connections, bounds.message))
+                }
+                _ => Place::There(connections),
+            };
+            return Ok((place, ClientConfig::new(address.clone())));
+        };
+        let at_mcp = format!("{}{mcp}", address.to_string().trim_end_matches('/'));
+        let at_mcp = at_mcp
+            .parse()
+            .map_err(|_| StartError::Address(address.clone()))?;
+        // It holds the message twice, and once in quotation marks.
+        let largest = bounds.message.saturating_mul(4);
+        let transport = McpTransport::new(connections, at_mcp).with_largest_answer(largest);
+        let config = transport.config();
+        Ok((Place::ThereOverMcp(transport), config))
     }
 }
 
@@ -181,7 +288,7 @@ impl ClientTransport for Neighbour {
         let said = said.map(|time| Instant::now() + time);
         let until = said.into_iter().chain(until).min();
         let is_here = matches!(self.place, Place::Here(_));
-        if is_here || !self.compressed {
+        if is_here || !self.chosen.compressed {
             // Every client asks for it, and knows nothing of the way.
             for asks in ASKS_TO_COMPRESS {
                 request.headers_mut().remove(asks);
@@ -221,6 +328,7 @@ impl ClientTransport for Neighbour {
                         Ok(answer.map(|body| body.map_err(Into::into).boxed_unsync()))
                     }
                     Place::There(connections) => connections.send(request).await,
+                    Place::ThereOverGrpc(client) => client.send(request).await,
                     Place::ThereOverMcp(client) => {
                         let answer = client.send(request).await?;
                         let answer = answer.map(|body| body.map_err(Into::into).boxed_unsync());
@@ -319,7 +427,7 @@ impl Read {
 
 /// What the client makes of an answer that is no error of Connect, as when a proxy gives it:
 /// <https://connectrpc.com/docs/protocol/#http-to-error-code>
-fn code(status: StatusCode) -> ErrorCode {
+pub(crate) fn code(status: StatusCode) -> ErrorCode {
     match status.as_u16() {
         400 => ErrorCode::Internal,
         401 => ErrorCode::Unauthenticated,

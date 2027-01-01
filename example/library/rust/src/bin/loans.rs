@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use library::{Arguments, Books, Failed, program, run, serve};
+use library::{Arguments, Books, Failed, Over, program, run, serve};
 use loans::Desk;
 use unisono::told_to_stop;
 use unisono_telemetry::Telemetry;
@@ -30,10 +30,14 @@ async fn start(
 ) -> Result<(), Failed> {
     let stop = told_to_stop();
     let (program, where_to_sign_in) = program("loans", arguments, telemetry).await?;
-    let mut neighbour = program.at(books.books)?;
-    if books.over_mcp {
-        neighbour = neighbour.over_mcp("/mcp")?;
-    }
+    let neighbour = program.at(books.books)?;
+    let neighbour = match books.over {
+        None => neighbour,
+        Some(Over::Http1) => neighbour.over_http1()?,
+        Some(Over::Http2) => neighbour.over_http2()?,
+        Some(Over::Grpc) => neighbour.over_grpc()?,
+        Some(Over::Mcp) => neighbour.over_mcp("/mcp")?,
+    };
     let loans = program.component(Desk::new(&neighbour).loans())?;
     let open = program.open(&[loans])?;
     serve(&program, arguments, open.merge(where_to_sign_in), stop).await

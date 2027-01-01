@@ -2,7 +2,7 @@
 
 use std::{io, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use http::Uri;
 use journal::Journal;
 use tokio::net::TcpListener;
@@ -148,13 +148,26 @@ pub async fn serve(
     served.map_err(Failed::Address)
 }
 
-/// The address of a neighbour and the protocol for it.
+/// The address of a neighbour and the way to it.
 #[derive(Debug, clap::Args)]
 pub struct Books {
     /// The program with the books, such as `http://127.0.0.1:9001`.
     #[arg(long)]
     pub books: Uri,
-    /// Calls the books over MCP instead of Connect.
+    /// What the books are called over. Without it that is Connect over HTTP/1.1.
     #[arg(long)]
-    pub over_mcp: bool,
+    pub over: Option<Over>,
+}
+
+/// What a program chooses for the way to a neighbour.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum Over {
+    /// Connect over HTTP/1.1.
+    Http1,
+    /// Connect over HTTP/2.
+    Http2,
+    /// gRPC.
+    Grpc,
+    /// MCP.
+    Mcp,
 }

@@ -32,6 +32,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - A program may ask a neighbour to compress its answers, for where the way to it is slow: `program.at(…)?.with_compressed_answers()?` in Rust, `program.At("http://…", unisono.CompressedAnswers())` in Go.
 - A program calls a neighbour at `https://…` too, in Rust and in Go, over Connect and over MCP. The system says whether the certificate of the neighbour is good: on Windows and macOS by its functions, on Linux by its list. Where it has none, a program with such a neighbour does not start.
 - When a neighbour cannot be reached, the log says `at` which address and `why`, such as that nobody listens there or that its certificate is not good.
+- A program chooses what it calls a neighbour over: `program.at(…)?.over_http1()?`, `.over_http2()?` or `.over_grpc()?` in Rust, `program.At("http://…", unisono.OverHTTP1())`, `OverHTTP2()` or `OverGRPC()` in Go. When it chooses nothing, it is Connect over HTTP/1.1. Two that cannot be together, such as gRPC and MCP, are an error at the start.
 
 ### Changed
 
@@ -39,6 +40,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - A program in Go compresses no answer of less than 1 KiB, as one in Rust: one of 2 bytes became 27.
 - Every program in Rust has TLS in it now, rustls with aws-lc-rs, as one with `auth` had before: to build it takes a compiler of C.
 - A neighbour that gives no sign is given up sooner, with `unavailable`: when nobody answers at its address within 5 seconds, in Go as in Rust, where a call waited for all of its time before; in Rust a connection has to be there within 10 seconds, and no longer 20.
+- A program in Rust takes up to 64 KiB of headers with a call over HTTP/2, and so over gRPC, where it refused more than 16 KiB with the status 431. Over HTTP/1.1 it took them before.
 
 ### Fixed
 

@@ -5,14 +5,14 @@
 mod program {
     use std::{
         env,
-        future::pending,
+        future::{IntoFuture as _, pending},
         io, iter,
         net::SocketAddr,
         num::NonZeroU32,
         process,
         sync::{
             Arc, Mutex, OnceLock,
-            atomic::{AtomicUsize, Ordering::Relaxed},
+            atomic::{AtomicU16, AtomicUsize, Ordering::Relaxed},
         },
         thread,
         time::{Duration, Instant},
@@ -36,7 +36,7 @@ mod program {
     };
     use connectrpc_types::google::rpc::ErrorInfo;
     use http::{
-        Extensions, HeaderMap, HeaderValue, Uri,
+        Extensions, HeaderMap, HeaderValue, StatusCode, Uri,
         header::{CONTENT_ENCODING, WWW_AUTHENTICATE},
     };
     use serde_json::{Value, json};
@@ -66,6 +66,9 @@ mod program {
 
     /// So many books are few bytes on their way, and take more in the memory than a message may usually.
     const MANY: usize = 600_000;
+
+    /// More than a client of HTTP/2 usually takes in headers, and there an error stands over gRPC.
+    const WORDS: usize = 20_000;
 
     /// What a caller sent, as an error or a panic would quote it.
     const PRIVATE: &str = "somebody@example.test";
@@ -121,6 +124,10 @@ mod program {
                     return Err(GetBook::BOOK_NOT_FOUND.with(error));
                 }
                 "gone" => return Err(ConnectError::unavailable(PRIVATE)),
+                "told-at-length" => {
+                    let error = ConnectError::not_found("x".repeat(WORDS));
+                    return Err(GetBook::BOOK_NOT_FOUND.with(error));
+                }
                 // Another method declares it, and this one does not.
                 "not-declared" => {
                     let error = ConnectError::not_found(PRIVATE);
@@ -411,6 +418,21 @@ mod program {
 
     const MCP: Over = Over::Mcp("2026-07-28");
     const PROTOCOLS: [Over; 4] = [Over::Connect, Over::Grpc, Over::GrpcWeb, MCP];
+
+    /// What a program says of the way to a neighbour.
+    type Says = fn(Neighbour) -> Result<Neighbour, StartError>;
+
+    /// The ways to a neighbour in another program.
+    const ELSEWHERE: [(&str, Says); 6] = [
+        ("over Connect", Ok),
+        ("over HTTP/1.1", Neighbour::over_http1),
+        ("over HTTP/2", Neighbour::over_http2),
+        ("over gRPC", Neighbour::over_grpc),
+        ("over MCP", |neighbour| neighbour.over_mcp("/mcp")),
+        ("over MCP and HTTP/2", |neighbour| {
+            neighbour.over_mcp("/mcp")?.over_http2()
+        }),
+    ];
 
     const FIND_BOOKS: &str = "/library.books.v1.BooksService/FindBooks";
     const GET_BOOK: &str = "/library.books.v1.BooksService/GetBook";
@@ -747,39 +769,43 @@ mod program {
             let logic = program.component(Arc::new(Logic).register(Router::new()))?;
             asks(program, program.nearby(&logic))
         });
-        let elsewhere =
-            Running::start_as(Vec::new(), |program| asks(program, at(program, address)?));
-        let over_mcp = Running::start_as(Vec::new(), |program| {
-            asks(program, at(program, address)?.over_mcp("/mcp")?)
-        });
-        for outside in [nearby.await, elsewhere.await, over_mcp.await] {
-            assert_eq!(outside.get_book("good").await.0, 200, "the control");
+        let mut programs = vec![("in memory", nearby.await)];
+        for (way, over) in ELSEWHERE {
+            let program = Running::start_as(Vec::new(), |program| {
+                asks(program, over(at(program, address)?)?)
+            });
+            programs.push((way, program.await));
+        }
+        for (way, outside) in programs {
+            assert_eq!(outside.get_book("good").await.0, 200, "the control, {way}");
             for (id, status, code) in [
                 ("strange", 500, "internal"),
                 ("nowhere", 500, "internal"),
                 ("no-title", 500, "internal"),
                 ("gone", 503, "unavailable"),
+                // It is larger than this program takes, and nothing that whoever calls could mend.
+                ("huge", 500, "internal"),
                 ("named-nowhere", 404, "not_found"),
                 ("named-strange", 401, "unauthenticated"),
             ] {
                 let input = json!({ "id": id }).to_string();
                 let answer = outside.post(GET_BOOK, input);
                 let answer = answer.send().await.unwrap();
-                assert_eq!(answer.status().as_u16(), status, "{id}");
-                assert_eq!(answer.headers().get(WWW_AUTHENTICATE), None, "{id}");
+                assert_eq!(answer.status().as_u16(), status, "{id}, {way}");
+                assert_eq!(answer.headers().get(WWW_AUTHENTICATE), None, "{id}, {way}");
                 let said: Value = answer.json().await.unwrap();
-                assert_eq!(said["code"], code, "{id}");
+                assert_eq!(said["code"], code, "{id}, {way}");
                 if id.starts_with("named-") {
                     let info = &said["details"][0]["debug"];
                     let own = json!({
                         "reason": "BOOK_NOT_FOUND",
                         "domain": "library.books.v1.BooksService",
                     });
-                    assert_eq!(info, &own, "{id}: {said}");
-                    assert_eq!(said["details"].as_array().unwrap().len(), 1, "{id}");
+                    assert_eq!(info, &own, "{id}, {way}: {said}");
+                    assert_eq!(said["details"].as_array().unwrap().len(), 1, "{id}, {way}");
                 } else {
-                    assert_eq!(said.get("details"), None, "{id}: {said}");
-                    assert!(!said.to_string().contains(PRIVATE), "{id}: {said}");
+                    assert_eq!(said.get("details"), None, "{id}, {way}: {said}");
+                    assert!(!said.to_string().contains(PRIVATE), "{id}, {way}: {said}");
                 }
             }
         }
@@ -864,11 +890,12 @@ mod program {
             let logic = program.component(Arc::new(Logic).register(Router::new()))?;
             asks(program, program.nearby(&logic))
         });
-        let elsewhere = Running::start_as(extensions(), |program| asks(program, at(program)?));
-        let over_mcp = Running::start_as(extensions(), |program| {
-            asks(program, at(program)?.over_mcp("/mcp")?)
-        });
-        let (nearby, elsewhere, over_mcp) = (nearby.await, elsewhere.await, over_mcp.await);
+        let mut programs = vec![("in memory", nearby.await)];
+        for (way, over) in ELSEWHERE {
+            let program =
+                Running::start_as(extensions(), |program| asks(program, over(at(program)?)?));
+            programs.push((way, program.await));
+        }
 
         for (token, status, seen) in [
             // The method that they call is open to strangers, and that of the neighbour is not.
@@ -899,11 +926,7 @@ mod program {
             let control = call(&books, GET_BOOK, json!({ "id": "of-the-caller" })).await;
             assert_eq!(control.0, status, "from outside: {}", control.1);
             assert_eq!(control.2, seen, "from outside");
-            for (how, program) in [
-                ("in memory", &nearby),
-                ("over Connect", &elsewhere),
-                ("over MCP", &over_mcp),
-            ] {
+            for (how, program) in &programs {
                 let (answered, said, steps) = call(program, FIND_BOOKS, json!({})).await;
                 assert_eq!(steps, seen, "{how}");
                 if token.is_some() {
@@ -940,17 +963,16 @@ mod program {
         let last = Running::start_with(extensions()).await;
         let at =
             |program: &Program| program.at(format!("http://{}", last.address).parse().unwrap());
-        for how in ["in memory", "over Connect", "over MCP"] {
+        let ways = ELSEWHERE.map(|(how, over)| (how, Some(over)));
+        for (how, over) in iter::once(("in memory", None)).chain(ways) {
             let own = OwnToken::new(&issuer.url, CLIENT, "secret").unwrap();
             let mut books = None;
             let program = Running::start_as(extensions(), |program| {
-                let last = match how {
-                    "in memory" => {
-                        let logic = Arc::new(Logic).register(Router::new());
-                        program.nearby(&program.component(logic)?)
-                    }
-                    "over Connect" => at(program)?,
-                    _ => at(program)?.over_mcp("/mcp")?,
+                let last = if let Some(over) = over {
+                    over(at(program)?)?
+                } else {
+                    let logic = Arc::new(Logic).register(Router::new());
+                    program.nearby(&program.component(logic)?)
                 };
                 let asks = program.nearby(&Asks::component(program, &last)?);
                 let asks = asks.client(BooksServiceClient::new);
@@ -1612,6 +1634,87 @@ mod program {
         }
     }
 
+    /// What the neighbour hears, and what those who follow the call hear when somebody else answers
+    /// there, such as a proxy.
+    #[tokio::test]
+    async fn a_neighbour_is_asked_as_the_program_chooses() {
+        let (came, status) = (
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(AtomicU16::new(0)),
+        );
+        let (notes, answers) = (Arc::clone(&came), Arc::clone(&status));
+        let proxy = axum::Router::new().fallback(move |request: axum::extract::Request| {
+            let form = request.headers()["content-type"].to_str().unwrap();
+            let came = format!("{:?} {form}", request.version());
+            notes.lock().unwrap().push(came);
+            let status = StatusCode::from_u16(answers.load(Relaxed)).unwrap();
+            async move { status }
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(connectrpc::axum::serve(listener, proxy).into_future());
+
+        let follows = Follows::default();
+        let mut extensions = ignores();
+        extensions.push(Arc::new(follows.clone()));
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
+        let there = program.at(format!("http://{address}").parse().unwrap());
+        let there = there.unwrap();
+        let expected = [
+            "HTTP/1.1 application/proto",
+            "HTTP/1.1 application/proto",
+            "HTTP/2.0 application/proto",
+            "HTTP/2.0 application/grpc+proto",
+            "HTTP/1.1 application/json",
+            "HTTP/2.0 application/json",
+        ];
+        for ((how, over), expected) in ELSEWHERE.into_iter().zip(expected) {
+            let books = over(there.clone()).unwrap().client(BooksServiceClient::new);
+            for (answers, code) in [
+                (401, ErrorCode::Unauthenticated),
+                (404, ErrorCode::Unimplemented),
+                (503, ErrorCode::Unavailable),
+            ] {
+                status.store(answers, Relaxed);
+                let refused = books.get_book(GetBookRequest::default().with_id("a-book"));
+                let refused = refused.await.unwrap_err();
+                assert_eq!(refused.code, code, "{how}: {refused}");
+                assert_eq!(came.lock().unwrap().pop().unwrap(), expected, "{how}");
+                let seen = follows.seen().await;
+                let port = address.port();
+                let expected = format!("{port} {GET_BOOK} {}", code.as_str());
+                assert_eq!(seen, [expected], "{how}");
+            }
+        }
+    }
+
+    /// It is the same call, whatever it goes over.
+    #[tokio::test]
+    async fn no_way_to_a_neighbour_carries_less_than_another() {
+        let other = Running::start().await;
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+        let there = format!("http://{}", other.address).parse().unwrap();
+        let there = program.at(there).unwrap();
+        for (how, over) in ELSEWHERE {
+            let books = over(there.clone()).unwrap().client(BooksServiceClient::new);
+            let asked = GetBookRequest::default().with_id("told-at-length");
+            let error = books.get_book(asked).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::NotFound, "{how}");
+            assert_eq!(GetBook::of(&error), Some(GetBook::BOOK_NOT_FOUND), "{how}");
+            assert_eq!(error.message.unwrap().len(), WORDS, "{how}");
+
+            // As much as Envoy lets through.
+            let long = CallOptions::default().with_header("x-long", "x".repeat(50_000));
+            let asked = GetBookRequest::default().with_id("good");
+            let answer = books.get_book_with_options(asked, long).await;
+            assert_eq!(
+                answer.map(|_| ()).map_err(|error| error.code),
+                Ok(()),
+                "{how}"
+            );
+        }
+    }
+
     /// Or a program could take a large message from everybody but its neighbours.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_answer_of_a_neighbour_may_be_as_large_as_the_program_says() {
@@ -1626,12 +1729,10 @@ mod program {
             let logic = program.component(Arc::new(Logic).register(Router::new()));
             let there = format!("http://{}", other.address).parse().unwrap();
             let there = program.at(there).unwrap();
-            for (how, neighbour) in [
-                ("in memory", program.nearby(&logic.unwrap())),
-                ("over MCP", there.clone().over_mcp("/mcp").unwrap()),
-                ("over Connect, compressed", asks(&there)),
-                ("over Connect", there),
-            ] {
+            let nearby = ("in memory", program.nearby(&logic.unwrap()));
+            let compressed = ("over Connect, compressed", asks(&there));
+            let elsewhere = ELSEWHERE.map(|(how, over)| (how, over(there.clone()).unwrap()));
+            for (how, neighbour) in [nearby, compressed].into_iter().chain(elsewhere) {
                 ways.spawn(async move {
                     let books = neighbour.client(BooksServiceClient::new);
                     for (id, code) in [("good", None), ("huge", code)] {
@@ -1666,11 +1767,14 @@ mod program {
         let nearby = program.nearby(&logic.unwrap());
         let there = format!("http://{}", other.address).parse().unwrap();
         let there = program.at(there).unwrap();
+        let grpc = there.clone().over_grpc().unwrap();
         for (how, neighbour, packed) in [
             ("in memory", &nearby, None),
             ("in memory, asked for", &asks(&nearby), None),
             ("over Connect", &there, None),
             ("over Connect, asked for", &asks(&there), Some("gzip")),
+            ("over gRPC", &grpc, None),
+            ("over gRPC, asked for", &asks(&grpc), Some("gzip")),
         ] {
             let usual = neighbour.client(BooksServiceClient::new);
             let its_own = neighbour.client(|to, config| {
@@ -1681,6 +1785,7 @@ mod program {
                 let asked = GetBookRequest::default().with_id("huge");
                 let answer = books.get_book(asked).await.unwrap();
                 let said = answer.headers().get(CONTENT_ENCODING);
+                let said = said.or_else(|| answer.headers().get("grpc-encoding"));
                 assert_eq!(said.map(|said| said.to_str().unwrap()), packed, "{how}");
             }
         }
@@ -1697,9 +1802,11 @@ mod program {
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
         let logic = program.component(Arc::new(Logic).register(Router::new()));
         let there = format!("http://{}", other.address).parse().unwrap();
+        let there = program.at(there).unwrap();
         for (how, neighbour) in [
             ("in memory", program.nearby(&logic.unwrap())),
-            ("over Connect", program.at(there).unwrap()),
+            ("over Connect", there.clone()),
+            ("over gRPC", there.over_grpc().unwrap()),
         ] {
             for protocol in [Protocol::Connect, Protocol::GrpcWeb] {
                 let books = neighbour.client(|to, config| {
@@ -1717,23 +1824,43 @@ mod program {
         }
     }
 
-    /// Else a program would wait for what never comes.
+    /// A program says it once, also when the neighbour lives in the same one today.
     #[tokio::test]
-    async fn over_mcp_nobody_is_asked_to_compress() {
+    async fn two_ways_that_are_not_there_at_once() {
+        const MCP: Says = |neighbour| neighbour.over_mcp("/mcp");
+        const PACKED: Says = Neighbour::with_compressed_answers;
+        const HTTP1: Says = Neighbour::over_http1;
+        const HTTP2: Says = Neighbour::over_http2;
+        const GRPC: Says = Neighbour::over_grpc;
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+        let logic = program.component(Arc::new(Logic).register(Router::new()));
+        let nearby = program.nearby(&logic.unwrap());
         let there = program.at(Uri::from_static("http://books.test")).unwrap();
-        let mcp_first = there.clone().over_mcp("/mcp").unwrap();
-        let mcp_last = there.with_compressed_answers().unwrap();
-        for refused in [
-            mcp_first.with_compressed_answers(),
-            mcp_last.over_mcp("/mcp"),
-        ] {
-            assert_eq!(
-                refused.err().map(|error| error.to_string()).as_deref(),
-                Some(
-                    "Over MCP no answer is compressed: take with_compressed_answers or over_mcp away"
-                )
-            );
+        for neighbour in [nearby, there] {
+            let both = |one: Says, other: Says| other(one(neighbour.clone()).unwrap());
+            for (one, other, names) in [
+                (HTTP1, HTTP2, ["over_http1", "over_http2"]),
+                (HTTP1, GRPC, ["over_http1", "over_grpc"]),
+                (HTTP2, GRPC, ["over_http2", "over_grpc"]),
+                (MCP, GRPC, ["over_mcp", "over_grpc"]),
+                (MCP, PACKED, ["over_mcp", "with_compressed_answers"]),
+            ] {
+                for refused in [both(one, other), both(other, one)] {
+                    let why = refused.err().unwrap().to_string();
+                    assert!(names.iter().all(|name| why.contains(name)), "{why}");
+                    let what_to_do = " do not go together: take one of them away";
+                    assert!(why.ends_with(what_to_do), "{why}");
+                }
+            }
+            for (one, other) in [
+                (HTTP1, MCP),
+                (HTTP2, MCP),
+                (HTTP1, PACKED),
+                (GRPC, PACKED),
+                (GRPC, GRPC),
+            ] {
+                assert!(both(one, other).is_ok() && both(other, one).is_ok());
+            }
         }
     }
 
@@ -1972,24 +2099,18 @@ mod program {
             let second = Asks::component(program, &program.nearby(&last))?;
             Asks::component(program, &program.nearby(&second))
         });
-        let over_connect = async |there| {
+        let asks = async |there: &Running, over: Says| {
             Running::start_as(Vec::new(), |program| {
-                Asks::component(program, &at(program, there)?)
+                Asks::component(program, &over(at(program, there)?)?)
             })
             .await
         };
-        let over_mcp = async |there| {
-            Running::start_as(Vec::new(), |program| {
-                Asks::component(program, &at(program, there)?.over_mcp("/mcp")?)
-            })
-            .await
-        };
-        let (second, second_over_mcp) = (over_connect(&last).await, over_mcp(&last).await);
-        for (how, first) in [
-            ("in memory", nearby.await),
-            ("over Connect", over_connect(&second).await),
-            ("over MCP", over_mcp(&second_over_mcp).await),
-        ] {
+        let mut programs = vec![("in memory", nearby.await, None)];
+        for (how, over) in ELSEWHERE {
+            let second = asks(&last, over).await;
+            programs.push((how, asks(&second, over).await, Some(second)));
+        }
+        for (how, first, _second) in programs {
             let call = async |id: &str, waits: u32| {
                 let call = first.post(GET_BOOK, json!({ "id": id }).to_string());
                 let call = call.header("connect-timeout-ms", waits).send().await;
@@ -2495,7 +2616,8 @@ mod program {
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
         let there = format!("http://{}", inside.address).parse().unwrap();
         let there = program.at(there).unwrap();
-        for neighbour in [there.clone(), there.over_mcp("/mcp").unwrap()] {
+        for (_, over_it) in ELSEWHERE {
+            let neighbour = over_it(there.clone()).unwrap();
             let asks = AsksInHead(neighbour.client(BooksServiceClient::new));
             let running = Running::start_with(vec![Arc::new(asks)]).await;
             for over in [Over::Connect, MCP] {
@@ -3645,30 +3767,34 @@ mod program {
             let logic = program.component(Arc::new(Logic).register(Router::new()))?;
             asks(program, program.nearby(&logic))
         });
-        let elsewhere = Running::start_as(extensions(&here), |program| asks(program, at(program)?));
-        let over_mcp = Running::start_as(extensions(&here), |program| {
-            asks(program, at(program)?.over_mcp("/mcp")?)
-        });
-        for (over, port, program) in [
-            (Over::Connect, 0, nearby.await),
-            (Over::Connect, port, elsewhere.await),
-            (MCP, port, over_mcp.await),
-        ] {
+        let mut programs = vec![("in memory", 0, nearby.await)];
+        for (way, over) in ELSEWHERE {
+            let program = Running::start_as(extensions(&here), |program| {
+                asks(program, over(at(program)?)?)
+            });
+            programs.push((way, port, program.await));
+        }
+        for (way, port, program) in programs {
+            let over = if way.contains("MCP") {
+                MCP
+            } else {
+                Over::Connect
+            };
             for (id, status, how) in [
                 ("good", 200, "ok"),
                 ("named-nowhere", 404, "not_found"),
                 ("named-panic", 500, "internal"),
             ] {
-                assert_eq!(program.get_book(id).await.0, status, "{over:?} {id}");
+                assert_eq!(program.get_book(id).await.0, status, "{way} {id}");
                 let mut seen = here.seen().await;
                 let last = seen.split_off(seen.len() - 2);
                 let sent = format!("{port} {GET_BOOK} {how}");
-                assert_eq!(last, [sent, format!("{GET_BOOK} {how}")], "{over:?} {port}");
+                assert_eq!(last, [sent, format!("{GET_BOOK} {how}")], "{way} {id}");
                 if port != 0 {
                     assert_eq!(seen, [""; 0]);
                     seen = there.seen().await;
                 }
-                assert_eq!(seen, steps(over, GET_BOOK, how), "{over:?} {port}");
+                assert_eq!(seen, steps(over, GET_BOOK, how), "{way} {id}");
             }
         }
     }

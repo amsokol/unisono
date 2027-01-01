@@ -262,20 +262,82 @@ func everyProtocol(t *testing.T, address string) map[string]*connect.Client {
 	}
 }
 
+// elsewhere has the ways to a component in another program.
+var elsewhere = map[string][]unisono.Way{
+	"over Connect": nil, "over HTTP/1.1": {unisono.OverHTTP1()}, "over HTTP/2": {unisono.OverHTTP2()}, "over gRPC": {unisono.OverGRPC()},
+	"over MCP": {unisono.OverMCP("/mcp")}, "over MCP and HTTP/2": {unisono.OverHTTP2(), unisono.OverMCP("/mcp")},
+}
+
 // everyWay gives the ways of a program to a component: in its own memory, and in another program.
 func everyWay(t *testing.T, program *unisono.Program, there *unisono.Component) map[string]*connect.Client {
 	t.Helper()
 	address := open(t, program, there)
-	connected, err := program.At(address)
-	if err != nil {
-		t.Fatal(err)
+	every := map[string]*connect.Client{"through memory": program.Nearby(there)}
+	for name, ways := range elsewhere {
+		// Behind a gateway the address may have an end of its own.
+		client, err := program.At(address+"/", ways...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		every[name] = client
 	}
-	// Behind a gateway the address may have an end of its own.
-	overMCP, err := program.At(address+"/", unisono.OverMCP("/mcp"))
-	if err != nil {
-		t.Fatal(err)
+	return every
+}
+
+// Else a program would get a way that it has not asked for.
+func TestTwoWaysThatAreNotThereAtOnceAreRefused(t *testing.T) {
+	t.Parallel()
+	program := library(t)
+	http1, http2, grpc := unisono.OverHTTP1(), unisono.OverHTTP2(), unisono.OverGRPC()
+	mcp, compressed := unisono.OverMCP("/mcp"), unisono.CompressedAnswers()
+	for _, one := range []struct {
+		ways         []unisono.Way
+		first, other string
+	}{
+		{[]unisono.Way{http1, http2}, "OverHTTP1", "OverHTTP2"},
+		{[]unisono.Way{http2, http1}, "OverHTTP2", "OverHTTP1"},
+		{[]unisono.Way{http1, grpc}, "OverHTTP1", "OverGRPC"},
+		{[]unisono.Way{grpc, http2}, "OverGRPC", "OverHTTP2"},
+		{[]unisono.Way{grpc, mcp}, "OverMCP", "OverGRPC"},
+		{[]unisono.Way{mcp, grpc}, "OverMCP", "OverGRPC"},
+		{[]unisono.Way{mcp, compressed}, "OverMCP", "CompressedAnswers"},
+		{[]unisono.Way{compressed, http1, mcp}, "OverMCP", "CompressedAnswers"},
+	} {
+		_, err := program.At("http://books.test", one.ways...)
+		refused(t, err, one.first+" and "+one.other+" do not go together: take one of them away")
 	}
-	return map[string]*connect.Client{"through memory": program.Nearby(there), "over Connect": connected, "over MCP": overMCP}
+	for _, ways := range [][]unisono.Way{{http1, http1}, {http1, mcp}, {http2, mcp}, {grpc, compressed}, {http1, compressed}} {
+		if _, err := program.At("http://books.test", ways...); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// What a program chooses is what goes to the neighbour, and nobody agrees on something else.
+func TestANeighbourIsCalledAsTheProgramChooses(t *testing.T) {
+	t.Parallel()
+	came := make(chan string, 1)
+	address := serve(t, http.HandlerFunc(func(answer http.ResponseWriter, request *http.Request) {
+		came <- request.Proto + " " + request.Header.Get("Content-Type")
+		answer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	program := library(t)
+	for way, expected := range map[string]string{
+		"over Connect": "HTTP/1.1 application/proto", "over HTTP/1.1": "HTTP/1.1 application/proto",
+		"over HTTP/2": "HTTP/2.0 application/proto", "over gRPC": "HTTP/2.0 application/grpc",
+		"over MCP": "HTTP/1.1 application/json", "over MCP and HTTP/2": "HTTP/2.0 application/json",
+	} {
+		client, err := program.At(address, elsewhere[way]...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := asked(t.Context(), client, getBook, "a-book"); connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Errorf("%s: %v", way, err)
+		}
+		if said := <-came; said != expected {
+			t.Errorf("%s: %s", way, said)
+		}
+	}
 }
 
 // desk lends the books, as that of the example does, but to anybody.

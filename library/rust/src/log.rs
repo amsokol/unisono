@@ -26,9 +26,10 @@ use crate::{End, Extension, Follow, Open, limits::wrong_fields, panic};
 /// Libraries that see whole calls with their tokens, and the least important lines that each may
 /// write, whatever the settings are. When they are asked for details, they write calls out; rmcp
 /// does so already in a warning.
-const SEE_WHOLE_CALLS: [(&str, LevelFilter); 7] = [
+const SEE_WHOLE_CALLS: [(&str, LevelFilter); 8] = [
     ("axum", LevelFilter::WARN),
     ("connectrpc", LevelFilter::WARN),
+    ("h2", LevelFilter::WARN),
     ("hyper", LevelFilter::WARN),
     ("hyper_util", LevelFilter::WARN),
     ("reqwest", LevelFilter::WARN),
@@ -332,6 +333,7 @@ mod tests {
         for (library, level, is_taken) in [
             ("hyper::client", Level::WARN, true),
             ("hyper::client", Level::INFO, false),
+            ("h2::codec", Level::INFO, false),
             ("rmcp", Level::ERROR, true),
             ("rmcp", Level::WARN, false),
             ("everything", Level::INFO, true),

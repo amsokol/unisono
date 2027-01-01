@@ -67,7 +67,7 @@ impl Library {
 fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
     let (loans, books) = match form {
         Form::Together => ("library", "library"),
-        Form::Apart | Form::ApartOverMcp => ("loans", "books"),
+        Form::Apart | Form::ApartOver(_) => ("loans", "books"),
     };
     // On the side that calls every error is one. That there is no such book is none of the books.
     let failed = if take.is_empty() { "" } else { "!" };
@@ -76,7 +76,7 @@ fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
         format!("  {loans} client POST /access/v1/evaluation"),
         format!("  {loans} client {TAKE_COPY}{take}{failed}"),
     ];
-    if form == Form::ApartOverMcp {
+    if form == Form::ApartOver("mcp") {
         steps.push("    books server POST /mcp".to_owned());
         steps.push(format!("      books server {TAKE_COPY}{take}"));
     } else {

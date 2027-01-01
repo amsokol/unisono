@@ -16,12 +16,18 @@ use axum::{
     body::{Body, Bytes},
     response::Response,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
+use buffa::Message as _;
 use connectrpc::{
-    ConnectError, ConnectRpcService, Dispatcher as _, ErrorCode, Interceptor, Protocol,
-    RequestHead, Router, async_trait,
+    ConnectError, ConnectRpcService, Dispatcher as _, ErrorCode, ErrorDetail, Interceptor,
+    Protocol, RequestHead, Router, async_trait,
 };
-use http::{Extensions, HeaderMap, Method as Verb, StatusCode, Uri, request::Parts};
+use connectrpc_types::google::rpc::Status;
+use http::{
+    Extensions, HeaderMap, HeaderName, HeaderValue, Method as Verb, StatusCode, Uri, request::Parts,
+};
 use http_body_util::{BodyExt as _, Full};
+use percent_encoding::percent_decode_str;
 use tower::Service;
 use tracing::{Instrument as _, Span};
 
@@ -291,24 +297,51 @@ where
     let Ok(body) = body.collect().await;
     let trailers = body.trailers().cloned();
     let body = body.to_bytes();
-    let grpc = |headers: &HeaderMap| headers.get("grpc-status")?.to_str().ok()?.parse().ok();
-    let grpc = grpc(&parts.headers).or_else(|| grpc(trailers.as_ref()?));
+    let grpc = of_grpc(&parts.headers).or_else(|| of_grpc(trailers.as_ref()?));
     // gRPC-Web has it in the body, and there is nothing else in this one.
     let grpc = grpc.or_else(|| {
         let text = String::from_utf8_lossy(&body);
         let (_, code) = text.split_once("grpc-status:")?;
-        code.lines().next()?.trim().parse().ok()
+        let code = HeaderValue::from_str(code.lines().next()?.trim()).ok()?;
+        of_grpc(&HeaderMap::from_iter([(GRPC_STATUS, code)]))
     });
-    let how = match grpc {
-        Some(0) => Ok(()),
-        Some(code) => Err(ConnectError::new(
-            ErrorCode::from_grpc_code(code).unwrap_or(ErrorCode::Unknown),
-            "",
-        )),
-        None => refusal(parts.status, &body),
-    };
+    let how = grpc.unwrap_or_else(|| refusal(parts.status, &body));
     let body = Body::new(Full::new(body).with_trailers(async { trailers.map(Ok) }));
     (Response::from_parts(parts, body), how)
+}
+
+const GRPC_STATUS: HeaderName = HeaderName::from_static("grpc-status");
+const GRPC_MESSAGE: HeaderName = HeaderName::from_static("grpc-message");
+const GRPC_DETAILS: HeaderName = HeaderName::from_static("grpc-status-details-bin");
+
+/// By these gRPC says how a call has ended.
+pub(crate) const SAYS_THE_END: [HeaderName; 3] = [GRPC_STATUS, GRPC_MESSAGE, GRPC_DETAILS];
+
+/// How a call over gRPC has ended, when it stands in this head or in these trailers.
+pub(crate) fn of_grpc(said: &HeaderMap) -> Option<Result<(), ConnectError>> {
+    let text = |name| said.get(name)?.to_str().ok();
+    let code = said.get(GRPC_STATUS)?.to_str().ok();
+    let code = match code.and_then(|code| code.parse().ok()) {
+        Some(0) => return Some(Ok(())),
+        Some(code) => ErrorCode::from_grpc_code(code),
+        None => None,
+    };
+    let message = text(GRPC_MESSAGE).unwrap_or_default();
+    let message = percent_decode_str(message).decode_utf8_lossy();
+    let mut error = ConnectError::new(code.unwrap_or(ErrorCode::Unknown), message);
+    let status = text(GRPC_DETAILS).and_then(|status| {
+        let status = STANDARD_NO_PAD.decode(status.trim_end_matches('='));
+        Status::decode_from_slice(&status.ok()?).ok()
+    });
+    let details = status.unwrap_or_default().details.into_iter();
+    error.details = details
+        .map(|detail| ErrorDetail {
+            type_url: detail.type_url,
+            value: Some(STANDARD_NO_PAD.encode(detail.value)),
+            debug: None,
+        })
+        .collect();
+    Some(Err(error))
 }
 
 /// The error that stands in an answer of this status.
@@ -329,7 +362,54 @@ pub(crate) fn refusal(status: StatusCode, body: &[u8]) -> Result<(), ConnectErro
 
 #[cfg(test)]
 mod tests {
+    use buffa_types::google::protobuf::Any;
+
     use super::*;
+
+    /// The name that a contract gives an error stands in the details.
+    #[test]
+    fn an_error_over_grpc_is_read_as_a_whole() {
+        let said = |said: &[(&'static str, &str)]| {
+            let said = said.iter().map(|&(name, value)| {
+                let value = HeaderValue::from_str(value).unwrap();
+                (HeaderName::from_static(name), value)
+            });
+            of_grpc(&said.collect()).map(|how| how.map_err(|error| (error.code, error.message)))
+        };
+        let error = |code, message: &str| Some(Err((code, Some(message.to_owned()))));
+        assert_eq!(said(&[("grpc-message", "no status")]), None);
+        assert_eq!(said(&[("grpc-status", "0")]), Some(Ok(())));
+        let full = [("grpc-status", "9"), ("grpc-message", "100%25 %E2%80%A6")];
+        assert_eq!(said(&full), error(ErrorCode::FailedPrecondition, "100% …"));
+        for none in ["99", "nine", "-1"] {
+            let none = said(&[("grpc-status", none)]);
+            assert_eq!(none, error(ErrorCode::Unknown, ""));
+        }
+
+        let detail = Any {
+            type_url: "type.test/a.Detail".to_owned(),
+            value: vec![1, 2, 3].into(),
+            ..Any::default()
+        };
+        let status = Status {
+            code: 5,
+            details: vec![detail],
+            ..Status::default()
+        };
+        let status = STANDARD_NO_PAD.encode(status.encode_to_vec());
+        for status in [status.clone(), format!("{status}=="), "%%%".to_owned()] {
+            let mut head = HeaderMap::new();
+            head.insert(GRPC_STATUS, HeaderValue::from_static("5"));
+            head.insert(GRPC_DETAILS, status.parse().unwrap());
+            let error = of_grpc(&head).unwrap().unwrap_err();
+            assert_eq!(error.code, ErrorCode::NotFound);
+            let details = error.details.iter();
+            let details = details.map(|one| (one.type_url.as_str(), one.value.as_deref()));
+            let expected = [("type.test/a.Detail", Some("AQID"))];
+            let expected = &expected[..usize::from(status != "%%%")];
+            assert_eq!(details.collect::<Vec<_>>(), expected, "{status}");
+        }
+    }
 
     struct Hears(Arc<Mutex<Option<ErrorCode>>>);
 

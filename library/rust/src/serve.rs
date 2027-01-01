@@ -38,7 +38,10 @@ impl Program {
             // A connection rests for connect-rust as soon as the program has handed over the answer, also
             // when the caller has not taken it yet.
             .with_max_connection_age_grace(self.bounds.at_most)
-            .with_http2_keepalive_interval(Duration::from_secs(30));
+            .with_http2_keepalive_interval(Duration::from_secs(30))
+            // Over HTTP/1.1 a head may be larger than hyper usually takes over HTTP/2, and a call that is
+            // refused only there looks like a wrong one. So much Envoy lets through.
+            .with_http2_max_header_list_size(64 * 1024);
         let stopped = CancellationToken::new();
         let tells = stopped.clone();
         let served = connectrpc::axum::serve(listener, routes)

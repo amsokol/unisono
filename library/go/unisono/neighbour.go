@@ -2,6 +2,7 @@ package unisono
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -65,8 +66,41 @@ func (a alone) AfterFunc(do func()) (stop func() bool) { return context.AfterFun
 type Way func(*way) error
 
 type way struct {
+	// Of OverHTTP1, OverHTTP2 and OverGRPC the one that the program has said.
+	over       string
 	mcp        string
 	compressed bool
+}
+
+const (
+	overHTTP1 = "OverHTTP1"
+	overHTTP2 = "OverHTTP2"
+	overGRPC  = "OverGRPC"
+)
+
+// OverHTTP1 calls the neighbour over HTTP/1.1: each call that is on its way has a connection of its own. It is so too when
+// a program chooses nothing.
+func OverHTTP1() Way { return goesOver(overHTTP1) }
+
+// OverHTTP2 calls the neighbour over HTTP/2, at `http://…` too. Many calls share a connection, and there is another one as
+// soon as there are more of them than the neighbour allows on it.
+func OverHTTP2() Way { return goesOver(overHTTP2) }
+
+// OverGRPC calls the neighbour over gRPC in place of Connect, and so as with [OverHTTP2].
+func OverGRPC() Way { return goesOver(overGRPC) }
+
+func goesOver(one string) Way {
+	return func(to *way) error {
+		if to.over != "" && to.over != one {
+			return twoWays(to.over, one)
+		}
+		to.over = one
+		return nil
+	}
+}
+
+func twoWays(one, other string) error {
+	return fmt.Errorf("%s and %s do not go together: take one of them away", one, other)
 }
 
 // OverMCP calls the neighbour over MCP, which its program answers at this address below its own: `/mcp`,
@@ -83,7 +117,7 @@ func OverMCP(address string) Way {
 
 // CompressedAnswers asks the neighbour for answers that are compressed with gzip, which it does from 1 KiB on. Take it
 // where the way to the neighbour is slow, such as to a data centre far away: in a network of 1 Gbit/s and more a call
-// mostly takes longer with it. Over MCP there is no such answer, so [Program.At] refuses both together.
+// mostly takes longer with it. Over MCP there is no such answer.
 func CompressedAnswers() Way {
 	return func(to *way) error {
 		to.compressed = true
@@ -92,12 +126,14 @@ func CompressedAnswers() Way {
 }
 
 // At is the way to a component in the program at this address, such as `http://127.0.0.1:9001`: over Connect, or over MCP
-// with [OverMCP]. At `https://…` the system says whether the certificate of the neighbour is good. It asks nobody
-// whether the neighbour is there: a call then ends with "unavailable". No answer is compressed but with
-// [CompressedAnswers].
+// with [OverMCP], or over gRPC with [OverGRPC]. It is HTTP/1.1, or HTTP/2 with [OverHTTP2]. At `https://…` the system
+// says whether the certificate of the neighbour is good. It asks nobody whether the neighbour is there: a call then ends
+// with "unavailable". No answer is compressed but with [CompressedAnswers].
 //
-// It gives an error when it is no address that begins with `http://` or `https://`, when two ways do not go together, or
-// when the system does not say which certificates are good, as in a container that holds nothing but the program.
+// It gives an error when it is no address that begins with `http://` or `https://`, when the system does not say which
+// certificates are good, as in a container that holds nothing but the program, or when two ways do not go together: of
+// [OverHTTP1], [OverHTTP2] and [OverGRPC] there is one, and [OverMCP] goes with neither [OverGRPC] nor
+// [CompressedAnswers].
 func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 	there, err := url.Parse(address)
 	if err != nil || there.Scheme != "http" && there.Scheme != "https" || there.Hostname() == "" || there.User != nil || strings.ContainsAny(address, "?#") {
@@ -114,11 +150,18 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 			return nil, err
 		}
 	}
+	client := byHTTP1
+	if to.over == overHTTP2 || to.over == overGRPC {
+		client = byHTTP2
+	}
 	if to.mcp != "" {
-		if to.compressed {
-			return nil, errors.New("over MCP no answer is compressed: take CompressedAnswers or OverMCP away")
+		if to.over == overGRPC {
+			return nil, twoWays("OverMCP", overGRPC)
 		}
-		transport := connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp, connectmcp.WithLargestAnswer(p.bounds.answerOverMCP()))
+		if to.compressed {
+			return nil, twoWays("OverMCP", "CompressedAnswers")
+		}
+		transport := connectmcp.NewTransport(client, strings.TrimSuffix(address, "/")+to.mcp, connectmcp.WithLargestAnswer(p.bounds.answerOverMCP()))
 		return connect.NewClient(transport, p.out(address, p.bounds.hold)), nil
 	}
 	options := []connecthttp.Option{p.bounds.codecs(), p.bounds.largest()}
@@ -126,7 +169,10 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 		// To ask for gzip is usual in connect-go, and most networks between two programs are faster.
 		options = append(options, connecthttp.WithCompressors())
 	}
-	transport := connecthttp.NewTransport(neighbours, address, options...)
+	if to.over == overGRPC {
+		options = append(options, connecthttp.WithGRPC())
+	}
+	transport := connecthttp.NewTransport(client, address, options...)
 	return connect.NewClient(transport, p.out(address, nil)), nil
 }
 
@@ -150,20 +196,42 @@ func noNeighbour(address string) error {
 	return fmt.Errorf("a neighbour is reached at http://… or https://…, and this is %q", address)
 }
 
-// neighbours calls the components of other programs, over HTTP/1.1: each call has a connection of its own, and none
-// waits for the others. The client of Go itself would ask a proxy that the environment names, go wherever an answer sends
-// it, ask for answers that are compressed, and keep two connections for the next call.
-var neighbours = func() *http.Client {
-	var version http.Protocols
-	version.SetHTTP1(true)
+// These call the components of other programs, over HTTP/1.1, where each call has a connection of its own, and over
+// HTTP/2, where many calls share one.
+var (
+	byHTTP1 = calling((*http.Protocols).SetHTTP1)
+	byHTTP2 = calling((*http.Protocols).SetHTTP2, (*http.Protocols).SetUnencryptedHTTP2)
+)
+
+// calling gives a client for neighbours that speaks these versions. That of Go itself would ask a proxy that the
+// environment names, go wherever an answer sends it, ask for answers that are compressed, and keep two connections for
+// the next call. A connection of HTTP/2 has to show that it lives: the calls on it would wait for minutes in vain.
+func calling(speaks ...func(*http.Protocols, bool)) *http.Client {
+	var versions http.Protocols
+	for _, version := range speaks {
+		version(&versions, true)
+	}
+	var agreed tls.Config
+	if !versions.HTTP1() {
+		agreed.VerifyConnection = speaksHTTP2
+	}
 	return &http.Client{
 		Transport: &http.Transport{
-			MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second, DisableCompression: true, Protocols: &version,
-			DialContext: reach, TLSHandshakeTimeout: 10 * time.Second,
+			MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second, DisableCompression: true, Protocols: &versions,
+			DialContext: reach, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &agreed,
+			HTTP2: &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second},
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-}()
+}
+
+// speaksHTTP2 refuses a neighbour that does not say so. Go would speak HTTP/1.1 with it.
+func speaksHTTP2(agreed tls.ConnectionState) error {
+	if agreed.NegotiatedProtocol != "h2" {
+		return noWay("the neighbour does not speak HTTP/2")
+	}
+	return nil
+}
 
 // reach waits for 5 seconds until somebody answers at the address. Whoever calls waits for longer, and would else hear
 // only that their time is over.
@@ -171,7 +239,7 @@ func reach(ctx context.Context, network, address string) (net.Conn, error) {
 	connection, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
 	if err != nil && ctx.Err() == nil {
 		// To connect-go the time of the dialer would be that of the call.
-		err = &brokenWay{why: err.Error()}
+		err = noWay(err.Error())
 	}
 	return connection, err
 }

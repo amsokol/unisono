@@ -10,6 +10,7 @@ mod contract;
 mod current;
 mod extension;
 mod follow;
+mod grpc;
 pub mod health;
 mod input;
 mod limits;

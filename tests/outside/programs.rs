@@ -37,11 +37,16 @@ pub enum Form {
     Together,
     /// A program for each. The loans call the books over Connect.
     Apart,
-    /// The same, but they call them over MCP.
-    ApartOverMcp,
+    /// The same, but they call them over this, which the command line names so.
+    ApartOver(&'static str),
 }
 
-pub const FORMS: [Form; 3] = [Form::Together, Form::Apart, Form::ApartOverMcp];
+pub const FORMS: [Form; 4] = [
+    Form::Together,
+    Form::Apart,
+    Form::ApartOver("grpc"),
+    Form::ApartOver("mcp"),
+];
 
 /// A program of the example with these arguments.
 fn program(name: &str, arguments: &[String]) -> Command {
@@ -187,8 +192,8 @@ impl Library {
         }
         library.books = library.start("books", &[]).await;
         let mut way = vec!["--books".to_owned(), library.books.clone()];
-        if form == Form::ApartOverMcp {
-            way.push("--over-mcp".to_owned());
+        if let Form::ApartOver(this) = form {
+            way.extend(["--over".to_owned(), this.to_owned()]);
         }
         library.loans = library.start("loans", &way).await;
         library

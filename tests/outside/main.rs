@@ -17,9 +17,9 @@ mod rights;
 #[cfg(test)]
 mod telemetry;
 #[cfg(test)]
-mod tls;
-#[cfg(test)]
 mod tokens;
+#[cfg(test)]
+mod way;
 
 use std::env;
 
@@ -295,7 +295,7 @@ async fn both_calls_have_one_number_and_one_caller_in_the_journal() {
 
 #[tokio::test]
 async fn a_neighbour_that_gives_no_answer_is_an_answer_too() {
-    for form in [Form::Apart, Form::ApartOverMcp] {
+    for form in [Form::Apart, Form::ApartOver("grpc"), Form::ApartOver("mcp")] {
         let mut library = Library::open(form).await;
         let anna = library.token("anna");
         let novel = json!({ "bookId": NOVEL });

@@ -99,9 +99,9 @@ pub enum StartError {
          {0:?}"
     )]
     McpAddress(String),
-    /// A neighbour is called over MCP, and asked to compress its answers.
-    #[error("Over MCP no answer is compressed: take with_compressed_answers or over_mcp away")]
-    CompressedOverMcp,
+    /// A program has chosen two ways to a neighbour that are not there at once.
+    #[error("{0} and {1} do not go together: take one of them away")]
+    TwoWays(&'static str, &'static str),
     /// The methods cannot be tools or events of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),
@@ -351,9 +351,9 @@ impl Program {
         Neighbour::nearby(self, component)
     }
 
-    /// The way to a component in the program at this address: over Connect. At `https://…` the system
-    /// says whether the certificate of the neighbour is good. It keeps the times and sizes that the
-    /// program has now, so set them before.
+    /// The way to a component in the program at this address: over Connect and HTTP/1.1, until the
+    /// [`Neighbour`] is told another one. At `https://…` the system says whether the certificate of the
+    /// neighbour is good. It keeps the times and sizes that the program has now, so set them before.
     ///
     /// # Errors
     ///

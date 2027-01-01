@@ -103,6 +103,11 @@ type brokenWay struct{ at, why string }
 
 func (b *brokenWay) Error() string { return b.why }
 
+// noWay is why there is no connection, in words of this package. At which address, its [brokenWay] says.
+type noWay string
+
+func (n noWay) Error() string { return string(n) }
+
 // withWhy keeps for the log what has happened on the way. An error that the neighbour has answered has no cause, and one
 // of a neighbour in this program has that of its logic, which is not for the log of whoever calls.
 func (s *sent) withWhy(err error) error {
@@ -119,8 +124,8 @@ func whyBroken(err error) string {
 	if whole, is := errors.AsType[*url.Error](err); is {
 		err = whole.Err
 	}
-	if broken, is := errors.AsType[*brokenWay](err); is {
-		return broken.why
+	if no, is := errors.AsType[noWay](err); is {
+		return string(no)
 	}
 	_, ofTheNetwork := errors.AsType[net.Error](err)
 	_, ofTheCertificate := errors.AsType[*tls.CertificateVerificationError](err)

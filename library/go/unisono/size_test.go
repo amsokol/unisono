@@ -145,7 +145,7 @@ func TestANeighbourIsAskedToCompressOnlyWhenTheProgramSaysSo(t *testing.T) {
 	t.Parallel()
 	asked := make(chan string, 1)
 	address := serve(t, http.HandlerFunc(func(answer http.ResponseWriter, request *http.Request) {
-		asked <- request.Header.Get("Accept-Encoding")
+		asked <- request.Header.Get("Accept-Encoding") + request.Header.Get("Grpc-Accept-Encoding")
 		answer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	program, _ := noting(t)
@@ -155,6 +155,8 @@ func TestANeighbourIsAskedToCompressOnlyWhenTheProgramSaysSo(t *testing.T) {
 		asks bool
 	}{
 		{"over Connect", nil, false},
+		{"over gRPC", []unisono.Way{unisono.OverGRPC()}, false},
+		{"over gRPC, compressed", []unisono.Way{unisono.OverGRPC(), unisono.CompressedAnswers()}, true},
 		{"over MCP", []unisono.Way{unisono.OverMCP("/mcp")}, false},
 		{"over Connect, asked for", []unisono.Way{unisono.CompressedAnswers()}, true},
 	} {
@@ -168,17 +170,6 @@ func TestANeighbourIsAskedToCompressOnlyWhenTheProgramSaysSo(t *testing.T) {
 		if said := <-asked; strings.Contains(said, "gzip") != one.asks {
 			t.Errorf("%s: it asks for %s", one.how, said)
 		}
-	}
-}
-
-// Else a program would wait for what never comes.
-func TestOverMCPNobodyIsAskedToCompress(t *testing.T) {
-	t.Parallel()
-	program, _ := noting(t)
-	mcp, compressed := unisono.OverMCP("/mcp"), unisono.CompressedAnswers()
-	for _, ways := range [][]unisono.Way{{mcp, compressed}, {compressed, mcp}} {
-		_, err := program.At("http://books.test", ways...)
-		refused(t, err, "over MCP no answer is compressed: take CompressedAnswers or OverMCP away")
 	}
 }
 
