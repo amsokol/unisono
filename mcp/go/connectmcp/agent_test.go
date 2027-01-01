@@ -133,6 +133,17 @@ type message struct {
 // sends gives the status of HTTP, and what has come.
 func (c *component) sends(t *testing.T, one message) (int, object) {
 	t.Helper()
+	status, came := c.hears(t, one)
+	var said object
+	if err := json.Unmarshal(came, &said); err != nil {
+		t.Fatalf("%s: %d %s", one.method, status, came)
+	}
+	return status, said
+}
+
+// hears gives the answer to it letter by letter.
+func (c *component) hears(t *testing.T, one message) (int, []byte) {
+	t.Helper()
 	if one.version == "" {
 		one.version = newest
 	}
@@ -183,11 +194,7 @@ func (c *component) sends(t *testing.T, one message) (int, object) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var said object
-	if err := json.Unmarshal(came, &said); err != nil {
-		t.Fatalf("%s: %d %s", one.method, response.StatusCode, came)
-	}
-	return response.StatusCode, said
+	return response.StatusCode, came
 }
 
 // sendsNothing sends a message without parameters, and gives the status of HTTP.

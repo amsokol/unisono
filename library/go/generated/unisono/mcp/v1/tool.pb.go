@@ -23,145 +23,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// How an agent hears of an event. MCP knows more ways than stand here: a new one becomes a new value,
-// and the contracts that are there stay as they are.
-type Delivery int32
-
-const (
-	Delivery_DELIVERY_UNSPECIFIED Delivery = 0
-	// The agent asks every few seconds what is new.
-	Delivery_DELIVERY_POLL Delivery = 1
-)
-
-// Enum value maps for Delivery.
-var (
-	Delivery_name = map[int32]string{
-		0: "DELIVERY_UNSPECIFIED",
-		1: "DELIVERY_POLL",
-	}
-	Delivery_value = map[string]int32{
-		"DELIVERY_UNSPECIFIED": 0,
-		"DELIVERY_POLL":        1,
-	}
-)
-
-func (x Delivery) Enum() *Delivery {
-	p := new(Delivery)
-	*p = x
-	return p
-}
-
-func (x Delivery) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (Delivery) Descriptor() protoreflect.EnumDescriptor {
-	return file_unisono_mcp_v1_tool_proto_enumTypes[0].Descriptor()
-}
-
-func (Delivery) Type() protoreflect.EnumType {
-	return &file_unisono_mcp_v1_tool_proto_enumTypes[0]
-}
-
-func (x Delivery) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// An event of MCP.
-type Event struct {
-	state                  protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Name        *string                `protobuf:"bytes,1,opt,name=name"`
-	xxx_hidden_Delivery    []Delivery             `protobuf:"varint,2,rep,packed,name=delivery,enum=unisono.mcp.v1.Delivery"`
-	XXX_raceDetectHookData protoimpl.RaceDetectHookData
-	XXX_presence           [1]uint32
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
-}
-
-func (x *Event) Reset() {
-	*x = Event{}
-	mi := &file_unisono_mcp_v1_tool_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Event) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Event) ProtoMessage() {}
-
-func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_unisono_mcp_v1_tool_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-func (x *Event) GetName() string {
-	if x != nil {
-		if x.xxx_hidden_Name != nil {
-			return *x.xxx_hidden_Name
-		}
-		return ""
-	}
-	return ""
-}
-
-func (x *Event) GetDelivery() []Delivery {
-	if x != nil {
-		return x.xxx_hidden_Delivery
-	}
-	return nil
-}
-
-func (x *Event) SetName(v string) {
-	x.xxx_hidden_Name = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
-}
-
-func (x *Event) SetDelivery(v []Delivery) {
-	x.xxx_hidden_Delivery = v
-}
-
-func (x *Event) HasName() bool {
-	if x == nil {
-		return false
-	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
-}
-
-func (x *Event) ClearName() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
-	x.xxx_hidden_Name = nil
-}
-
-type Event_builder struct {
-	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
-
-	// By this an agent subscribes to it, such as `order.decided`.
-	Name *string
-	// The ways that whoever subscribes can choose from. There is none by itself.
-	Delivery []Delivery
-}
-
-func (b0 Event_builder) Build() *Event {
-	m0 := &Event{}
-	b, x := &b0, m0
-	_, _ = b, x
-	if b.Name != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
-		x.xxx_hidden_Name = b.Name
-	}
-	x.xxx_hidden_Delivery = b.Delivery
-	return m0
-}
-
 var file_unisono_mcp_v1_tool_proto_extTypes = []protoimpl.ExtensionInfo{
 	{
 		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
@@ -181,10 +42,10 @@ var file_unisono_mcp_v1_tool_proto_extTypes = []protoimpl.ExtensionInfo{
 	},
 	{
 		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
-		ExtensionType: (*Event)(nil),
-		Field:         50133,
+		ExtensionType: (*bool)(nil),
+		Field:         50134,
 		Name:          "unisono.mcp.v1.event",
-		Tag:           "bytes,50133,opt,name=event",
+		Tag:           "varint,50134,opt,name=event",
 		Filename:      "unisono/mcp/v1/tool.proto",
 	},
 	{
@@ -222,30 +83,15 @@ var (
 	//
 	// optional string goes_on_in = 50131;
 	E_GoesOnIn = &file_unisono_mcp_v1_tool_proto_extTypes[1]
-	// The method tells what has happened since the last question, and an agent can subscribe to it as an
-	// event of MCP. It then hears of each by itself, also of what it has not begun. For everybody else
-	// this is a method like all others.
+	// An agent can subscribe to the event that the method tells, by its name in `unisono.event.v1.tells`. It
+	// then hears of each by itself, also of what it has not begun. It sees the fields by which it can choose
+	// with their comments, and fills them in when it subscribes. In which ways the event is delivered the
+	// program says, and not the contract.
 	//
-	// The method only reads. It takes `string after`, the mark that the last answer gave, and `int32
-	// limit`, how many events at most, any number up to a highest. It answers with `events`, a list of
-	// messages with the oldest first, which may be empty, and with `string mark`, from which the next
-	// question goes on. Without `after` it gives no events, only the mark of now. Each event has `string
-	// event_id`, which no other event ever has: by it one is known that comes twice. And it has
-	// `google.protobuf.Timestamp happened_at`.
+	// Without this no list for agents names the event. It protects nothing, for a program calls every
+	// method that is open: who may hear of the event, the options for callers and for permissions say.
 	//
-	// By every other field of the question an agent chooses which events it hears of: the number of one
-	// thing, a state, a price of at least so much, a time from and to, such as when a loan is due and not
-	// when the event was, for it hears only of what comes. There may be any number of them, of any type.
-	// The agent sees them with their comments and fills them in when it subscribes. Each may be left out:
-	// without any of them all events come, and with several those that fit them all. The method does the
-	// choosing, and the mark goes on past what does not fit.
-	//
-	// It is asked again and again in the name of whoever has subscribed, so it is quick, and decides
-	// itself who hears of what: a choice only narrows that. When it does not know what came after a mark,
-	// or does not know the mark, it answers with the error `out_of_range`, and the agent hears that it has
-	// missed something.
-	//
-	// optional unisono.mcp.v1.Event event = 50133;
+	// optional bool event = 50134;
 	E_Event = &file_unisono_mcp_v1_tool_proto_extTypes[2]
 )
 
@@ -262,40 +108,28 @@ var File_unisono_mcp_v1_tool_proto protoreflect.FileDescriptor
 
 const file_unisono_mcp_v1_tool_proto_rawDesc = "" +
 	"\n" +
-	"\x19unisono/mcp/v1/tool.proto\x12\x0eunisono.mcp.v1\x1a google/protobuf/descriptor.proto\"Q\n" +
-	"\x05Event\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
-	"\bdelivery\x18\x02 \x03(\x0e2\x18.unisono.mcp.v1.DeliveryR\bdelivery*7\n" +
-	"\bDelivery\x12\x18\n" +
-	"\x14DELIVERY_UNSPECIFIED\x10\x00\x12\x11\n" +
-	"\rDELIVERY_POLL\x10\x01:4\n" +
+	"\x19unisono/mcp/v1/tool.proto\x12\x0eunisono.mcp.v1\x1a google/protobuf/descriptor.proto:4\n" +
 	"\x04tool\x12\x1e.google.protobuf.MethodOptions\x18҇\x03 \x01(\bR\x04tool:>\n" +
 	"\n" +
-	"goes_on_in\x12\x1e.google.protobuf.MethodOptions\x18Ӈ\x03 \x01(\tR\bgoesOnIn:M\n" +
-	"\x05event\x12\x1e.google.protobuf.MethodOptions\x18Շ\x03 \x01(\v2\x15.unisono.mcp.v1.EventR\x05event:<\n" +
+	"goes_on_in\x12\x1e.google.protobuf.MethodOptions\x18Ӈ\x03 \x01(\tR\bgoesOnIn:6\n" +
+	"\x05event\x12\x1e.google.protobuf.MethodOptions\x18և\x03 \x01(\bR\x05event:<\n" +
 	"\agoes_on\x12!.google.protobuf.EnumValueOptions\x18ԇ\x03 \x01(\bR\x06goesOnB\xbd\x01\n" +
 	"\x12com.unisono.mcp.v1B\tToolProtoZDgithub.com/amsokol/unisono/library/go/generated/unisono/mcp/v1;mcpv1\xa2\x02\x03UMX\xaa\x02\x0eUnisono.Mcp.V1\xca\x02\x0eUnisono\\Mcp\\V1\xe2\x02\x1aUnisono\\Mcp\\V1\\GPBMetadata\xea\x02\x10Unisono::Mcp::V1b\beditionsp\xe9\a"
 
-var file_unisono_mcp_v1_tool_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_unisono_mcp_v1_tool_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_unisono_mcp_v1_tool_proto_goTypes = []any{
-	(Delivery)(0),                         // 0: unisono.mcp.v1.Delivery
-	(*Event)(nil),                         // 1: unisono.mcp.v1.Event
-	(*descriptorpb.MethodOptions)(nil),    // 2: google.protobuf.MethodOptions
-	(*descriptorpb.EnumValueOptions)(nil), // 3: google.protobuf.EnumValueOptions
+	(*descriptorpb.MethodOptions)(nil),    // 0: google.protobuf.MethodOptions
+	(*descriptorpb.EnumValueOptions)(nil), // 1: google.protobuf.EnumValueOptions
 }
 var file_unisono_mcp_v1_tool_proto_depIdxs = []int32{
-	0, // 0: unisono.mcp.v1.Event.delivery:type_name -> unisono.mcp.v1.Delivery
-	2, // 1: unisono.mcp.v1.tool:extendee -> google.protobuf.MethodOptions
-	2, // 2: unisono.mcp.v1.goes_on_in:extendee -> google.protobuf.MethodOptions
-	2, // 3: unisono.mcp.v1.event:extendee -> google.protobuf.MethodOptions
-	3, // 4: unisono.mcp.v1.goes_on:extendee -> google.protobuf.EnumValueOptions
-	1, // 5: unisono.mcp.v1.event:type_name -> unisono.mcp.v1.Event
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	5, // [5:6] is the sub-list for extension type_name
-	1, // [1:5] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0, // 0: unisono.mcp.v1.tool:extendee -> google.protobuf.MethodOptions
+	0, // 1: unisono.mcp.v1.goes_on_in:extendee -> google.protobuf.MethodOptions
+	0, // 2: unisono.mcp.v1.event:extendee -> google.protobuf.MethodOptions
+	1, // 3: unisono.mcp.v1.goes_on:extendee -> google.protobuf.EnumValueOptions
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	0, // [0:4] is the sub-list for extension extendee
+	0, // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_unisono_mcp_v1_tool_proto_init() }
@@ -308,15 +142,13 @@ func file_unisono_mcp_v1_tool_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_unisono_mcp_v1_tool_proto_rawDesc), len(file_unisono_mcp_v1_tool_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   1,
+			NumEnums:      0,
+			NumMessages:   0,
 			NumExtensions: 4,
 			NumServices:   0,
 		},
 		GoTypes:           file_unisono_mcp_v1_tool_proto_goTypes,
 		DependencyIndexes: file_unisono_mcp_v1_tool_proto_depIdxs,
-		EnumInfos:         file_unisono_mcp_v1_tool_proto_enumTypes,
-		MessageInfos:      file_unisono_mcp_v1_tool_proto_msgTypes,
 		ExtensionInfos:    file_unisono_mcp_v1_tool_proto_extTypes,
 	}.Build()
 	File_unisono_mcp_v1_tool_proto = out.File

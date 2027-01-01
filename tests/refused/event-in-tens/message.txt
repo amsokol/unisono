@@ -1,1 +1,1 @@
-library.orders.v1.ListDecisionsRequest.limit is what an agent says, any number from 1 to the highest, so of its limits only int32.lte is there, and gte: 1
+library.orders.v1.ListDecisionsRequest.limit is what whoever listens says, any number from 1 to the highest, so of its limits only int32.lte is there, and gte: 1

@@ -12,8 +12,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
+	eventv1 "github.com/amsokol/unisono/library/go/generated/unisono/event/v1"
+	mcpv1 "github.com/amsokol/unisono/library/go/generated/unisono/mcp/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
@@ -96,6 +101,68 @@ func isSeen(t *testing.T, address string) string {
 		names = append(names, first)
 	}
 	return strings.Join(names, " ")
+}
+
+// decides tells of one order that has been decided.
+type decides struct {
+	booksv1.UnimplementedOrdersServiceHandler
+}
+
+func (decides) ListOrderDecisions(context.Context, *booksv1.ListOrderDecisionsRequest) (*booksv1.ListOrderDecisionsResponse, error) {
+	order := booksv1.Order_builder{
+		OrderId: proto.String("an-order"), Title: proto.String("A title"), State: booksv1.OrderState_ORDER_STATE_APPROVED.Enum(),
+	}.Build()
+	decision := booksv1.OrderDecision_builder{EventId: proto.String("a-decision"), HappenedAt: timestamppb.Now(), Order: order}.Build()
+	return booksv1.ListOrderDecisionsResponse_builder{Events: []*booksv1.OrderDecision{decision}, Mark: proto.String("1")}.Build(), nil
+}
+
+// An event is for whoever calls the method, and for agents only when the contract says so.
+func TestAnEventThatIsNotForAgents(t *testing.T) {
+	t.Parallel()
+	untold := changedIn("orders", func(file *descriptorpb.FileDescriptorProto) {
+		for _, method := range file.Service[0].Method {
+			if proto.HasExtension(method.Options, eventv1.E_Tells) {
+				method.Options = proto.CloneOf(method.Options)
+				proto.ClearExtension(method.Options, mcpv1.E_Event)
+			}
+		}
+	})
+	_, err := started([]unisono.Contract{untold}, all...)
+	refused(t, err, "a contract cannot be read: its events are not the methods that it marks: /library.books.v1.OrdersService/ListOrderDecisions")
+
+	var description map[string]any
+	if err := json.Unmarshal([]byte(untold.Tools), &description); err != nil {
+		t.Fatal(err)
+	}
+	delete(description, "events")
+	written, err := json.Marshal(description)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untold.Tools = string(written)
+	program, err := started([]unisono.Contract{untold}, all...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := component(t, program, logic{}.books, func(server *connect.Server) {
+		booksv1.RegisterOrdersServiceHandler(server, decides{})
+	})
+	address := open(t, program, there)
+	clients := everyProtocol(t, address)
+	clients["memory"] = program.Nearby(there)
+	for protocol, client := range clients {
+		heard, err := booksv1.NewOrdersServiceClient(client).ListOrderDecisions(t.Context(), &booksv1.ListOrderDecisionsRequest{})
+		if err != nil || len(heard.GetEvents()) != 1 || heard.GetEvents()[0].GetEventId() != "a-decision" {
+			t.Errorf("%s: a neighbour hears %v, %v", protocol, heard, err)
+		}
+	}
+	if tools := asksMCP(t, address, "tools/list", "{}"); strings.Contains(tools, "ListOrderDecisions") || !strings.Contains(tools, "GetOrder") {
+		t.Errorf("an agent has the tools %s", tools)
+	}
+	// It was the only event, and a program that has none for agents does not know the word.
+	if events := asksMCP(t, address, "events/list", ofTheNewest); !strings.HasPrefix(events, "404 ") || strings.Contains(events, "order.decided") {
+		t.Errorf("an agent hears of the events %s", events)
+	}
 }
 
 func TestAnAgentSeesWhatNoExtensionLeavesOut(t *testing.T) {

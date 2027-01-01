@@ -37,26 +37,23 @@ func part(number protowire.Number, value []byte) []byte {
 	return protowire.AppendBytes(protowire.AppendTag(nil, number, protowire.BytesType), value)
 }
 
-// A compiler may write a message in one piece or in several, and a list of numbers in one field or in
-// one for each.
+// A compiler may write a message in one piece or in several.
 func TestEventIsReadHoweverItIsWritten(t *testing.T) {
-	name, both := part(1, []byte("order.decided")), part(2, []byte{Poll, 7})
-	each := []byte{2 << 3, Poll, 2 << 3, 7}
+	name, more := part(1, []byte("order.decided")), part(7, []byte("else"))
 	for _, written := range [][]byte{
-		part(Event, slices.Concat(name, both)),
-		part(Event, slices.Concat(each, name)),
-		slices.Concat(part(Event, name), part(Tool, []byte("other")), part(Event, both)),
+		part(Tells, slices.Concat(name, more)),
+		part(Tells, slices.Concat(part(1, []byte("another")), name)),
+		slices.Concat(part(Tells, name), part(Tool, []byte("other")), part(Tells, more)),
 	} {
-		event := EventOf(method(t, written))
-		if event == nil || event.Name != "order.decided" || !slices.Equal(event.Delivery, []uint64{Poll, 7}) {
-			t.Errorf("%x is read as %+v", written, event)
+		if event, isTold := EventOf(method(t, written)); !isTold || event != "order.decided" {
+			t.Errorf("%x is read as %q, %t", written, event, isTold)
 		}
 	}
-	if event := EventOf(method(t, part(Event, nil))); event == nil || event.Name != "" || event.Delivery != nil {
-		t.Errorf("an event without anything is read as %+v", event)
+	if event, isTold := EventOf(method(t, part(Tells, nil))); !isTold || event != "" {
+		t.Errorf("an event without a name is read as %q, %t", event, isTold)
 	}
-	if event := EventOf(method(t, part(GoesOnIn, name))); event != nil {
-		t.Errorf("another option is read as %+v", event)
+	if event, isTold := EventOf(method(t, part(Event, name))); isTold {
+		t.Errorf("another option is read as the event %q", event)
 	}
 }
 

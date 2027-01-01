@@ -27,11 +27,10 @@ type tool struct {
 	Meta         meta        `json:"_meta"`
 }
 
-// An event as `events/list` of MCP gives it.
+// An event as `events/list` of MCP gives it, but for the ways in which it is delivered: those the server knows.
 type event struct {
 	Name          string    `json:"name"`
 	Description   string    `json:"description"`
-	Delivery      []string  `json:"delivery"`
 	InputSchema   *schema   `json:"inputSchema"`
 	PayloadSchema *schema   `json:"payloadSchema"`
 	Meta          eventMeta `json:"_meta"`
@@ -66,7 +65,8 @@ type schema = orderedmap.OrderedMap[string, json.RawMessage]
 
 func newSchema() *schema { return orderedmap.New[string, json.RawMessage]() }
 
-// Tools describes those methods as tools and as events of MCP of which the contract says that they are.
+// Tools describes those methods as tools and as events of MCP of which the contract says that they are. An event that
+// is not for agents is refused like any other when nobody could listen to it, and is not told of.
 // It is written in JSON.
 func Tools(c *contract.Contract) ([]byte, error) {
 	methods, err := c.Methods()
@@ -101,11 +101,15 @@ func Tools(c *contract.Contract) ([]byte, error) {
 	}{Services: []service{}, Tools: []tool{}}
 	for _, method := range methods {
 		of := string(method.Parent().FullName())
-		is := options.Number(method, options.Tool) != 0 || told[method.FullName()] != nil
+		tells := told[method.FullName()]
+		if !isForAgents(method) {
+			tells = nil
+		}
+		is := options.Number(method, options.Tool) != 0 || tells != nil
 		if about := comment(method.Parent()); is && about != "" && !slices.Contains(list.Services, service{of, about}) {
 			list.Services = append(list.Services, service{of, about})
 		}
-		if tells := told[method.FullName()]; tells != nil {
+		if tells != nil {
 			described, err := tells.described(questions, answers)
 			if err != nil {
 				return nil, err

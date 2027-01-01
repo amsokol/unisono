@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Breaking
+
+- An event has an option of its own, apart from MCP: `(unisono.event.v1.tells) = {name: "order.decided"}` says that a method tells it, and `(unisono.mcp.v1.event) = true` beside it that agents may subscribe too. So a contract can have an event that only neighbours hear of. In which ways an event is delivered stands neither in the contract nor in `<name>.mcp.json` any more: the server of MCP says it to the agent itself. A contract with the old form does not compile, and a program does not start with code that was written from one. What to do: write both options in place of `(unisono.mcp.v1.event) = {name: …, delivery: …}`, import "unisono/event/v1/event.proto", and write the generated files again. Without the second one agents hear nothing any more, and only lint:breaking tells you so. That task of the README holds the contracts against your last release, which still has the old form, so until your next one it needs a line behind copytree, with pathlib and re imported: `for file in pathlib.Path(before).rglob("*.proto"): file.write_text(re.sub(r'\(unisono\.mcp\.v1\.event\) = \{[^}]*?name:\s*("[^"]*")[^}]*\}', r'(unisono.event.v1.tells) = {name: \1}; option (unisono.mcp.v1.event) = true', re.sub(r'(?s)(import[^;"]*)("unisono/mcp/v1/tool.proto";)(?=.*\(unisono.mcp.v1.event\) = \{)', r'\1"unisono/event/v1/event.proto"; \1\2', file.read_text())))`. An extension of your own that reads the event of a method finds its name in `tells`, number 50150, in Go `eventv1.E_Tells`. `(unisono.mcp.v1.event)` is a bool now and has the number 50134, and 50133 is found nowhere any more.
+
 ### Added
 
 - A program may ask a neighbour to compress its answers, for where the way to it is slow: `program.at(…)?.with_compressed_answers()?` in Rust, `program.At("http://…", unisono.CompressedAnswers())` in Go.
@@ -51,6 +55,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - `Cargo.lock` has hyper-util 0.1.23.
 - ROADMAP.md has a plan for events between components, in eight tasks: an event without MCP, a component that listens to another one, a question that waits, a stream and a call back.
+- Rules for the work here: name the cause before you mend an error, and a plan that is hard to take back is read by fresh eyes before there is code. The message of a commit says what came of its review. The plan for events is mended after such a reading.
 
 ## 0.9.2 - 2026-12-31
 

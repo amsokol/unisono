@@ -19,13 +19,16 @@ pub const EXTENSION: &str = "io.modelcontextprotocol/events";
 /// quick, and a component has a question of each subscription only so often.
 const ASK_AGAIN: u32 = 5000;
 
+/// The one way to hear of an event that is built, as MCP calls it. The description does not say it, for
+/// it is the same for each event.
+pub const BY_POLL: &str = "poll";
+
 /// An event, as its description tells it.
 #[derive(Clone)]
 pub struct Event {
     /// All of it, for `events/list`.
     pub described: Value,
     pub name: String,
-    pub delivery: Vec<Delivery>,
     /// What an agent can choose by.
     pub input_schema: JsonObject,
     /// The path of the method that tells the event.
@@ -34,21 +37,14 @@ pub struct Event {
     limit: NonZeroU32,
 }
 
-/// The ways of MCP to hear of an event that this server knows.
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Delivery {
-    Poll,
-}
-
 impl Event {
-    /// Reads what `protoc-gen-unisono` has written, or says why it is not that.
-    pub fn read(described: Value) -> Result<Self, String> {
+    /// Reads what `protoc-gen-unisono` has written, or says why it is not that, and adds in which ways an
+    /// agent can hear of it.
+    pub fn read(mut described: Value) -> Result<Self, String> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Description {
             name: String,
-            delivery: Vec<Delivery>,
             input_schema: JsonObject,
             #[serde(rename = "_meta", default)]
             meta: JsonObject,
@@ -60,10 +56,12 @@ impl Event {
         let limit = read.meta.get(LIMIT).map(NonZeroU32::deserialize);
         let limit = limit.and_then(Result::ok);
         let limit = limit.ok_or_else(|| format!("{} does not say how many come", read.name))?;
+        if let Some(described) = described.as_object_mut() {
+            described.insert("delivery".to_owned(), json!([BY_POLL]));
+        }
         Ok(Self {
             method: method.to_owned(),
             name: read.name,
-            delivery: read.delivery,
             input_schema: read.input_schema,
             limit,
             described,
@@ -209,7 +207,6 @@ mod tests {
             "events": [{
                 "name": DECIDED,
                 "description": "An order is decided.",
-                "delivery": ["poll"],
                 "inputSchema": {
                     "type": "object",
                     "properties": { "orderId": { "type": "string", "title": "order_id" } },
@@ -486,22 +483,20 @@ mod tests {
             let expected = json!({ "feature": "deliveryMode", "value": way });
             assert_eq!(said["error"]["data"], expected, "{said}");
         }
-        // An event that is delivered in no way that this server knows.
-        let mut other = description();
-        other["events"][0]["delivery"] = json!([]);
-        let (routes, _) = agent::server(&other, &[LIST], |_, _| (200, json!({}))).unwrap();
-        let said = poll(&routes, json!({})).await;
-        assert_eq!(said["error"]["code"], -32026, "{said}");
         assert!(calls.lock().unwrap().is_empty());
     }
 
-    /// Only a server with events says that it has some, and what their service is for.
+    /// Only a server with events says that it has some, and what their service is for. In which ways
+    /// they are delivered it says itself, whatever somebody has written into the description.
     #[tokio::test]
     async fn an_agent_learns_whether_there_are_events() {
         // The program does not open the method.
         let (without, _) = agent::server(&description(), &[], |_, _| (200, json!({}))).unwrap();
         let (with, _) = with(&json!({ "mark": "8" }));
-        for (routes, are_there) in [(with, true), (without, false)] {
+        let mut by_dove = description();
+        by_dove["events"][0]["delivery"] = json!(["dove"]);
+        let (overruled, _) = agent::server(&by_dove, &[LIST], |_, _| (200, json!({}))).unwrap();
+        for (routes, are_there) in [(with, true), (overruled, true), (without, false)] {
             let (_, found) = agent::send(&routes, "server/discover", "", json!({}), &[]).await;
             let extensions = &found["result"]["capabilities"]["extensions"];
             assert_eq!(extensions.get(EXTENSION).is_some(), are_there, "{found}");
@@ -510,7 +505,9 @@ mod tests {
 
             let (status, list) = agent::send(&routes, "events/list", "", json!({}), &[]).await;
             if are_there {
-                assert_eq!(list["result"]["events"], description()["events"]);
+                let mut told = description()["events"].take();
+                told[0]["delivery"] = json!(["poll"]);
+                assert_eq!(list["result"]["events"], told);
                 continue;
             }
             assert_eq!(
@@ -598,12 +595,8 @@ mod tests {
         assert_eq!(server(event(|_| ())), None);
         for (broken, why) in [
             (
-                event(|event| event["delivery"] = json!(["poll", "dove"])),
-                "unknown variant `dove`",
-            ),
-            (
-                event(|event| drop(event.as_object_mut().unwrap().remove("delivery"))),
-                "missing field `delivery`",
+                event(|event| drop(event.as_object_mut().unwrap().remove("inputSchema"))),
+                "missing field `inputSchema`",
             ),
             (
                 event(|event| event["_meta"][METHOD] = Value::Null),

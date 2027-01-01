@@ -28,13 +28,15 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for all of them stands here:
 
 - **An event is a line in the journal of its source,** read by a method of the contract: what is new since my mark. The listener keeps the mark, together with its own work. unisono still has no database and no broker.
-- **Three ways, and whoever subscribes chooses:** to ask, to wait on a connection that stays open, to be called back. All three bring the same events of the same method, to an agent, to a component and to a foreign program.
+- **Three ways, and whoever subscribes chooses:** to ask, to wait on a connection that stays open, to be called back. All three bring the same events of the same method, to an agent, to a component and to a foreign program. Whose events somebody hears the method decides, by the name in which it is asked.
+- **An answer has one mark, and it stands behind all of its events.** As long as not all of them have arrived, the mark before holds: a break brings some twice, and `event_id` tells them, but none is lost. A mark of its own for each event was looked at and left out: it is one more field in every event, and can still be added as one that may be missing.
 - **Each task is for Go and Rust, and ends with a commit of its own.** The skills change in it too: whoever writes a component reads nothing else.
 - **The example is a book that comes back:** Anna waits for it, Ben brings it back, Anna hears of it.
+- **If we are wrong,** it costs most at the options of task 2, for every contract with an event has to change then, and at the functions of tasks 3 and 5, for components are written against them. The way out is a release that breaks, and there are few applications yet. All of it stands on the journal as a method, and that one is the cheapest to leave: it is an ordinary method, and somebody who passes events on to a broker reads it like any other listener. A stream, a call back or the checks can be taken out again without touching a contract or a component.
 
 ### 2. An event without MCP
 
-- [ ] **A contract says that a method tells an event, and says apart from it whether agents may subscribe.** Now `unisono.mcp.v1.event` says both, so an event that only a neighbour hears cannot be written. The owner has agreed to this form:
+- [x] **A contract says that a method tells an event, and says apart from it whether agents may subscribe.** Before, `unisono.mcp.v1.event` said both, so an event that only a neighbour hears could not be written. The owner has agreed to this form:
 
   ```proto
   option (unisono.event.v1.tells) = { name: "order.decided" };
@@ -49,37 +51,45 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
 
 ### 3. A component listens to another one
 
-- [ ] _Show first:_ **a component hears the events of another one,** in the same program or in another, by asking. It gives three functions: where its mark is, what to do with what is new, and what to do when the source no longer knows what came after the mark. The library asks, goes on, tries again and stops.
-  - **The mark moves in the same transaction as the work.** Of two copies that got the same events, the one that moves the mark first has done the work, and the other one leaves it.
+- [ ] _Show first:_ **a component hears the events of another one,** in the same program or in another, by asking. It gives three functions: where its mark is, what to do with what is new, and how to begin. The library asks, goes on, tries again and stops.
+  - **The mark moves in the same transaction as the work.** The function gets the mark that was asked with and the new one. Of two copies that got the same events, the one that moves the mark first has done the work. The other one finds another mark there than the one that it has asked with, and leaves it.
+  - **The first mark is kept before anything else.** To begin is the same as to go on when the source no longer knows the mark: the library takes a fresh one, and the function then looks how things stand and keeps that together with the mark. The other way round it would miss what happens in between. A mark that only moves, without an event, is given to be kept too. If it stood in memory alone, a restart would lose what came before the first event.
+  - **After a failure it asks for fewer events,** down to one. So what comes before a bad event is done, and is not done again with it.
+  - **The program says in whose name it listens,** with its [own token](ARCHITECTURE.md#an-extension), for nobody has called. What happens without one is shown too: a source for callers who are signed in refuses it.
+  - **Not every event is one for components.** `order.decided` gives each caller only what is theirs, so a component hears nothing of it, and no error says so. One for components asks for a [permission](ARCHITECTURE.md#who-may-do-what), and who does not have it is refused. That also keeps others out when the source is open because the listener lives in another program. The skill says it.
   - **The program says who listens to whom,** and writes it into the log when it starts. To listen to a method that tells no event does not compile in Rust, and keeps a program in Go from starting.
   - _Decide:_ whether the work of a listener passes the extensions like a call. Proposed: no, for nobody has called. It gets a line in the log, a step in the chain, an end in time and a guard against a panic all the same.
   - _Decide:_ what becomes of an event on which the listener fails again and again. Proposed: it stays there and says so loudly in the log. Only the logic may pass over it.
-  - **In the example** come `ReturnCopy`, `ListReturnedBooks` with the number of a book to choose by, the return of a book in the loans, and a component that writes to those who wait. Where it keeps the mark and the letters together without a database is shown too.
+  - **In the example** come `ReturnCopy`, `ListReturnedBooks` with the number of a book to choose by, the return of a book in the loans, and a component that writes to those who wait. Where it keeps the mark and the letters together without a database is shown too, and an event that only neighbours hear of: the tests from outside have none yet, because the example has none.
   - **README.md** no longer says that there are no events between components.
 
   **Done when** these pass, with source and listener in one program, in two, and in two of different languages:
   - Ben brings the book back, and a letter to Anna is written.
   - The listener is stopped in the middle and starts again: nothing is lost, and nothing is done twice.
   - Two copies of the listening program run at the same time, and each piece of work is done once.
-  - A book that the library does not have is an error at once, and nobody hears anything without a token.
+  - The listener is stopped before it has heard of anything, Ben brings the book back, and after the start the letter is written.
+  - A book that the library does not have is an error at once. Nobody hears anything without a token, and a listener without the permission is refused and does not wait in silence.
 
   **Measured by hand, no part of the gate:** one listener with the same settings keeps up with 10 events in a second and with 10,000, with up to 1000 in an answer, in Go and in Rust.
 
 ### 4. Two checks for the tests of an application
 
-- [ ] _Show first:_ **a bad source and a check of a journal.** The bad source tells events twice, breaks off and forgets what was, and a listener is tried on it. The check writes into a journal from many sides at once, and fails when a reader with a mark has missed something.
+- [ ] _Show first:_ **a bad source and a check of a journal.** The bad source tells events twice, breaks off and forgets what was, and a listener is tried on it, also in two copies at once. The check writes into a journal from many sides at once, and fails when a reader with a mark has missed something.
   - **Why the second one:** a number from a sequence of the database is given before the transaction ends. A late one shows behind a mark that has gone past it, and nobody ever hears of it. The skill says how a place is given after the event can be seen.
 
-  **Done when** the bad source finds a listener that keeps its mark apart from its work, and the check finds a journal that is numbered from a sequence.
+  **Done when** the bad source finds a listener that keeps its mark apart from its work, and one that moves the mark without looking whether another copy has moved it, and the check finds a journal that is numbered from a sequence.
 
 ### 5. A question that waits
 
 - [ ] _Show first:_ **whoever asks what is new can wait for it,** with the header [`Prefer: wait=20`](https://www.rfc-editor.org/rfc/rfc7240#section-4.3). The answer comes as soon as there is something, or says after that time that there is nothing. A listener does so by itself.
   - **The library waits, and not the method.** A question gives its place back while it waits, and takes one again to ask the method. The source rings when something is new, or the library looks into its journal, once for all who wait.
-  - **A component may say whether an event concerns a question,** by a function with the same condition as its method. Then only those are woken whom it concerns. Without the function all are.
+  - **To look into the journal for all is a function of its own.** The method cannot do it, for it gives each caller only what is theirs. A ring is heard only in its own copy of the program. In another one the event is found when the library looks, and how often it does is a number that the documents tell.
+  - **A component may say whether an event concerns a question,** by a function with the same condition as its method. It gets the event as the journal has it, the question and who asks: the message of the contract often does not say whose it is. Then only those are woken whom it concerns. Without the function all are.
+  - **Those who are woken stand back behind ordinary calls.** They take only a part of the places, and what rings while a question is on its way to the method counts once.
+  - **First a trial:** whether a function for each pair of event and question bears the numbers below. If not, the owner hears of it before the interface is shown.
   - **A mistake in that function may make an event late, and never lose it.** So the mark that somebody gets comes only from an answer of the method, and never from what was read for all.
   - **Those who wait have a limit of their own,** for the program and for each caller: they take no place, so one caller could open as many as they like. Whoever comes above it is answered at once, without an error. Who the caller is only an extension knows, so how it says that is shown too.
-  - **A source that cannot wait answers at once.** The listener notices an empty answer that came too early, and asks again after a pause, not without end.
+  - **An answer says whether the source has waited,** with the header [`Preference-Applied`](https://www.rfc-editor.org/rfc/rfc7240#section-3). When it has not, because it cannot or lets nobody wait any more, the listener asks again after a pause, not without end.
 
 - [ ] _Show first:_ **a program lets go of those who wait, before its proxy stops.** Now [the proxy stops first](ARCHITECTURE.md#a-program) and waits until no call is left, and with streams that stay open that never comes. So the program needs an earlier word. Those who wait then hear "nothing new" at once, new questions do not wait, and a listener ends the work that it has and asks no more. An answer that gets lost does no harm: the mark has not moved.
   - **Everybody who runs a program sees this,** so nothing of it is written before the owner's yes.
@@ -87,12 +97,15 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
 
   **Done when** these pass:
   - 5000 wait, each for a book, and 500 books come back that none of them waits for: the method is not asked again for anybody who waits, and an ordinary call is answered as if nobody waited.
+  - 5000 wait for all that is theirs, and one of them gets something: only that one is woken.
+  - Without the function one event wakes all 5000, and an ordinary call is answered all the same.
   - With a function that always says no, a listener hears every event all the same, only later.
+  - The source runs in two copies, and an event of one is heard by whoever waits at the other.
   - One caller above their limit is answered at once, and another one still waits.
   - A listener at a source that cannot wait asks with pauses.
   - A program with waiting questions and a listener in the middle of its work stops as soon as that work is done, and after the start nothing is lost or done twice.
 
-  **Measured by hand, no part of the gate,** in Go and in Rust: the numbers of task 3 with the same settings, and then 10,000 events in a second while 5000 wait. The function is called for each pair then, 50 million times in a second. If a program cannot bear that, the owner hears of it before the task ends.
+  **Measured by hand, no part of the gate,** in Go and in Rust: the numbers of task 3 with the same settings, and then 10,000 events in a second while 5000 wait. The function is called for each pair then, 50 million times in a second.
 
 ### 6. An agent hears over a stream
 
@@ -116,20 +129,22 @@ Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for al
 ### 8. A foreign program hears over a stream
 
 - [ ] _Show first:_ **the address of the method answers with [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)** to whoever accepts `text/event-stream`. After a break the client sends the last mark by itself, in `Last-Event-ID`.
-  - **The mark stands at the last event of each answer,** because the method gives one for all of them. A break in the middle brings some twice, and `event_id` tells them.
+  - **The mark comes first,** before any event, and then with the last event of each answer and with each answer that is empty. Else a client whose connection breaks before the first event would begin with what is new then.
   - **What task 6 says of the mark, the limit, the token and the stop** holds here too.
 
-  **Done when** a program without unisono breaks the connection again and again and gets every event, gets none without a token, and gets every one with a function that always says no.
+  **Done when** a program without unisono breaks the connection again and again, also before the first event and in the middle of an answer, and gets every event, gets none without a token, and gets every one with a function that always says no.
 
 ### 9. An agent or a foreign program is called back
 
 - [ ] _Show first:_ **whoever subscribes gives an address, and the events come there,** signed by [Standard Webhooks](https://www.standardwebhooks.com/): `events/subscribe` of MCP, and the same for a program without it. ChatGPT [hears in no other way](https://modelcontextprotocol.io/extensions/client-matrix). The program switches it on.
+  - **Look first what ChatGPT takes,** and try it. Its [documentation](https://developers.openai.com/plugins/build/mcp-events), read on 2027-01-01, follows a draft: the server says in another place that it has events, `webhook-id` is the `eventId`, which the specification now forbids, and an error has another number. If it hears nothing from a server that keeps to the specification, the owner decides whether this waits.
   - _Decide:_ how a program that knows no MCP subscribes. What it gets is the same.
-  - **A subscription stands in memory,** and lives no longer than the token that it came with: the source asks the method in the name of whoever has subscribed. They renew it in time, with a new token and their mark. When the renewal reaches another copy of the program, both call for a while, and `event_id` tells what came twice.
+  - **A subscription stands in memory,** and lives no longer than the token that it came with: the source asks the method in the name of whoever has subscribed. They renew it in time, with a new token and their mark. They end it with `events/unsubscribe`, and then nothing comes any more.
+  - _Decide:_ where the subscriptions stand when the program runs in several copies. In memory alone each renewal may reach another copy: then all of them call, for as long as the subscription lives, and its end or a new secret reaches only one. Proposed: the application gives functions that keep the subscriptions, as it does with a mark. Without them a program that calls back runs in one copy, and its documents say so.
   - **The address is checked.** Only `https`, and no redirect is followed. The IP is looked at for each delivery, and the connection goes to that very one. An address inside of the network is refused unless the program names it. Before the first event the address has to confirm that it waits for us.
-  - **A refusal is tried again a few times,** and not for ever. Whoever answers `410` is not called again.
+  - **A refusal is tried again a few times,** and not for ever. With `410` an agent refuses this one event, as MCP says it. A foreign program ends its subscription with it, as Standard Webhooks says it.
 
-  **Done when** all three ways bring the same events to an agent, to a component and to a foreign program, with breaks and refusals in the middle. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
+  **Done when** all three ways bring the same events to an agent, to a component and to a foreign program, with breaks and refusals in the middle. With two copies of the program a subscription that is renewed at one and ended at the other brings each event once, and none after its end. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
 
 ## Agents side by side
 
@@ -176,6 +191,7 @@ _Decide:_ whether the contracts are written in Smithy, and one program of ours m
 | A method tells events: it takes a mark and a limit, and gives the events and the next mark | The names of the fields, `after`, `limit`, `events`, `mark`, `event_id` and `happened_at`, stand in a comment of the option, and our program looks whether they are there | `@paginated` names the fields of the mark, of the limit and of the list, and is refused when they do not fit | the example |
 | A permission is about one thing, whose number a field of the input has | The name of the field as a text in the option of the method. proto does not look whether it is there, so our rule and our extension do | `@resourceIdentifier` at the field itself | the example |
 | A method needs a permission, or says that it needs none | A `oneof` of a name and a `bool`, of which `false` says nothing and is refused by our rule | A union, in which "nothing" is a choice without a value | the example |
+| Agents can subscribe to the event of a method, and only a method that tells one has an event | Two options, and proto does not know that one of them means nothing without the other, so our program looks | The selector of a trait, which refuses it where the other trait is missing | the example |
 | One method tells how the work of another one stands | The name of the method as a text. proto does not look whether it is there, so our program does | A trait that takes an operation and is refused without it, `@idRef`. Its own `@waitable` says the same of work that goes on | the example |
 
 ## What an agent can use

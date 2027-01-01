@@ -82,7 +82,6 @@ mod tests {
             "tools": [tool("Find", FIND), tool("Order", ORDER), tool("ListDecisions", LIST)],
             "events": [{
                 "name": "order.decided",
-                "delivery": ["poll"],
                 "inputSchema": { "type": "object" },
                 "_meta": {
                     "io.github.amsokol.unisono/method": LIST,

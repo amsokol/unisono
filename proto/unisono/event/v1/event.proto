@@ -1,0 +1,37 @@
+edition = "2024";
+
+// What a component tells of: that something has happened.
+package unisono.event.v1;
+
+import "google/protobuf/descriptor.proto";
+
+// An event.
+message Event {
+  // What has happened, such as `order.decided`. No other method of the contract tells an event of this
+  // name.
+  string name = 1;
+}
+
+extend google.protobuf.MethodOptions {
+  // The method tells what has happened since the last question, so whoever wants to hear of it asks again
+  // and again. Whether agents may subscribe to it too, `unisono.mcp.v1.event` says.
+  //
+  // The method only reads. It takes `string after`, the mark that the last answer gave, and `int32
+  // limit`, how many events at most, any number up to a highest. It answers with `events`, a list of
+  // messages with the oldest first, which may be empty, and with `string mark`, from which the next
+  // question goes on. Without `after` it gives no events, only the mark of now. Each event has `string
+  // event_id`, which no other event ever has: by it one is known that comes twice. And it has
+  // `google.protobuf.Timestamp happened_at`.
+  //
+  // By every other field of the question whoever listens chooses which events they hear of: the number of
+  // one thing, a state, a price of at least so much, a time from and to, such as when a loan is due and
+  // not when the event was, for they hear only of what comes. There may be any number of them, of any
+  // type. Each may be left out: without any of them all events come, and with several those that fit them
+  // all. The method does the choosing, and the mark goes on past what does not fit.
+  //
+  // It is asked again and again in the name of whoever listens, so it is quick, and decides itself who
+  // hears of what: a choice only narrows that. When it does not know what came after a mark, or does not
+  // know the mark, it answers with the error `out_of_range`, and whoever listens knows that they have
+  // missed something.
+  Event tells = 50150;
+}

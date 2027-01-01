@@ -49,7 +49,7 @@ use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
 use crate::{
     ERROR, GOES_ON, METHOD, TRACE,
-    events::{self, Delivery, Event, Poll},
+    events::{self, BY_POLL, Event, Poll},
     input::unknown_field,
     panic::whole,
     tasks::{GoesOn, Id},
@@ -461,7 +461,7 @@ impl ServerHandler for Handler {
                 let all = json!({ "resultType": "complete", "events": events });
                 return Ok(CustomResult::new(all));
             }
-            "events/poll" => Some("poll"),
+            "events/poll" => Some(BY_POLL),
             "events/stream" => Some("push"),
             "events/subscribe" | "events/unsubscribe" => Some("webhook"),
             _ => None,
@@ -479,7 +479,7 @@ impl ServerHandler for Handler {
             return Err(ErrorData::header_mismatch(why, None));
         }
         let event = self.0.event(name).ok_or_else(events::unknown)?;
-        if delivery != "poll" || !event.delivery.contains(&Delivery::Poll) {
+        if delivery != BY_POLL {
             return Err(events::unsupported(delivery));
         }
         let poll = Poll::deserialize(&params);
@@ -815,7 +815,6 @@ mod tests {
             "events": [{
                 "name": "book.bound",
                 "description": "A book is bound.",
-                "delivery": ["poll"],
                 "inputSchema": { "type": "object" },
                 "payloadSchema": { "type": "object" },
                 "_meta": { method: BIND, "io.github.amsokol.unisono/limit": 3 },

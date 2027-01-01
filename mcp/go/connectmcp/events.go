@@ -28,6 +28,9 @@ const (
 	// nextPoll is after how many milliseconds a client asks again. A person who waits for the news still finds it quick,
 	// and a component has a question of each subscription only so often.
 	nextPoll = 5000
+	// byPoll is the one way to hear of an event that is built, as MCP calls it. The description does not say it, for it
+	// is the same for each event.
+	byPoll = "poll"
 )
 
 // The errors that MCP has for events.
@@ -42,8 +45,6 @@ type event struct {
 	// All of it, for `events/list`.
 	described json.RawMessage
 	name      string
-	// Whether it can be asked for, which is the one way to hear of an event that is built.
-	isAsked bool
 	// What an agent can choose by.
 	input *schema
 	// The path of the method that tells the event.
@@ -52,11 +53,11 @@ type event struct {
 	limit uint32
 }
 
-// readEvent reads what protoc-gen-unisono has written, or says why it is not that.
+// readEvent reads what protoc-gen-unisono has written, or says why it is not that, and adds in which ways an agent can
+// hear of it.
 func readEvent(described json.RawMessage) (*event, error) {
 	var read struct {
 		Name        string                     `json:"name"`
-		Delivery    []string                   `json:"delivery"`
 		InputSchema *schema                    `json:"inputSchema"`
 		Meta        map[string]json.RawMessage `json:"_meta"`
 	}
@@ -66,12 +67,10 @@ func readEvent(described json.RawMessage) (*event, error) {
 	if err := json.Unmarshal(described, &read); err != nil {
 		return refused(err.Error())
 	}
-	one := &event{described: described, name: read.Name, input: read.InputSchema}
+	one := &event{name: read.Name, input: read.InputSchema}
 	switch {
 	case read.Name == "":
 		return refused("one has no name")
-	case read.Delivery == nil:
-		return refused(read.Name + " does not say how it is delivered")
 	case read.InputSchema == nil:
 		return refused(read.Name + " does not say what it can be chosen by")
 	case json.Unmarshal(read.Meta[methodKey], &one.method) != nil || one.method == "":
@@ -79,11 +78,15 @@ func readEvent(described json.RawMessage) (*event, error) {
 	case json.Unmarshal(read.Meta[limitKey], &one.limit) != nil || one.limit == 0:
 		return refused(read.Name + " does not say how many come")
 	}
-	for _, manner := range read.Delivery {
-		if manner != "poll" {
-			return refused(fmt.Sprintf("%s is delivered by %q, which is not known", read.Name, manner))
-		}
-		one.isAsked = true
+	// What stands inside stays as it is written: a schema has the order of the contract.
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(described, &all); err != nil {
+		return refused(err.Error())
+	}
+	all["delivery"] = json.RawMessage(`["` + byPoll + `"]`)
+	var err error
+	if one.described, err = json.Marshal(all); err != nil {
+		return refused(err.Error())
 	}
 	return one, nil
 }
@@ -93,7 +96,7 @@ func readEvent(described json.RawMessage) (*event, error) {
 func (o *offer) addEvents(to *mcp.Server) error {
 	var failed []error
 	for method, manner := range map[string]string{
-		"events/list": "", "events/poll": "poll", "events/stream": "push", "events/subscribe": "webhook", "events/unsubscribe": "webhook",
+		"events/list": "", "events/poll": byPoll, "events/stream": "push", "events/subscribe": "webhook", "events/unsubscribe": "webhook",
 	} {
 		failed = append(failed, mcp.AddReceivingCustomMethod(to, method, func(ctx context.Context, _ *mcp.ServerSession, asked *params) (*answer, error) {
 			switch {
@@ -130,7 +133,7 @@ func (o *offer) pollEvent(ctx context.Context, asked *params, manner string) (*a
 	if at < 0 {
 		return nil, &jsonrpc.Error{Code: codeNoSuchEvent, Message: "There is no such event.", Data: json.RawMessage(`{"kind":"event"}`)}
 	}
-	if manner != "poll" || !o.events[at].isAsked {
+	if manner != byPoll {
 		return nil, &jsonrpc.Error{
 			Code: codeNoSuchManner, Message: "The event is not delivered in this way. events/list says in which it is.",
 			Data: json.RawMessage(`{"feature":"deliveryMode","value":"` + manner + `"}`),

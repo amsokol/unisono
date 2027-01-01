@@ -57,7 +57,7 @@ func checkPermissions(_ context.Context, answer check.ResponseWriter, request ch
 func wrongPermission(method protoreflect.MethodDescriptor) (string, error) {
 	toCall, toSee := options.PermissionOf(method, options.ToCall), options.PermissionOf(method, options.ToSee)
 	isForAll := options.Number(method, options.Callers) == options.Anyone
-	isListed := options.Number(method, options.Tool) != 0 || options.EventOf(method) != nil
+	isListed := options.Number(method, options.Tool) != 0 || options.Number(method, options.Event) != 0
 	const unnamed = "names no permission: say needs, or needs_nothing = true, in (unisono.authz.v1.%s)"
 	switch {
 	case toCall == nil && !isForAll:
@@ -70,7 +70,7 @@ func wrongPermission(method protoreflect.MethodDescriptor) (string, error) {
 		return "needs a permission and lets everybody in: nobody is known there who could have one, " +
 			"so say CALLERS_SIGNED_IN, or needs_nothing", nil
 	case toSee != nil && !isListed:
-		return "says who sees it, and is no tool and tells no event of MCP: nothing else stands in a list", nil
+		return "says who sees it, and is no tool and no event for agents: nothing else stands in a list", nil
 	case toCall == nil || toCall.On == nil:
 		return "", nil
 	case toCall.NeedsNothing:

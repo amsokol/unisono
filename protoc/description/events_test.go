@@ -43,30 +43,44 @@ message_type {
 }
 source_code_info { location { path: [6, 0] span: [1, 1, 1] leading_comments: " A person decides.\n" } }`
 
-// An agent is told what a service is for also when it can only hear of something there.
-func TestAServiceThatOnlyTellsEvents(t *testing.T) {
+// anAgentIsTold gives what an agent is told of a service that tells the event order.decided.
+func anAgentIsTold(t *testing.T, isForAgents bool) (list struct {
+	Services []service
+	Tools    []tool
+	Events   []event
+}, written string,
+) {
+	t.Helper()
 	file := &descriptorpb.FileDescriptorProto{}
 	if err := prototext.Unmarshal([]byte(decisions), file); err != nil {
 		t.Fatal(err)
 	}
 	said := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "order.decided")
-	said = append(said, 2<<3, options.Poll)
-	said = protowire.AppendBytes(protowire.AppendTag(nil, options.Event, protowire.BytesType), said)
+	said = protowire.AppendBytes(protowire.AppendTag(nil, options.Tells, protowire.BytesType), said)
+	said = protowire.AppendVarint(protowire.AppendTag(said, options.Event, protowire.VarintType), protowire.EncodeBool(isForAgents))
 	file.GetService()[0].GetMethod()[0].GetOptions().ProtoReflect().SetUnknown(said)
-	written := generated(t, file, timestamppb.File_google_protobuf_timestamp_proto)["mcp"]
-	var list struct {
-		Services []service
-		Tools    []tool
-		Events   []event
-	}
+	written = generated(t, file, timestamppb.File_google_protobuf_timestamp_proto)["mcp"]
 	if err := json.Unmarshal([]byte(written), &list); err != nil {
 		t.Fatal(err)
 	}
+	return list, written
+}
+
+// An agent is told what a service is for also when it can only hear of something there.
+func TestAServiceThatOnlyTellsEvents(t *testing.T) {
+	list, written := anAgentIsTold(t, true)
 	if len(list.Services) != 1 || list.Services[0].Instructions != "A person decides." || len(list.Tools) != 0 {
 		t.Errorf("the service is not told of: %s", written)
 	}
 	if len(list.Events) != 1 || list.Events[0].Name != "order.decided" || list.Events[0].Meta.Limit != 7 {
 		t.Errorf("the event is not told of: %s", written)
+	}
+}
+
+// Neither of the event, nor of the service, which has nothing else for it.
+func TestAnAgentIsNotToldOfAnEventForOthers(t *testing.T) {
+	if list, written := anAgentIsTold(t, false); len(list.Services)+len(list.Tools)+len(list.Events) != 0 {
+		t.Errorf("an agent is told of it: %s", written)
 	}
 }
 

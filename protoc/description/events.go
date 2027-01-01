@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	// The fields by which the server asks for events. An agent does not hear of them: it says only
-	// which events it wants.
+	// The fields by which whoever listens goes on where they were. An agent does not hear of them: it says
+	// only which events it wants.
 	afterField, limitField = "after", "limit"
 	sayRequired            = "(buf.validate.field).required = true"
 )
@@ -36,7 +36,7 @@ type tells struct {
 	limit int32
 }
 
-// events finds the methods that tell some, and refuses those that a server of MCP could not ask.
+// events finds the methods that tell some, and refuses those at which nobody could go on where they were.
 func events(methods []protoreflect.MethodDescriptor) (map[protoreflect.FullName]*tells, error) {
 	all, seen := map[protoreflect.FullName]*tells{}, map[string]protoreflect.FullName{}
 	for _, method := range methods {
@@ -48,7 +48,7 @@ func events(methods []protoreflect.MethodDescriptor) (map[protoreflect.FullName]
 			continue
 		}
 		if other, taken := seen[event.name]; taken {
-			return nil, fmt.Errorf("%s and %s would be one event of MCP: %s", other, method.FullName(), event.name)
+			return nil, fmt.Errorf("%s and %s would be one event: %s", other, method.FullName(), event.name)
 		}
 		seen[event.name] = method.FullName()
 		all[method.FullName()] = event
@@ -57,18 +57,17 @@ func events(methods []protoreflect.MethodDescriptor) (map[protoreflect.FullName]
 }
 
 func eventOf(method protoreflect.MethodDescriptor) (*tells, error) {
-	event := options.EventOf(method)
-	if event == nil {
+	name, isTold := options.EventOf(method)
+	if !isTold {
+		if isForAgents(method) {
+			return nil, fmt.Errorf("%s is an event for agents, and does not say which one: set (unisono.event.v1.tells)",
+				method.FullName())
+		}
 		return nil, nil
 	}
-	name := event.Name
 	if !eventName.MatchString(name) {
 		return nil, fmt.Errorf("%s tells the event %q: such a name has small letters, digits and _, "+
 			"and dots between its words, as order.decided has", method.FullName(), name)
-	}
-	if !slices.Equal(event.Delivery, []uint64{options.Poll}) {
-		return nil, fmt.Errorf("%s does not say how the event %s is delivered: "+
-			"delivery: [DELIVERY_POLL] is all that is there yet", method.FullName(), name)
 	}
 	if levelOf(method) != descriptorpb.MethodOptions_NO_SIDE_EFFECTS {
 		return nil, fmt.Errorf("%s is asked again and again for the event %s, "+
@@ -97,7 +96,7 @@ func eventOf(method protoreflect.MethodDescriptor) (*tells, error) {
 	list := answer.Fields().ByJSONName("events")
 	if !marked || list == nil || !list.IsList() || list.Message() == nil || answer.Fields().Len() != 2 {
 		return nil, fmt.Errorf("%s tells the event %s, so %s has a list of messages called events, "+
-			"and string mark with %s, and nothing else, for no agent would hear of it",
+			"and string mark with %s, and nothing else, for nobody would hear of it",
 			method.FullName(), name, answer.FullName(), sayRequired)
 	}
 	if err := maybeNone(list, limit); err != nil {
@@ -124,8 +123,13 @@ func eventOf(method protoreflect.MethodDescriptor) (*tells, error) {
 	return &tells{name: name, method: method, one: one, limit: limit}, nil
 }
 
+// isForAgents tells whether an agent can subscribe to the event of this method.
+func isForAgents(method protoreflect.MethodDescriptor) bool {
+	return options.Number(method, options.Event) != 0
+}
+
 // limitOf gives how many events can be asked for at most, or 0 when the question has not the fields by
-// which a server goes on where it was.
+// which whoever listens goes on where they were.
 func limitOf(question protoreflect.MessageDescriptor) (int32, error) {
 	after := single(question, afterField, protoreflect.StringKind)
 	limit := single(question, limitField, protoreflect.Int32Kind)
@@ -139,7 +143,7 @@ func limitOf(question protoreflect.MessageDescriptor) (int32, error) {
 	return rules.GetInt32().GetLte(), err
 }
 
-// anyLimit refuses rules under which an agent could not say each number of events up to the highest.
+// anyLimit refuses rules under which nobody could say each number of events up to the highest.
 func anyLimit(question protoreflect.MessageDescriptor) error {
 	limit := single(question, limitField, protoreflect.Int32Kind)
 	rules, err := rulesOf(limit)
@@ -153,7 +157,7 @@ func anyLimit(question protoreflect.MessageDescriptor) error {
 		numbers.ClearGreaterThan()
 	}
 	if proto.Size(numbers) > 0 || len(rules.GetCel()) > 0 || len(rules.GetCelExpression()) > 0 {
-		return fmt.Errorf("%s is what an agent says, any number from 1 to the highest, "+
+		return fmt.Errorf("%s is what whoever listens says, any number from 1 to the highest, "+
 			"so of its limits only int32.lte is there, and gte: 1", limit.FullName())
 	}
 	return nil
@@ -181,7 +185,7 @@ func free(question protoreflect.MessageDescriptor, names ...string) error {
 	return nil
 }
 
-// maybeNone refuses a list of events that could not be empty, or not as long as an agent may ask for.
+// maybeNone refuses a list of events that could not be empty, or not as long as anybody may ask for.
 func maybeNone(list protoreflect.FieldDescriptor, limit int32) error {
 	rules, err := rulesOf(list)
 	if err != nil {
@@ -232,7 +236,6 @@ func (t *tells) described(questions, answers schemas) (*event, error) {
 	return &event{
 		Name:          t.name,
 		Description:   describe(t.method),
-		Delivery:      []string{"poll"},
 		InputSchema:   input,
 		PayloadSchema: payload,
 		Meta:          eventMeta{Method: contract.Path(t.method), Limit: t.limit},

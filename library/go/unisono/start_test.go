@@ -105,18 +105,23 @@ func refused(t *testing.T, err error, expected string) {
 
 // changed gives the contract of the books after a change of its file.
 func changed(change func(file *descriptorpb.FileDescriptorProto)) []unisono.Contract {
+	return []unisono.Contract{changedIn("books", change)}
+}
+
+// changedIn gives it after a change of the file with this name.
+func changedIn(name string, change func(file *descriptorpb.FileDescriptorProto)) unisono.Contract {
 	contract := booksv1.UnisonoContract()
 	files := make([]protoreflect.FileDescriptor, len(contract.Files))
 	copy(files, contract.Files)
 	for place, file := range files {
-		if file.Path() == "library/books/v1/books.proto" {
+		if file.Path() == "library/books/v1/"+name+".proto" {
 			written := protodesc.ToFileDescriptorProto(file)
 			change(written)
 			files[place] = made(written)
 		}
 	}
 	contract.Files = files
-	return []unisono.Contract{contract}
+	return contract
 }
 
 // placed adds a message that stands in a map of an answer, and nowhere else.

@@ -21,7 +21,7 @@ func UnisonoContract() contract.Contract {
 			{Of: "google.protobuf.MethodOptions", Number: 50120, Name: "unisono.problem.v1.problems"},
 			{Of: "google.protobuf.MethodOptions", Number: 50130, Name: "unisono.mcp.v1.tool"},
 			{Of: "google.protobuf.MethodOptions", Number: 50131, Name: "unisono.mcp.v1.goes_on_in"},
-			{Of: "google.protobuf.MethodOptions", Number: 50133, Name: "unisono.mcp.v1.event"},
+			{Of: "google.protobuf.MethodOptions", Number: 50134, Name: "unisono.mcp.v1.event"},
 			{Of: "google.protobuf.MethodOptions", Number: 50140, Name: "unisono.authz.v1.to_call"},
 			{Of: "google.protobuf.MethodOptions", Number: 50141, Name: "unisono.authz.v1.to_see"},
 			{Of: "google.protobuf.MethodOptions", Number: 50200, Name: "library.journal.v1.journaled"},

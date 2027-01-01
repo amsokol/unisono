@@ -27,7 +27,7 @@ var (
 		breaks("UNISONO_PERMISSION_SAME", "Checks that whoever has the permission for a method still has it, and an agent still finds it.", checkOtherPermission),
 		breaks("UNISONO_PROBLEM_NO_DELETE", "Checks that a method still has the errors that its callers look for.", checkGoneProblems),
 		breaks("UNISONO_TOOL_NO_DELETE", "Checks that an agent still has the tools that it had.", checkGoneTool),
-		breaks("UNISONO_EVENT_NO_DELETE", "Checks that an agent still hears of the events that it has subscribed to.", checkGoneEvent),
+		breaks("UNISONO_EVENT_NO_DELETE", "Checks that whoever listens still hears of the events that they listen to.", checkGoneEvent),
 		breaks("UNISONO_INPUT_LIMITS_NO_NARROWER", "Checks that a method still takes whatever it took.", checkNarrowerInput),
 		breaks("UNISONO_ANSWER_REQUIRED_NO_DELETE", "Checks that an answer still has what was always there.", checkGoneAnswer),
 	}
@@ -130,10 +130,14 @@ func checkGoneTool(is, was protoreflect.MethodDescriptor) ([]string, error) {
 }
 
 func checkGoneEvent(is, was protoreflect.MethodDescriptor) ([]string, error) {
-	before, now := options.EventOf(was), options.EventOf(is)
-	if before != nil && (now == nil || now.Name != before.Name) {
-		return []string{"it tells the event " + before.Name + " no more, so an agent that listens hears nothing, " +
-			"or loses its place when another method tells of it"}, nil
+	before, wasTold := options.EventOf(was)
+	now, isTold := options.EventOf(is)
+	if wasTold && (!isTold || now != before) {
+		return []string{"it tells the event " + before + " no more, so whoever listens hears nothing, " +
+			"or loses their place when another method tells of it"}, nil
+	}
+	if options.Number(was, options.Event) != 0 && options.Number(is, options.Event) == 0 {
+		return []string{"an agent could subscribe to the event " + before + ", and now it cannot"}, nil
 	}
 	return nil, nil
 }

@@ -378,9 +378,6 @@
     {
       "name": "order.decided",
       "description": "Tells when an order of whoever calls has been approved or refused, also one that was made on a page.\nAn agent subscribes to it and then hears of each decision by itself.\n\nBefore you subscribe, ask your person whether they want to hear of all their orders or only of some,\nand say in plain words what you will tell them of. For all of them one subscription without any\nfield is enough: begin no other. For one order give its number, and end the subscription when you\nhave heard of it, or when GetOrder says that it is decided already: an order is decided once.\n\nWhat was decided before is not told. So subscribe first, and then look once with GetOrder at the\norder that you wait for.\n\nErrors: ORDER_NOT_FOUND",
-      "delivery": [
-        "poll"
-      ],
       "inputSchema": {
         "type": "object",
         "properties": {

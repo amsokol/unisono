@@ -1,2 +1,2 @@
-contract.proto:13:3:Method "PayFine" needs a permission on one thing, and a list is made before anybody has named one: say who finds it there, in (unisono.authz.v1.to_see).
-contract.proto:34:3:Method "ListPayments" needs a permission on one thing, and a list is made before anybody has named one: say who finds it there, in (unisono.authz.v1.to_see).
+contract.proto:14:3:Method "PayFine" needs a permission on one thing, and a list is made before anybody has named one: say who finds it there, in (unisono.authz.v1.to_see).
+contract.proto:35:3:Method "ListPayments" needs a permission on one thing, and a list is made before anybody has named one: say who finds it there, in (unisono.authz.v1.to_see).

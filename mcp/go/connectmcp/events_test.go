@@ -3,6 +3,7 @@ package connectmcp_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -27,7 +28,7 @@ const (
 
 func isDecided() object {
 	return object{
-		"name": decided, "description": "An order is decided.", "delivery": []any{"poll"},
+		"name": decided, "description": "An order is decided.",
 		"inputSchema": object{
 			"type": "object", "properties": object{"orderId": object{"type": "string", "title": "order_id"}}, "additionalProperties": false,
 		},
@@ -290,23 +291,20 @@ func TestAnotherWayToHearOfItIsRefused(t *testing.T) {
 			t.Errorf("%s: %v", method, said)
 		}
 	}
-	// An event that is delivered in no way that this server knows.
-	other := isDecided()
-	other["delivery"] = []any{}
-	silent := begins(t, decides(other), []string{list}, always(object{}))
-	if said := silent.polls(t, object{}); codeIn(said) != -32026 {
-		t.Errorf("%v", said)
-	}
-	if calls := append(program.since(), silent.since()...); len(calls) != 0 {
+	if calls := program.since(); len(calls) != 0 {
 		t.Errorf("%v", calls)
 	}
 }
 
-// Only a server with events says that it has some, and what their service is for.
+// Only a server with events says that it has some, and what their service is for. In which ways they are delivered it
+// says itself, whatever somebody has written into the description.
 func TestAnAgentLearnsWhetherThereAreEvents(t *testing.T) {
 	t.Parallel()
 	with, without := tells(t, always(object{"mark": "8"})), begins(t, decides(isDecided()), nil, always(object{}))
-	for program, are := range map[*component]bool{with: true, without: false} {
+	byDove := isDecided()
+	byDove["delivery"] = []any{"dove"}
+	overruled := begins(t, decides(byDove), []string{list}, always(object{"mark": "8"}))
+	for program, are := range map[*component]bool{with: true, overruled: true, without: false} {
 		_, found := program.sends(t, message{method: "server/discover"})
 		about := in(found, "result", "instructions") == "A person decides."
 		if knows := in(found, "result", "capabilities", "extensions", ofEvents) != nil; knows != are || about != are {
@@ -320,9 +318,25 @@ func TestAnAgentLearnsWhetherThereAreEvents(t *testing.T) {
 			continue
 		}
 		described := isDecided()
-		described["_meta"] = object{method: list, limit: 3.0}
+		described["_meta"], described["delivery"] = object{method: list, limit: 3.0}, []any{"poll"}
 		if !reflect.DeepEqual(in(said, "result", "events"), any([]any{described})) || in(said, "result", "resultType") != "complete" {
 			t.Errorf("the list: %v", said)
+		}
+	}
+}
+
+// An agent reads the fields in the order in which whoever wrote the contract has put them.
+func TestAnEventKeepsTheOrderOfItsFields(t *testing.T) {
+	t.Parallel()
+	const choice = `{"type":"object","properties":{"title":{"type":"string"},"author":{"type":"string"}},"additionalProperties":false}`
+	const payload = `{"type":"object","properties":{"since":{"type":"string"},"by":{"type":"string"}}}`
+	described := isDecided()
+	described["inputSchema"], described["payloadSchema"] = json.RawMessage(choice), json.RawMessage(payload)
+	program := begins(t, decides(described), []string{list}, always(object{"mark": "8"}))
+	_, said := program.hears(t, message{method: "events/list"})
+	for _, written := range []string{choice, payload} {
+		if !strings.Contains(string(said), written) {
+			t.Errorf("%s is not there as it was written: %s", written, said)
 		}
 	}
 }
@@ -445,14 +459,12 @@ func TestADescriptionOfAnEventThatCannotBeCarriedOutIsRefused(t *testing.T) {
 	meta := func(event object) object { return event["_meta"].(object) } //nolint:forcetypeassert // It is written above.
 	for why, change := range map[string]func(object){
 		"": func(object) {},
-		`order.lost is delivered by "dove", which is not known`: func(event object) { event["delivery"] = []any{"poll", "dove"} },
-		"order.lost does not say how it is delivered":           func(event object) { delete(event, "delivery") },
-		"order.lost does not say what it can be chosen by":      func(event object) { delete(event, "inputSchema") },
-		"order.lost does not name its method":                   func(event object) { delete(meta(event), method) },
-		"order.lost does not say how many come":                 func(event object) { meta(event)[limit] = 0 },
-		"one has no name":                                       func(event object) { delete(event, "name") },
-		"cannot unmarshal":                                      func(event object) { event["name"] = 7 },
-		"two methods would be one event of MCP: order.decided":  func(event object) { event["name"] = decided },
+		"order.lost does not say what it can be chosen by":     func(event object) { delete(event, "inputSchema") },
+		"order.lost does not name its method":                  func(event object) { delete(meta(event), method) },
+		"order.lost does not say how many come":                func(event object) { meta(event)[limit] = 0 },
+		"one has no name":                                      func(event object) { delete(event, "name") },
+		"cannot unmarshal":                                     func(event object) { event["name"] = 7 },
+		"two methods would be one event of MCP: order.decided": func(event object) { event["name"] = decided },
 	} {
 		if said := refused(change); (said == "") != (why == "") || !strings.Contains(said, why) {
 			t.Errorf("expected: %s\nsaid:     %s", why, said)

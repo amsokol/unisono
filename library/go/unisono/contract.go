@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
+	eventv1 "github.com/amsokol/unisono/library/go/generated/unisono/event/v1"
 	mcpv1 "github.com/amsokol/unisono/library/go/generated/unisono/mcp/v1"
 	problemv1 "github.com/amsokol/unisono/library/go/generated/unisono/problem/v1"
 	"github.com/amsokol/unisono/library/go/unisono/contract"
@@ -54,10 +55,10 @@ func (m methods) services() iter.Seq[protoreflect.FullName] {
 	return maps.Keys(names)
 }
 
-// The options that the framework carries out itself: the errors of a method, which methods are tools of
-// MCP, which of them only begin a work that goes on, and which methods tell events of MCP.
+// The options that the framework carries out itself: the errors of a method, which methods tell events, which are
+// tools of MCP, which of these only begin a work that goes on, and to which events agents can subscribe.
 var own = []protoreflect.ExtensionType{
-	problemv1.E_Problems, mcpv1.E_Tool, mcpv1.E_GoesOnIn, mcpv1.E_GoesOn, mcpv1.E_Event,
+	problemv1.E_Problems, eventv1.E_Tells, mcpv1.E_Tool, mcpv1.E_GoesOnIn, mcpv1.E_GoesOn, mcpv1.E_Event,
 }
 
 // read reads the contracts. Every option that they name has to be one that somebody carries out, and every
@@ -116,7 +117,7 @@ func describes(tools string, found []*Method) error {
 		return unreadable("its tools: %w", err)
 	}
 	isTool := func(method *Method) bool { return proto.GetExtension(method.options, mcpv1.E_Tool) == true }
-	isEvent := func(method *Method) bool { return proto.HasExtension(method.options, mcpv1.E_Event) }
+	isEvent := func(method *Method) bool { return proto.GetExtension(method.options, mcpv1.E_Event) == true }
 	for _, one := range []struct {
 		what      string
 		described described

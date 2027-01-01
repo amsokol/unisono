@@ -1,1 +1,1 @@
-library.orders.v1.OrdersService.ListDecisions tells the event order.decided, so library.orders.v1.ListDecisionsResponse has a list of messages called events, and string mark with (buf.validate.field).required = true, and nothing else, for no agent would hear of it
+library.orders.v1.OrdersService.ListDecisions tells the event order.decided, so library.orders.v1.ListDecisionsResponse has a list of messages called events, and string mark with (buf.validate.field).required = true, and nothing else, for nobody would hear of it

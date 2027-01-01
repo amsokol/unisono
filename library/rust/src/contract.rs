@@ -106,8 +106,7 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
             if method.option(&TOOL) == Some(true) {
                 tools.insert(method.path.clone());
             }
-            let mut said = method.options.unknown_fields().iter();
-            if said.any(|option| option.number == EVENT) {
+            if method.option(&EVENT) == Some(true) {
                 events.insert(method.path.clone());
             }
             methods.insert(method.path.clone(), Arc::new(method));
@@ -146,7 +145,7 @@ fn fields(input: &MessageDescriptor, limits: &Limits) -> HashMap<String, InputFi
 const TOOL: Extension<Bool> = Extension::new(50130, MethodOptions::PROTO_FQN);
 
 /// `(unisono.mcp.v1.event)`
-const EVENT: u32 = 50133;
+const EVENT: Extension<Bool> = Extension::new(50134, MethodOptions::PROTO_FQN);
 
 /// The description of the tools and the events. It is written beside the code of a contract, and whoever
 /// lays that out may take the one of another contract.
@@ -177,9 +176,10 @@ impl Description {
     }
 }
 
-/// The options that the framework carries out itself: which methods are tools of MCP, which of them
-/// only begin a work that goes on, and which methods tell events of MCP.
-const OWN: [&str; 4] = [
+/// The options that the framework carries out itself: which methods tell events, which are tools of
+/// MCP, which of these only begin a work that goes on, and to which events agents can subscribe.
+const OWN: [&str; 5] = [
+    "unisono.event.v1.tells",
     "unisono.mcp.v1.tool",
     "unisono.mcp.v1.goes_on_in",
     "unisono.mcp.v1.goes_on",

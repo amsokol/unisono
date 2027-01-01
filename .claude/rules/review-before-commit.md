@@ -7,4 +7,4 @@ Whoever wrote the code repeats their own blind spots, and green tests do not sho
 1. Bring the gate to green. Do not commit.
 2. Start one reviewer, a subagent with a context of its own. This rule is the owner's leave for one; more only when the owner says so. Give it the plan, the change and these rules, and none of your explanations or doubts. It changes nothing in the repository.
 3. Check each finding yourself. A real one is first shown by a test that fails, then mended. Tell the owner of each one you turn down, and why.
-4. Run the gate again. Commit when the owner says so.
+4. Run the gate again. Commit when the owner says so. The message says what came of the review: `Review: 9 found, 8 fixed, 1 turned down`. What is put off counts as turned down. When one review covers several commits, the line stands in the last.

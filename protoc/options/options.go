@@ -19,12 +19,14 @@ const (
 	GoesOnIn protowire.Number = 50131
 	// GoesOn is the number of (unisono.mcp.v1.goes_on), which stands at a value of an enum.
 	GoesOn protowire.Number = 50132
-	// Event is the number of (unisono.mcp.v1.event).
-	Event protowire.Number = 50133
+	// Event is the number of (unisono.mcp.v1.event). 50133 was an option of the same name that said more.
+	Event protowire.Number = 50134
 	// ToCall is the number of (unisono.authz.v1.to_call).
 	ToCall protowire.Number = 50140
 	// ToSee is the number of (unisono.authz.v1.to_see).
 	ToSee protowire.Number = 50141
+	// Tells is the number of (unisono.event.v1.tells).
+	Tells protowire.Number = 50150
 )
 
 // The values of Callers.
@@ -34,9 +36,6 @@ const (
 	// SignedIn is CALLERS_SIGNED_IN: the method lets no stranger in.
 	SignedIn = 2
 )
-
-// Poll is DELIVERY_POLL: an agent asks what is new.
-const Poll = 1
 
 // Number gives the value of an option that is a bool or an enum, and 0 when it is not said.
 func Number(of protoreflect.Descriptor, option protowire.Number) uint64 {
@@ -66,36 +65,11 @@ func Texts(of protoreflect.Descriptor, option protowire.Number) []string {
 	return all
 }
 
-// Told is a unisono.mcp.v1.Event: what a method says with Event.
-type Told struct {
-	Name string
-	// Each way as its number.
-	Delivery []uint64
-}
-
-// EventOf gives the event that a method tells, and nil when it tells none.
-func EventOf(method protoreflect.MethodDescriptor) *Told {
-	written, isSaid := message(said(method, Event, protowire.BytesType))
-	if !isSaid {
-		return nil
-	}
-	const name, delivery protowire.Number = 1, 2
-	event := &Told{Name: text(written, name)}
-	for value := range fields(written, delivery, protowire.VarintType) {
-		way, _ := protowire.ConsumeVarint(value)
-		event.Delivery = append(event.Delivery, way)
-	}
-	// A list of numbers stands in one field, too.
-	for value := range fields(written, delivery, protowire.BytesType) {
-		for list, _ := protowire.ConsumeBytes(value); len(list) > 0; {
-			way, length := protowire.ConsumeVarint(list)
-			if length < 0 {
-				break
-			}
-			event.Delivery, list = append(event.Delivery, way), list[length:]
-		}
-	}
-	return event
+// EventOf gives the name of the event that a method tells, and whether it tells one.
+func EventOf(method protoreflect.MethodDescriptor) (named string, isTold bool) {
+	written, isSaid := message(said(method, Tells, protowire.BytesType))
+	const name protowire.Number = 1
+	return text(written, name), isSaid
 }
 
 // Permission is a unisono.authz.v1.ToCall or a unisono.authz.v1.ToSee: what a method says with ToCall or ToSee.

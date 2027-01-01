@@ -1,1 +1,0 @@
-library.orders.v1.OrdersService.ListDecisions does not say how the event order.decided is delivered: delivery: [DELIVERY_POLL] is all that is there yet

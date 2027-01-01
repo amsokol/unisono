@@ -22,6 +22,7 @@ It writes a file into `.changes/unreleased/` and rebuilds `CHANGELOG.md` with [c
 - **Type:** `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore` or `revert`.
 - **Scope:** `framework`, `mcp`, `example` or `repo`; none for a change across the repository.
 - **Breaking:** `!` before the colon and a footer `BREAKING CHANGE:` that says what breaks and what to do.
+- **`Review:`** a footer when there was one: `Review: 9 found, 8 fixed, 1 turned down`. What the numbers count says [review-before-commit.md](review-before-commit.md).
 - **The message agrees with the record:** `!` with `Breaking`; `feat` with `Added`, `Changed` or `Deprecated`; `fix` with `Fixed` or `Security`; the other types with `Internal`.
 
 ## Releases

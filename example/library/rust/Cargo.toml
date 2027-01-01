@@ -38,6 +38,7 @@ unisono-telemetry = { workspace = true, features = ["test_support"] }
 base64.workspace = true
 buffa.workspace = true
 buffa-descriptor.workspace = true
+buffa-types.workspace = true
 connectrpc-types.workspace = true
 jiff.workspace = true
 jsonschema.workspace = true
