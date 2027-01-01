@@ -1644,8 +1644,9 @@ mod program {
         );
         let (notes, answers) = (Arc::clone(&came), Arc::clone(&status));
         let proxy = axum::Router::new().fallback(move |request: axum::extract::Request| {
-            let form = request.headers()["content-type"].to_str().unwrap();
-            let came = format!("{:?} {form}", request.version());
+            let forms = request.headers().get_all("content-type").iter();
+            let forms: Vec<_> = forms.map(|form| form.to_str().unwrap()).collect();
+            let came = format!("{:?} {}", request.version(), forms.join(", "));
             notes.lock().unwrap().push(came);
             let status = StatusCode::from_u16(answers.load(Relaxed)).unwrap();
             async move { status }

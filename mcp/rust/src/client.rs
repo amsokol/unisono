@@ -241,7 +241,7 @@ async fn call(
         ConnectError::internal("A tool of this name cannot be.").with_source(error)
     })?;
     let said = HeaderValue::from_static;
-    parts.headers.extend([
+    let own = [
         (ACCEPT, said("application/json, text/event-stream")),
         (CONTENT_TYPE, said("application/json")),
         (
@@ -250,7 +250,11 @@ async fn call(
         ),
         (HeaderName::from_static("mcp-method"), said("tools/call")),
         (HeaderName::from_static("mcp-name"), name),
-    ]);
+    ];
+    for (header, value) in own {
+        // The client of Connect has said the form of its message already, and `extend` would say it twice.
+        parts.headers.insert(header, value);
+    }
     parts.uri = address;
     Ok(Request::from_parts(
         parts,

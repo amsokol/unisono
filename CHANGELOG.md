@@ -45,6 +45,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Fixed
 
 - In Rust an answer of 1 KiB or more to a component in the same program is not compressed on its way through memory. One of 40 KB, which took 340 microseconds, takes 120.
+- MCP for Rust: the client says the `content-type` of a call once. It said it twice, which a strict server or a proxy may refuse.
 
 ### Internal
 
