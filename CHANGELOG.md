@@ -64,6 +64,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - Rules for the work here: name the cause before you mend an error, and a plan that is hard to take back is read by fresh eyes before there is code. The message of a commit says what came of its review.
 - The example has a third component, the letters: it writes to those who wait for a book that has come back, and to those who have got one. It has subscribed to what the books and the loans publish. Agents can subscribe to `book.returned` and `letter.written`.
 - The checks say the same on a busy machine, `mise run protos` may run beside them, and the tests from outside see whether a program waits for its subscribers
+- ROADMAP.md has the plan for a subscription to a component in another program: the contract has a method that streams, and the library answers it.
 
 ## 0.9.2 - 2026-12-31
 
