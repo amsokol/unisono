@@ -50,6 +50,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 ### Internal
 
 - `Cargo.lock` has hyper-util 0.1.23.
+- ROADMAP.md has a plan for events between components, in eight tasks: an event without MCP, a component that listens to another one, a question that waits, a stream and a call back.
 
 ## 0.9.2 - 2026-12-31
 

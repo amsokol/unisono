@@ -23,12 +23,113 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** these pass from outside, over HTTP/2: a call has begun, the program is told to stop, the caller gets the answer and GOAWAY, and the connection stays open until they close it. Then the program ends at once. Whoever never closes holds it up no longer than the time that is set, and a connection over HTTP/1.1 on which nobody says anything does not at all.
 
-### 2. An event has a name for people
+### Events between components
 
-- [ ] _Show first:_ **a contract gives an event a title.** MCP has [`title`](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx) for it, and a client that gets none shows the `name`, such as `order.decided`. We write none.
+Tasks 2 to 9 are one work, decided by the owner on 2027-01-01. What holds for all of them stands here:
+
+- **An event is a line in the journal of its source,** read by a method of the contract: what is new since my mark. The listener keeps the mark, together with its own work. unisono still has no database and no broker.
+- **Three ways, and whoever subscribes chooses:** to ask, to wait on a connection that stays open, to be called back. All three bring the same events of the same method, to an agent, to a component and to a foreign program.
+- **Each task is for Go and Rust, and ends with a commit of its own.** The skills change in it too: whoever writes a component reads nothing else.
+- **The example is a book that comes back:** Anna waits for it, Ben brings it back, Anna hears of it.
+
+### 2. An event without MCP
+
+- [ ] **A contract says that a method tells an event, and says apart from it whether agents may subscribe.** Now `unisono.mcp.v1.event` says both, so an event that only a neighbour hears cannot be written. The owner has agreed to this form:
+
+  ```proto
+  option (unisono.event.v1.tells) = { name: "order.decided" };
+  option (unisono.mcp.v1.event) = true; // only when agents may subscribe too
+  ```
+
+  - **`delivery` goes out of the contract.** To be asked and to keep a connection open the library can do for every event. To call back needs a way out of the program, so the program switches it on. Whoever subscribes still reads in `events/list` what there is.
+
+  - **It breaks every contract with an event,** so it comes before the others. The rules for the form of such a method move to `tells`, and `unisono.mcp.v1.event` without it is refused.
+
+  **Done when** a neighbour hears an event that is not marked for agents, and an agent finds it in no list. An agent hears those that are marked as it does now.
+
+### 3. A component listens to another one
+
+- [ ] _Show first:_ **a component hears the events of another one,** in the same program or in another, by asking. It gives three functions: where its mark is, what to do with what is new, and what to do when the source no longer knows what came after the mark. The library asks, goes on, tries again and stops.
+  - **The mark moves in the same transaction as the work.** Of two copies that got the same events, the one that moves the mark first has done the work, and the other one leaves it.
+  - **The program says who listens to whom,** and writes it into the log when it starts. To listen to a method that tells no event does not compile in Rust, and keeps a program in Go from starting.
+  - _Decide:_ whether the work of a listener passes the extensions like a call. Proposed: no, for nobody has called. It gets a line in the log, a step in the chain, an end in time and a guard against a panic all the same.
+  - _Decide:_ what becomes of an event on which the listener fails again and again. Proposed: it stays there and says so loudly in the log. Only the logic may pass over it.
+  - **In the example** come `ReturnCopy`, `ListReturnedBooks` with the number of a book to choose by, the return of a book in the loans, and a component that writes to those who wait. Where it keeps the mark and the letters together without a database is shown too.
+  - **README.md** no longer says that there are no events between components.
+
+  **Done when** these pass, with source and listener in one program, in two, and in two of different languages:
+  - Ben brings the book back, and a letter to Anna is written.
+  - The listener is stopped in the middle and starts again: nothing is lost, and nothing is done twice.
+  - Two copies of the listening program run at the same time, and each piece of work is done once.
+  - A book that the library does not have is an error at once, and nobody hears anything without a token.
+
+  **Measured by hand, no part of the gate:** one listener with the same settings keeps up with 10 events in a second and with 10,000, with up to 1000 in an answer, in Go and in Rust.
+
+### 4. Two checks for the tests of an application
+
+- [ ] _Show first:_ **a bad source and a check of a journal.** The bad source tells events twice, breaks off and forgets what was, and a listener is tried on it. The check writes into a journal from many sides at once, and fails when a reader with a mark has missed something.
+  - **Why the second one:** a number from a sequence of the database is given before the transaction ends. A late one shows behind a mark that has gone past it, and nobody ever hears of it. The skill says how a place is given after the event can be seen.
+
+  **Done when** the bad source finds a listener that keeps its mark apart from its work, and the check finds a journal that is numbered from a sequence.
+
+### 5. A question that waits
+
+- [ ] _Show first:_ **whoever asks what is new can wait for it,** with the header [`Prefer: wait=20`](https://www.rfc-editor.org/rfc/rfc7240#section-4.3). The answer comes as soon as there is something, or says after that time that there is nothing. A listener does so by itself.
+  - **The library waits, and not the method.** A question gives its place back while it waits, and takes one again to ask the method. The source rings when something is new, or the library looks into its journal, once for all who wait.
+  - **A component may say whether an event concerns a question,** by a function with the same condition as its method. Then only those are woken whom it concerns. Without the function all are.
+  - **A mistake in that function may make an event late, and never lose it.** So the mark that somebody gets comes only from an answer of the method, and never from what was read for all.
+  - **Those who wait have a limit of their own,** for the program and for each caller: they take no place, so one caller could open as many as they like. Whoever comes above it is answered at once, without an error. Who the caller is only an extension knows, so how it says that is shown too.
+  - **A source that cannot wait answers at once.** The listener notices an empty answer that came too early, and asks again after a pause, not without end.
+
+- [ ] _Show first:_ **a program lets go of those who wait, before its proxy stops.** Now [the proxy stops first](ARCHITECTURE.md#a-program) and waits until no call is left, and with streams that stay open that never comes. So the program needs an earlier word. Those who wait then hear "nothing new" at once, new questions do not wait, and a listener ends the work that it has and asks no more. An answer that gets lost does no harm: the mark has not moved.
+  - **Everybody who runs a program sees this,** so nothing of it is written before the owner's yes.
+  - **ARCHITECTURE.md says which times of Envoy have to be longer.** By itself it ends an answer after 15 seconds.
+
+  **Done when** these pass:
+  - 5000 wait, each for a book, and 500 books come back that none of them waits for: the method is not asked again for anybody who waits, and an ordinary call is answered as if nobody waited.
+  - With a function that always says no, a listener hears every event all the same, only later.
+  - One caller above their limit is answered at once, and another one still waits.
+  - A listener at a source that cannot wait asks with pauses.
+  - A program with waiting questions and a listener in the middle of its work stops as soon as that work is done, and after the start nothing is lost or done twice.
+
+  **Measured by hand, no part of the gate,** in Go and in Rust: the numbers of task 3 with the same settings, and then 10,000 events in a second while 5000 wait. The function is called for each pair then, 50 million times in a second. If a program cannot bear that, the owner hears of it before the task ends.
+
+### 6. An agent hears over a stream
+
+- [ ] **`events/stream` of [MCP](https://modelcontextprotocol.io/extensions/events/overview):** the agent keeps a connection open, and the events come into it. [Claude Code](https://code.claude.com/docs/en/mcp#mcp-events) asks or takes a stream, and no call back.
+  - **Each question goes to the method in the name of the agent,** through all extensions, and only then the stream takes a place. When the token has run out, the stream ends, and the agent comes again with a new one.
+  - **The stream asks now and then without a ring too.** The mark in its heartbeat is the last one that the method gave.
+  - **It counts in the limit of those who wait.** The specification takes streams out of a general limit of requests and has an error for one of their own, `ResourceExhausted`.
+  - **Its time is not that of a call,** which is 60 seconds at most.
+  - **In Go we answer it ourselves.** By their code, rmcp turns an answer into a stream by itself and go-sdk 1.9.1 does so for none of our methods: look first whether that is still so, and try it.
+  - **When the program lets go of those who wait,** each stream gets its last message.
+
+  **Done when** Claude Code hears over the stream that the book is back, and goes on from its mark after the connection has broken. With a function that always says no, every event comes all the same. A program with open streams stops as in task 5.
+
+### 7. An event has a name for people
+
+- [ ] _Show first:_ **a contract gives an event a title,** beside its name in `unisono.event.v1.tells`. MCP has [`title`](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx) for it, and a client that gets none shows the `name`, such as `order.decided`. We write none.
   - **Look first whether Claude Code shows it at all,** where a person allows a subscription. Seen once, on 2026-12-30, that window had the name of the event, that of the server, a line by Claude itself and the fields with their values. If it does not show a title, this waits until it does.
 
   **Done when** a person reads the title in that window, and an event without one is described as it is now.
+
+### 8. A foreign program hears over a stream
+
+- [ ] _Show first:_ **the address of the method answers with [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)** to whoever accepts `text/event-stream`. After a break the client sends the last mark by itself, in `Last-Event-ID`.
+  - **The mark stands at the last event of each answer,** because the method gives one for all of them. A break in the middle brings some twice, and `event_id` tells them.
+  - **What task 6 says of the mark, the limit, the token and the stop** holds here too.
+
+  **Done when** a program without unisono breaks the connection again and again and gets every event, gets none without a token, and gets every one with a function that always says no.
+
+### 9. An agent or a foreign program is called back
+
+- [ ] _Show first:_ **whoever subscribes gives an address, and the events come there,** signed by [Standard Webhooks](https://www.standardwebhooks.com/): `events/subscribe` of MCP, and the same for a program without it. ChatGPT [hears in no other way](https://modelcontextprotocol.io/extensions/client-matrix). The program switches it on.
+  - _Decide:_ how a program that knows no MCP subscribes. What it gets is the same.
+  - **A subscription stands in memory,** and lives no longer than the token that it came with: the source asks the method in the name of whoever has subscribed. They renew it in time, with a new token and their mark. When the renewal reaches another copy of the program, both call for a while, and `event_id` tells what came twice.
+  - **The address is checked.** Only `https`, and no redirect is followed. The IP is looked at for each delivery, and the connection goes to that very one. An address inside of the network is refused unless the program names it. Before the first event the address has to confirm that it waits for us.
+  - **A refusal is tried again a few times,** and not for ever. Whoever answers `410` is not called again.
+
+  **Done when** all three ways bring the same events to an agent, to a component and to a foreign program, with breaks and refusals in the middle. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
 
 ## Agents side by side
 
@@ -48,7 +149,9 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | In JSON a program in Rust refuses the whole answer when it holds a value of an enum that is newer than the program. In the binary form of proto it does not | a program in Rust that calls another over MCP |
 | _Show first:_ a component says in its own words how its long work stands, such as "40 of 212 are done". Now an agent gets only the comment of the state. MCP has room for any text, `statusMessage` of a [task](https://modelcontextprotocol.io/extensions/tasks/overview), and Claude Code [shows it](https://code.claude.com/docs/en/mcp) in `/tasks`; whether the agent itself gets it is not tried. Proposed: an option marks one field of the answer, its text goes there while the work goes on, and without a text the comment does; a field that is no text or has no longest length is refused, and so is a second one | an application in which a person has to see how long work gets on |
 | Methods that stream | an application that needs one |
-| The two other ways in which MCP delivers [events](https://modelcontextprotocol.io/extensions/events/overview): a stream, and a call to an address of the agent. In a contract each is one more value of `unisono.mcp.v1.Delivery`, and the method that tells what is new stays as it is. The rule for changes that break has to learn then that a way is gone | an agent that does not ask, or for which every 5 seconds is too late |
+| A component listens to the events of a foreign server of MCP, such as a mailbox or a payment system: the same mark, and the same three functions as with a neighbour | an application that waits for events of a foreign system over MCP. It will probably come soon |
+| A program that sleeps between events is woken by a call of the source, and then asks by itself | an application with a program that sleeps |
+| Events through a broker such as Kafka, or over a WebSocket | an application that needs one of them |
 | Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address. Different people need none of it: each sees [what is for them](ARCHITECTURE.md#an-extension) | two components with a tool of the same name, or a person who wants to give an agent only a part of what they may use themselves |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
 | A program says how long it waits for an answer of the issuer, or of whoever decides about the rights. Now it is 3 seconds for each, a number in the code | one that needs longer, or calls that cannot wait so long |

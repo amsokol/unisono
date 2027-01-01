@@ -1,0 +1,3 @@
+kind: Internal
+body: 'ROADMAP.md has a plan for events between components, in eight tasks: an event without MCP, a component that listens to another one, a question that waits, a stream and a call back.'
+time: 2027-01-01T13:17:10.901098581+01:00
