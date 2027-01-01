@@ -46,6 +46,9 @@ func times(times, bytes int) int {
 // than one byte the codecs refuse.
 func (b bounds) largest() connecthttp.Option { return connecthttp.WithReadMaxBytes(max(b.message, 1)) }
 
+// fromOneKiB compresses no answer that is shorter: it would hardly get smaller, and a very short one longer.
+func fromOneKiB() connecthttp.Option { return connecthttp.WithCompressMinBytes(1 << 10) }
+
 // onItsWay is a message with what gRPC writes before it.
 func (b bounds) onItsWay() int {
 	const prefix = 5

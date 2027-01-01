@@ -1,0 +1,3 @@
+kind: Changed
+body: 'A program in Go compresses no answer of less than 1 KiB, as one in Rust: one of 2 bytes became 27.'
+time: 2027-01-01T11:03:32.228186034+01:00

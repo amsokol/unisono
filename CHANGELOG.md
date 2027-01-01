@@ -27,6 +27,11 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Changed
+
+- A program no longer asks its neighbours to compress their answers, in Rust and in Go: most networks between two programs are faster than gzip. Browsers and other callers that ask for it get it as before. Where the way to a neighbour is slow, a program in Rust asks with `config.with_compression(CompressionRegistry::default())` in the settings of the client.
+- A program in Go compresses no answer of less than 1 KiB, as one in Rust: one of 2 bytes became 27.
+
 ### Fixed
 
 - In Rust an answer of 1 KiB or more to a component in the same program is not compressed on its way through memory. One of 40 KB, which took 340 microseconds, takes 120.

@@ -79,10 +79,7 @@ impl Neighbour {
 
     pub(crate) fn nearby(program: &Program, component: &Component) -> Self {
         let place = Place::Here(program.answers(component));
-        let mut nearby = Self::new(program, place, Uri::from_static("http://nearby"));
-        // No network is saved anything, and with gzip an answer of 40 KB takes three times as long.
-        nearby.config = nearby.config.with_compression(CompressionRegistry::new());
-        nearby
+        Self::new(program, place, Uri::from_static("http://nearby"))
     }
 
     pub(crate) fn at(program: &Program, address: Uri) -> Result<Self, StartError> {
@@ -126,9 +123,11 @@ impl Neighbour {
 
 /// A client takes no larger answer than the program takes a call, and waits no longer than a call may
 /// take. It has a time of its own because a task may call that no call has begun, and then nothing
-/// else ends it.
+/// else ends it. It asks for no answer that is compressed: most networks between two programs are
+/// faster, and in memory there is none.
 fn held_to(bounds: &Bounds, client: ClientConfig) -> ClientConfig {
     client
+        .with_compression(CompressionRegistry::new())
         .with_default_timeout(bounds.at_most)
         .with_default_max_message_size(bounds.message)
         .with_default_element_memory_limit(bounds.parts())

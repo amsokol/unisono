@@ -102,6 +102,67 @@ func noting(t *testing.T, options ...unisono.Option) (*unisono.Program, *unisono
 	return program, component(t, program, keeps)
 }
 
+// Of a short one gzip would make a longer one.
+func TestAnAnswerIsCompressedFrom1KiBOnWhenItIsAskedFor(t *testing.T) {
+	t.Parallel()
+	program, _ := noting(t)
+	address := open(t, program, component(t, program, func(server *connect.Server) {
+		server.Register(connect.Method{Spec: keepSpec, Handler: func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
+			note := &structpb.Struct{}
+			if err := stream.Receive(note); err != nil {
+				return err
+			}
+			return stream.Send(note)
+		}})
+	}))
+	for _, one := range []struct {
+		long            int
+		asked, expected string
+	}{{1023, "gzip", ""}, {1024, "gzip", "gzip"}, {1024, "identity", ""}} {
+		text, err := proto.Marshal(asLongAs(t, one.long))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+keepNote, bytes.NewReader(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/proto")
+		request.Header.Set("Accept-Encoding", one.asked)
+		answer, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = answer.Body.Close()
+		if said := answer.Header.Get("Content-Encoding"); answer.StatusCode != http.StatusOK || said != one.expected {
+			t.Errorf("%d bytes, asked for %s: %d, %q", one.long, one.asked, answer.StatusCode, said)
+		}
+	}
+}
+
+// Between two programs the network is most often faster than gzip.
+func TestAProgramAsksNoNeighbourToCompress(t *testing.T) {
+	t.Parallel()
+	asked := make(chan string, 1)
+	address := serve(t, http.HandlerFunc(func(answer http.ResponseWriter, request *http.Request) {
+		asked <- request.Header.Get("Accept-Encoding")
+		answer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	program, _ := noting(t)
+	for name, ways := range map[string][]unisono.Way{"Connect": nil, "MCP": {unisono.OverMCP("/mcp")}} {
+		client, err := program.At(address, ways...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := keep(t.Context(), client, &structpb.Struct{}); connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Errorf("%s: %v", name, err)
+		}
+		if said := <-asked; strings.Contains(said, "gzip") {
+			t.Errorf("%s: it asks for %s", name, said)
+		}
+	}
+}
+
 // The largest is read, and one more byte is not.
 func TestAHugeCallIsRefused(t *testing.T) {
 	t.Parallel()

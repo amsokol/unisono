@@ -96,6 +96,20 @@ async fn a_zero_in_an_answer_is_told() {
     }
 }
 
+/// With gzip it would be longer.
+#[tokio::test]
+async fn a_short_answer_is_not_compressed() {
+    for form in FORMS {
+        let library = Library::open(form).await;
+        let asked = json!({ "title": "no such title" });
+        let call = library.http.post(library.address(FIND_BOOKS)).json(&asked);
+        let answer = call.header("accept-encoding", "gzip").send().await.unwrap();
+        assert_eq!(answer.status(), 200, "{form:?}");
+        assert_eq!(answer.headers().get("content-encoding"), None, "{form:?}");
+        assert_eq!(answer.json::<Value>().await.unwrap(), json!({}), "{form:?}");
+    }
+}
+
 #[tokio::test]
 async fn an_error_of_a_neighbour_becomes_one_of_the_own_contract() {
     for form in FORMS {

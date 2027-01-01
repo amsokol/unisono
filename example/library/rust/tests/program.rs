@@ -28,8 +28,9 @@ mod program {
     };
     use buffa::{Message as _, MessageName as _};
     use connectrpc::{
-        ConnectError, ErrorCode, ErrorDetail, Interceptor, Next, Protocol, RequestContext,
-        RequestHead, Response, Router, ServiceRequest, ServiceResult, Spec, async_trait,
+        CompressionRegistry, ConnectError, ErrorCode, ErrorDetail, Interceptor, Next, Protocol,
+        RequestContext, RequestHead, Response, Router, ServiceRequest, ServiceResult, Spec,
+        async_trait,
         client::{CallOptions, ClientConfig, HttpClient},
         interceptor::{UnaryRequest, UnaryResponse},
     };
@@ -1652,23 +1653,25 @@ mod program {
         }
     }
 
-    /// In memory it saves nothing, and takes time twice.
+    /// Between two programs the network is most often faster than gzip, and in memory there is none.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_answer_is_compressed_for_the_network_and_not_in_memory() {
-        let other = Running::start_set_beside(
-            |program| program.with_largest_message(48 << 20),
-            axum::Router::new(),
-        );
-        let other = other.await;
+    async fn a_neighbour_compresses_an_answer_only_when_the_program_asks_for_it() {
+        let large = |program: Program| program.with_largest_message(48 << 20);
+        let other = Running::start_set_beside(large, axum::Router::new()).await;
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores());
-        let program = program.unwrap().with_largest_message(48 << 20);
+        let program = large(program.unwrap());
         let logic = program.component(Arc::new(Logic).register(Router::new()));
+        let nearby = program.nearby(&logic.unwrap());
         let there = format!("http://{}", other.address).parse().unwrap();
-        for (how, neighbour, packed) in [
-            ("in memory", program.nearby(&logic.unwrap()), None),
-            ("over Connect", program.at(there).unwrap(), Some("gzip")),
+        let there = program.at(there).unwrap();
+        let asks = there.client(|to, config| {
+            BooksServiceClient::new(to, config.with_compression(CompressionRegistry::default()))
+        });
+        for (how, books, packed) in [
+            ("in memory", nearby.client(BooksServiceClient::new), None),
+            ("over Connect", there.client(BooksServiceClient::new), None),
+            ("over Connect, asked for", asks, Some("gzip")),
         ] {
-            let books = neighbour.client(BooksServiceClient::new);
             let asked = GetBookRequest::default().with_id("huge");
             let answer = books.get_book(asked).await.unwrap();
             let said = answer.headers().get(CONTENT_ENCODING);

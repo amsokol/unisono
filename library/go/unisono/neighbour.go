@@ -95,7 +95,8 @@ func (p *Program) At(address string, ways ...Way) (*connect.Client, error) {
 		transport := connectmcp.NewTransport(neighbours, strings.TrimSuffix(address, "/")+to.mcp, connectmcp.WithLargestAnswer(p.bounds.answerOverMCP()))
 		return connect.NewClient(transport, p.out(address, p.bounds.hold)), nil
 	}
-	transport := connecthttp.NewTransport(neighbours, address, p.bounds.codecs(), p.bounds.largest())
+	// Without a compressor it asks for no answer that is compressed: most networks between two programs are faster.
+	transport := connecthttp.NewTransport(neighbours, address, p.bounds.codecs(), p.bounds.largest(), connecthttp.WithCompressors())
 	return connect.NewClient(transport, p.out(address, nil)), nil
 }
 
@@ -111,8 +112,9 @@ func noNeighbour(address string) error {
 }
 
 // neighbours calls the components of other programs. That of Go itself would ask a proxy that the
-// environment names, go wherever an answer sends it, and keep two connections for the next call.
+// environment names, go wherever an answer sends it, ask for answers that are compressed, and keep two connections for
+// the next call.
 var neighbours = &http.Client{
-	Transport:     &http.Transport{MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second},
+	Transport:     &http.Transport{MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second, DisableCompression: true},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }

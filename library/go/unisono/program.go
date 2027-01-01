@@ -148,7 +148,7 @@ func (p *Program) Open(components ...*Component) (*http.ServeMux, error) {
 		return nil, err
 	}
 	routes := http.NewServeMux()
-	connecthttp.Mount(onlyMethods{p, routes}, open, p.bounds.codecs(), p.bounds.largest())
+	connecthttp.Mount(onlyMethods{p, routes}, open, p.bounds.codecs(), p.bounds.largest(), fromOneKiB())
 	for service := range p.methods.services() {
 		handle(routes, fmt.Sprintf("/%s/", service), http.HandlerFunc(p.refuse))
 	}
