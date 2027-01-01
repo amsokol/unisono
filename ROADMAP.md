@@ -31,7 +31,7 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
   - One counted in the log of all tests what only its own call should have written. Another wanted ten connections where `net/http` makes one more, once in thousands of calls, when it hears too late that a request is out.
   - `mise run protos` deleted the files before it wrote them anew. Now it touches only what is different, and puts a whole file in the place of the old one.
 
-- [ ] **`lint:breaking` names a package that has lost all its messages.** buf 1.76.0 compares them only when the package still has one, so it was silent when all of them went out of `unisono.mcp.v1` on trial.
+- [x] **`lint:breaking` names a package that has lost all its messages.** buf 1.76.0 compares them only when the package still has one, so it was silent when all of them went out of `unisono.mcp.v1` on trial.
 
 - [x] **The tests from outside see that a program waits for its subscribers.** Programs that stop without waiting passed them, because a letter is written at once. In the example the post takes its time now, when a test says so.
 

@@ -1,0 +1,19 @@
+edition = "2024";
+
+package refused.emptied.v1;
+
+message Shelf {
+  string name = 1;
+
+  message Place {
+    int32 number = 1;
+  }
+}
+
+message Book {
+  string title = 1;
+}
+
+enum Genre {
+  GENRE_UNSPECIFIED = 0;
+}

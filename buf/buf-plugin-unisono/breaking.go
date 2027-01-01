@@ -30,6 +30,13 @@ var (
 		breaks("UNISONO_EVENT_NO_DELETE", "Checks that an agent still hears of the events that it has subscribed to.", checkGoneEvent),
 		breaks("UNISONO_INPUT_LIMITS_NO_NARROWER", "Checks that a method still takes whatever it took.", checkNarrowerInput),
 		breaks("UNISONO_ANSWER_REQUIRED_NO_DELETE", "Checks that an answer still has what was always there.", checkGoneAnswer),
+		{
+			ID:          "UNISONO_PACKAGE_MESSAGES_NO_DELETE",
+			CategoryIDs: []string{breaking.ID},
+			Purpose:     "Checks that a package does not lose all its messages.",
+			Type:        check.RuleTypeBreaking,
+			Handler:     check.RuleHandlerFunc(checkEmptiedPackages),
+		},
 	}
 )
 
@@ -55,6 +62,36 @@ func breaks(id, purpose string, look func(is, was protoreflect.MethodDescriptor)
 			return err
 		}, checkutil.WithoutImports()),
 	}
+}
+
+// checkEmptiedPackages names a package that has lost all its messages. PACKAGE_MESSAGE_NO_DELETE of buf 1.76 compares them
+// only when the package still has one, and PACKAGE_NO_DELETE only looks for the package itself.
+func checkEmptiedPackages(_ context.Context, answer check.ResponseWriter, request check.Request) error {
+	now, then := map[protoreflect.FullName]protoreflect.FileDescriptor{}, map[protoreflect.FullName][]string{}
+	has := map[protoreflect.FullName]bool{}
+	for _, one := range request.FileDescriptors() {
+		file := one.ProtoreflectFileDescriptor()
+		now[file.Package()] = file
+		has[file.Package()] = has[file.Package()] || file.Messages().Len() > 0
+	}
+	for _, one := range request.AgainstFileDescriptors() {
+		file := one.ProtoreflectFileDescriptor()
+		for i := range file.Messages().Len() {
+			if !one.IsImport() {
+				then[file.Package()] = append(then[file.Package()], string(file.Messages().Get(i).Name()))
+			}
+		}
+	}
+	for name, messages := range then {
+		if file := now[name]; file != nil && !has[name] {
+			slices.Sort(messages)
+			answer.AddAnnotation(
+				check.WithMessagef("The package %q has lost all its messages: %s.", name, strings.Join(messages, ", ")),
+				check.WithDescriptor(file),
+			)
+		}
+	}
+	return nil
 }
 
 func checkFewerCallers(is, was protoreflect.MethodDescriptor) ([]string, error) {

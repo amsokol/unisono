@@ -43,3 +43,4 @@ Method "Renew" may break its callers: its permission was one for everything, and
 Method "Return" may break its callers: its permission was one on a book by id, and now one on a copy by id.
 Method "Look" may break its callers: an agent with the permission books.look found it in a list, and now needs books.see.
 Method "Watch" may break its callers: every agent found it in a list, and now needs books.watch.
+The package "refused.emptied.v1" has lost all its messages: Book, Shelf.

@@ -1,0 +1,7 @@
+edition = "2024";
+
+package refused.emptied.v1;
+
+enum Genre {
+  GENRE_UNSPECIFIED = 0;
+}

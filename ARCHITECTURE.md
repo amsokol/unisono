@@ -52,7 +52,8 @@ Others have written their code against a contract, so what has been released onl
 - an error that the method had, a tool that an agent had and an event that it had are still there;
 - whoever could call a method still can, and an agent that found it in a list still does: its permissions have the same names and are about the same. A method that names its first one breaks nobody here, because nobody can see what kept strangers away before;
 - a method takes whatever it took: no limit of its input is narrower or new, and no new field has to be there. How two patterns stand to each other, or a pattern and a longest length, nobody can see, so such a change is named too: it _may_ take less. So is the same limit in other words, such as `const` written as `in`;
-- what an answer always had, it still has: a field, one of several, a list that is not empty.
+- what an answer always had, it still has: a field, one of several, a list that is not empty;
+- a package has not lost all its messages: buf 1.76 compares them only when one is left.
 
 They do not say that a value in an answer may be longer or larger now, or one that was not there before, and they do not look into the predefined rules that an application has written for protovalidate.
 
