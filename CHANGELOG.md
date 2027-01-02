@@ -36,6 +36,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 - The contracts are held against 0.10.0 without the exception that the events needed, and the roadmap no longer asks for another word for a neighbour: it stays.
 - A test of a call that runs out of time holds on a busy machine too.
+- The description of an extension in Rust, and its skill, say how what it finds out around the work reaches a neighbour: by `unisono::knowing`.
 
 ## 0.10.0 - 2027-01-02
 

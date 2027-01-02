@@ -43,6 +43,7 @@ In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-exte
 In Rust alone:
 
 - **What has to happen always, after `next`.** When the caller hangs up, the rest of `intercept_unary` does not run. It belongs into `ended` of what `follow` gives, which hears of every end, once.
+- **What is found out around the work, put into the extensions of the call alone.** From `intercept_unary` it reaches the logic so, and no neighbour. For both it goes by `unisono::knowing(…, next.run(request))` too.
 
 In Go alone:
 

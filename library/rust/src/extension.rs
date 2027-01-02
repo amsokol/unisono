@@ -71,9 +71,10 @@ pub trait Extension: Interceptor {
     }
 
     /// Adds headers to a call that goes out to a neighbour. The call that is answered with it is
-    /// known by what the interceptors have put into its extensions, and by what
-    /// [`knowing`](crate::knowing) adds. When something has to be fetched for it, the time for that is
-    /// a part of the time of the call.
+    /// known by what stood in its extensions when its work began, from `intercept_head`, and by what
+    /// [`knowing`](crate::knowing) adds. What `intercept_unary` puts into the extensions is for the logic
+    /// alone: a neighbour gets it by `knowing(…, next.run(request))`. When something has to be fetched for
+    /// it, the time for that is a part of the time of the call.
     ///
     /// # Errors
     ///
