@@ -76,6 +76,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The skill for contracts says that who opens a stream is looked at only once, and how whoever opens one to people gives it an end. ROADMAP.md keeps the case in which their rights are asked for again while it lasts.
 - Rules for the work here: before a release the dependencies are brought up to date.
 - The newest versions of crates, tools and mise for the workflows that are at least two days old.
+- The tests of a neighbour that goes and comes back keep its address for themselves meanwhile: another program could take it, and then they failed.
 
 ## 0.9.2 - 2026-12-31
 

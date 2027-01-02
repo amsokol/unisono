@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"runtime"
@@ -202,6 +203,21 @@ type far struct {
 	address string
 	// stop ends when the program has ended.
 	stop func()
+}
+
+// ofItsOwn is an address that nobody takes while its program is away. Whoever asks the system for a free port, as all other
+// tests do, gets one of 32768 or more.
+func ofItsOwn(t *testing.T) string {
+	t.Helper()
+	for range 100 {
+		address := "127.0.0.1:" + strconv.Itoa(20_000+rand.N(5000))
+		if network, err := new(net.ListenConfig).Listen(t.Context(), "tcp", address); err == nil {
+			_ = network.Close()
+			return address
+		}
+	}
+	t.Fatal("no port is free")
+	return ""
 }
 
 func answers(t *testing.T, at string, program *unisono.Program) far {
@@ -944,7 +960,7 @@ func TestANeighbourThatDoesNotBeginIsAskedAgain(t *testing.T) {
 // A program is away for a while, and another one comes to its address.
 func TestANeighbourThatComesBackIsHeardAgain(t *testing.T) {
 	t.Parallel()
-	first, here := answers(t, "127.0.0.1:0", library(t)), library(t)
+	first, here := answers(t, ofItsOwn(t), library(t)), library(t)
 	t.Cleanup(func() { finished(t, here) })
 	kept := map[string]*inbox{}
 	for how, ways := range byNetwork() {

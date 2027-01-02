@@ -830,6 +830,15 @@ mod subscribing {
         assert_eq!(warnings[0]["code"], "resource_exhausted");
     }
 
+    /// An address that nobody takes while its program is away. Whoever asks the system for a free port, as
+    /// all other tests do, gets one of 32768 or more.
+    fn of_its_own() -> String {
+        let begin = std::process::id() % 5000;
+        let all = (0..100).map(|nth| format!("127.0.0.1:{}", 25_000 + (begin + nth) % 5000));
+        let mut free = all.filter(|address| std::net::TcpListener::bind(address).is_ok());
+        free.next().expect("no port is free")
+    }
+
     /// A program is away for a while, and another one comes to its address.
     #[test]
     fn a_neighbour_that_comes_back_is_heard_again() {
@@ -838,8 +847,8 @@ mod subscribing {
             return runtime.block_on(async {
                 let (first, second, here) = (with(vec![]), with(vec![]), with(vec![]));
                 let (shelf_of_first, component) = shelf(&first);
-                let there = There::open(&first, component, "127.0.0.1:0").await;
-                let address = there.address.to_string();
+                let address = of_its_own();
+                let there = There::open(&first, component, &address).await;
                 let ways = there.ways(&here);
                 let kept = ways.each_ref().map(|_| Arc::new(Inbox::default()));
                 for ((_, to), kept) in ways.iter().zip(&kept) {
