@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- The gate compiles the code and the tests for Windows too, on any system: `mise run lint:windows`. What does not compile there is found before a commit, and not only by a release.
+
 ## 0.10.1 - 2027-01-02
 
 ### Added

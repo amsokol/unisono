@@ -33,9 +33,9 @@ protoc-gen-connect-rust = "github:connectrpc/connect-rust"
 protoc-gen-protovalidate-buffa = "github:mathematic-inc/protovalidate-buffa"
 
 [tools]
-# Rust, with the components that the gate runs.
+# Rust, with the components that the gate runs, and with Windows, for which it checks the code.
 cargo-deny = "latest"
-rust = { version = "latest", profile = "minimal", components = "clippy,rustfmt" }
+rust = { version = "latest", profile = "minimal", components = "clippy,rustfmt", targets = "x86_64-pc-windows-msvc" }
 
 # The contracts: buf, and what it runs. An exact version is not held by minimum_release_age:
 # check its age when you set it.
@@ -126,6 +126,10 @@ run = "python scripts/mise/test_outside.py"
 [tasks."lint:rust"]
 description = "Lint the Rust code with clippy"
 run = "cargo clippy --workspace --all-targets --locked"
+
+[tasks."lint:windows"]
+description = "Fail when the code or a test does not compile for Windows, on any system"
+run = "python scripts/mise/lint_windows.py"
 
 [tasks."test:rust"]
 description = "Run the Rust tests"
@@ -227,6 +231,7 @@ depends = [
   "lint:proto",
   "lint:python",
   "lint:rust",
+  "lint:windows",
   "lint:words",
   "secrets",
   "test:application",

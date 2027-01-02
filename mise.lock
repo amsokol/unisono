@@ -530,6 +530,7 @@ specifiers = ["latest"]
 [tools.rust.options]
 components = "clippy,rustfmt"
 profile = "minimal"
+targets = "x86_64-pc-windows-msvc"
 
 [[tools.shellcheck]]
 version = "0.12.0"

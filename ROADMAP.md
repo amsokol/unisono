@@ -56,7 +56,7 @@ Each task is for Go and Rust, and ends with a commit of its own. The skills chan
 
 ### 13. The gate sees what breaks on Windows alone
 
-- [ ] **The code is checked for Windows on every machine.** A test that only Unix has left names behind that nobody uses on Windows, and there that is an error. It stopped the releases 0.3.0 and 0.10.0. Found on 2027-01-02.
+- [x] **The code is checked for Windows on every machine.** A test that only Unix has left names behind that nobody uses on Windows, and there that is an error. It stopped the releases 0.3.0 and 0.10.0. Found on 2027-01-02.
   - **Proposed:** `cargo check --all-targets` for `x86_64-pc-windows-msvc`, and `GOOS=windows go vet ./...`, in the gate. Nothing is linked, so it needs no Windows. One crate wants a compiler of C all the same, and a script in Python that writes empty files is enough for it. Tried on the code of 0.10.0: it finds that error.
   - **It sees no test that fails on Windows,** only code that does not compile. Those the release still finds.
 
