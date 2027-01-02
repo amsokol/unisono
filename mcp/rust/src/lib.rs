@@ -14,11 +14,14 @@ mod events;
 mod input;
 mod panic;
 mod server;
+mod streams;
 mod tasks;
 mod visible;
 
 pub use client::McpTransport;
 pub use server::{LARGEST_MESSAGE, Server, ToolError};
+#[doc(hidden)]
+pub use streams::Streams;
 pub use visible::Visible;
 
 /// The key in `_meta` under which the description of a tool names its method, and so does the call of

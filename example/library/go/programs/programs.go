@@ -122,7 +122,9 @@ func Open(name string, arguments *Arguments, written *journal.Journal, extension
 	program, err := unisono.NewProgram(name, version,
 		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract(), lettersv1.UnisonoContract()},
 		// The rights behind the check, so that nobody is asked about a book whose number is none.
-		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck(), rights))
+		append(extensions, unisono.LogCalls(), signIn, written, unisono.InputCheck(), rights),
+		// An agent may ask for the events, or keep a connection open and hear of them.
+		unisono.WithEventStreams(100))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -17,6 +17,8 @@ mod protocols;
 #[cfg(test)]
 mod rights;
 #[cfg(test)]
+mod streams;
+#[cfg(test)]
 mod telemetry;
 #[cfg(test)]
 mod tokens;

@@ -38,7 +38,7 @@ Each task is for Go and Rust, and ends with a commit of its own. The skills chan
 
 ### 6. An agent hears over a stream
 
-- [ ] **`events/stream` of [MCP](https://modelcontextprotocol.io/extensions/events/overview):** the agent keeps a connection open, and the events come into it. The interface was approved on 2027-01-02.
+- [x] **`events/stream` of [MCP](https://modelcontextprotocol.io/extensions/events/overview):** the agent keeps a connection open, and the events come into it. The interface was approved on 2027-01-02.
   - **The program asks in place of the agent,** and keeps nothing: the mark goes with each message, so the agent comes again with it at any copy. The first question comes before the stream opens, so whoever may not hear gets an ordinary error.
   - **When the token has run out,** the stream ends, and the agent comes again with a new one. When a right is taken away, it is told so first.
   - **Streams stand back behind ordinary calls.** One takes no place of a call, each of its questions takes one only when it is free, and all of them together no more than a quarter. They are counted apart from the streams of components. There is no limit for each caller, so one may take them all. Whoever comes above the limit gets the error that the specification has for it, `ResourceExhausted`.
@@ -55,7 +55,7 @@ Each task is for Go and Rust, and ends with a commit of its own. The skills chan
 ### 7. An event has a name for people
 
 - [ ] _Show first:_ **a contract gives an event a title,** beside its name in `(unisono.mcp.v1.event)`. MCP has [`title`](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx) for it, and a client that gets none shows the `name`, such as `order.decided`. We write none.
-  - **Look first whether Claude Code shows it at all,** where a person allows a subscription. Seen once, on 2026-12-30, that window had the name of the event, that of the server, a line by Claude itself and the fields with their values. If it does not show a title, this waits until it does.
+  - **It waits until Claude Code shows it,** where a person allows a subscription. Version 2.1.358, tried on 2027-01-02 with a title, does not: that window has the name of the event, that of the server, a line by Claude itself and the fields with their values.
 
   **Done when** a person reads the title in that window, and an event without one is described as it is now.
 
@@ -143,7 +143,7 @@ Claude Code is the measure for MCP: what it can take from a server, we want to g
 | Sign-in: the server says where | yes | |
 | What the server is about, `instructions`: at the start it sees only this and the names of the tools | yes, from the comment above a service | |
 | Long work, [tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | yes, from `goes_on_in` in the contract | |
-| What has happened, [events](https://modelcontextprotocol.io/extensions/events/overview): a trial there, switched on with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` | yes, from `event` in the contract, when the agent asks for it | |
+| What has happened, [events](https://modelcontextprotocol.io/extensions/events/overview): a trial there, switched on with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` | yes, from `event` in the contract: the agent asks for it, or hears it over a stream when the program lets it | |
 | A question to the person in the middle of a call | no | when an application needs it; a task can ask in the same way. An approval on a page is such a question, and not a word on how the work stands: whoever wants it through a task looks first at its state `input_required` and at the [question that opens an address](https://modelcontextprotocol.io/specification/latest/client/elicitation), elicitation in the mode URL. Until then a tool answers with the address at once, and an event tells what the person has decided |
 | A tool for which the person is asked every time | no | when an application needs it; an approval on a page of its own is safer |
 | Resources by `@`, prompts by `/` | no | not without a real case: methods give the same |

@@ -11,7 +11,7 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use tower::{ServiceExt as _, service_fn};
 
-use crate::{Server, ToolError};
+use crate::{Server, Streams, ToolError};
 
 /// The calls that came to the component, each with the path, the input and the headers. An input that
 /// is no JSON is null.
@@ -20,6 +20,19 @@ pub type Calls = Arc<Mutex<Vec<(String, Value, HeaderMap)>>>;
 /// A server with this description and these methods. The component gives a status and an answer for the
 /// path and the input of a call.
 pub fn server<Answers>(
+    description: &Value,
+    methods: &[&str],
+    answers: Answers,
+) -> Result<(Router, Calls), ToolError>
+where
+    Answers: Fn(&str, &Value) -> (u16, Value) + Send + Sync + 'static,
+{
+    with_streams(None, description, methods, answers)
+}
+
+/// The same, and its agents may hear events over streams.
+pub fn with_streams<Answers>(
+    streams: Option<Arc<dyn Streams>>,
     description: &Value,
     methods: &[&str],
     answers: Answers,
@@ -45,6 +58,10 @@ where
     });
     let methods = methods.iter().map(|path| &path[1..]);
     let server = Server::new("test", "0.0.0");
+    let server = match streams {
+        Some(streams) => server.with_event_streams(streams),
+        None => server,
+    };
     let server = server.with_service(&description.to_string(), methods, service)?;
     Ok((server.into_router(), calls))
 }
@@ -67,9 +84,24 @@ pub async fn send_as(
     version: &str,
     method: &str,
     names: &[&str],
-    mut params: Value,
+    params: Value,
     extensions: &[&str],
 ) -> (StatusCode, Value) {
+    let call = message(version, method, names, params, extensions);
+    let answer = routes.clone().oneshot(call).await.unwrap();
+    let status = answer.status();
+    let answer = answer.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&answer).unwrap())
+}
+
+/// A message as such an agent sends it.
+pub fn message(
+    version: &str,
+    method: &str,
+    names: &[&str],
+    mut params: Value,
+    extensions: &[&str],
+) -> Request<Body> {
     let can = extensions
         .iter()
         .map(|name| ((*name).to_owned(), json!({})));
@@ -91,11 +123,7 @@ pub async fn send_as(
     let call = names
         .iter()
         .fold(call, |call, name| call.header("mcp-name", *name));
-    let call = call.body(Body::from(message.to_string())).unwrap();
-    let answer = routes.clone().oneshot(call).await.unwrap();
-    let status = answer.status();
-    let answer = answer.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&answer).unwrap())
+    call.body(Body::from(message.to_string())).unwrap()
 }
 
 pub const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";

@@ -26,6 +26,7 @@ use http::{
     request::Parts,
 };
 use http_body_util::BodyExt as _;
+use jiff::Timestamp;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -49,9 +50,10 @@ use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
 use crate::{
     ERROR, GOES_ON, METHOD, TRACE,
-    events::{self, BY_POLL, Event, Poll},
+    events::{self, BY_POLL, BY_STREAM, Event, News, Poll},
     input::unknown_field,
     panic::whole,
+    streams::{self, Stream, Streams},
     tasks::{GoesOn, Id},
     visible::Visible,
 };
@@ -90,6 +92,8 @@ pub struct Server {
     goes_on: HashMap<String, GoesOn>,
     /// In the order in which they were given.
     events: Vec<Event>,
+    /// Without them an agent can only ask for the events.
+    streams: Option<Arc<dyn Streams>>,
     /// Every method by its path, also one that is no tool.
     methods: HashMap<String, Methods>,
     largest_message: usize,
@@ -104,7 +108,7 @@ struct Told {
 }
 
 /// What answers the calls of Connect.
-type Methods = BoxCloneSyncService<Request, Response, Infallible>;
+pub type Methods = BoxCloneSyncService<Request, Response, Infallible>;
 
 impl Server {
     /// A server without tools, with the name and the version that it gives of itself.
@@ -117,6 +121,7 @@ impl Server {
             paths: HashMap::new(),
             goes_on: HashMap::new(),
             events: Vec::new(),
+            streams: None,
             methods: HashMap::new(),
             largest_message: LARGEST_MESSAGE,
         }
@@ -127,6 +132,14 @@ impl Server {
     #[must_use]
     pub const fn with_largest_message(mut self, bytes: usize) -> Self {
         self.largest_message = bytes;
+        self
+    }
+
+    /// Lets agents hear events over a stream too, `events/stream`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_event_streams(mut self, streams: Arc<dyn Streams>) -> Self {
+        self.streams = Some(streams);
         self
     }
 
@@ -240,6 +253,14 @@ impl Server {
         Ok(self)
     }
 
+    /// In which ways an agent hears of an event.
+    fn ways(&self) -> &'static [&'static str] {
+        match self.streams {
+            Some(_) => &[BY_POLL, BY_STREAM],
+            None => &[BY_POLL],
+        }
+    }
+
     fn event(&self, name: &str) -> Option<&Event> {
         self.events.iter().find(|event| event.name == name)
     }
@@ -251,6 +272,8 @@ impl Server {
         let config = StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
             .with_json_response(true)
+            // A stream says by itself that it is alive, and where it has got to.
+            .with_sse_keep_alive(None)
             .with_max_request_body_bytes(largest)
             // Which names the server is reached by, only the proxies before it know. What the
             // check of them is for, a page in a browser that calls a server on the same machine,
@@ -451,18 +474,44 @@ impl ServerHandler for Handler {
         request: CustomRequest,
         context: RequestContext<RoleServer>,
     ) -> Result<CustomResult, ErrorData> {
+        match self.hears(request, context).await? {
+            Heard::Answer(answer) => Ok(CustomResult::new(answer)),
+            // It may last for days, and what the agent has sent is gone by now.
+            Heard::Stream(begun) => {
+                let (stream, first) = *begun;
+                Ok(stream.go_on(first).await)
+            }
+        }
+    }
+}
+
+/// What becomes of a question for events.
+enum Heard {
+    Answer(Value),
+    /// A stream that has begun, and what is the first to come into it.
+    Stream(Box<(Stream, News)>),
+}
+
+impl Handler {
+    /// Answers a message about events, or begins a stream.
+    async fn hears(
+        &self,
+        request: CustomRequest,
+        context: RequestContext<RoleServer>,
+    ) -> Result<Heard, ErrorData> {
         let CustomRequest { method, params, .. } = request;
         let delivery = match &*method {
             _ if self.0.events.is_empty() || is_older(&context) => None,
             "events/list" => {
                 let method = |event: &Event| vec![event.method.clone()];
                 let events = shown(&self.0.events, method, &context).await?;
-                let events: Vec<_> = events.into_iter().map(|event| event.described).collect();
+                let ways = self.0.ways();
+                let events: Vec<_> = events.into_iter().map(|event| event.told(ways)).collect();
                 let all = json!({ "resultType": "complete", "events": events });
-                return Ok(CustomResult::new(all));
+                return Ok(Heard::Answer(all));
             }
             "events/poll" => Some(BY_POLL),
-            "events/stream" => Some("push"),
+            "events/stream" => Some(BY_STREAM),
             "events/subscribe" | "events/unsubscribe" => Some("webhook"),
             _ => None,
         };
@@ -479,17 +528,26 @@ impl ServerHandler for Handler {
             return Err(ErrorData::header_mismatch(why, None));
         }
         let event = self.0.event(name).ok_or_else(events::unknown)?;
-        if delivery != BY_POLL {
+        if !self.0.ways().contains(&delivery) {
             return Err(events::unsupported(delivery));
         }
         let poll = Poll::deserialize(&params);
         let poll = poll.map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
-        let answer = self.poll(event, &poll, &context).await?;
-        Ok(CustomResult::new(answer))
+        let service = self.0.methods.get(&event.method);
+        let service = service.ok_or_else(events::unknown)?;
+        let oldest = poll.oldest();
+        let streams = self.0.streams.as_ref().filter(|_| delivery == BY_STREAM);
+        let Some(streams) = streams else {
+            let told = first(service, event, &poll, oldest, &context).await?;
+            return Ok(Heard::Answer(told.answer()));
+        };
+        let quiet = streams::quiet(&params)?;
+        // Whoever may not hear of it is told so before there is a stream.
+        let told = first(service, event, &poll, oldest, &context).await?;
+        let stream = Stream::begin(streams, (service, event), (poll, oldest), quiet, context)?;
+        Ok(Heard::Stream(Box::new((stream, told))))
     }
-}
 
-impl Handler {
     /// What the services say of themselves of which whoever asks gets to see something.
     async fn instructions(
         &self,
@@ -499,44 +557,21 @@ impl Handler {
         let about: Vec<_> = about.into_iter().map(|told| told.instructions).collect();
         Ok((!about.is_empty()).then(|| about.join("\n\n")))
     }
+}
 
-    /// Asks the method what has happened since the cursor.
-    async fn poll(
-        &self,
-        event: &Event,
-        poll: &Poll,
-        context: &RequestContext<RoleServer>,
-    ) -> Result<Value, ErrorData> {
-        let path = &event.method;
-        let service = self.0.methods.get(path).ok_or_else(events::unknown)?;
-        let arguments = poll.arguments.as_ref();
-        let wrong = arguments.and_then(|chosen| unknown_field(&event.input_schema, chosen));
-        let ask = |after| {
-            let input = poll.question(event, after);
-            ask_exactly(service, path, input, wrong.clone(), context)
-        };
-        let mut after = poll.cursor.as_deref();
-        let mut answer = ask(after).await;
-        if after.is_some()
-            && let Err(error) = &answer
-            && error.code == ErrorCode::OutOfRange
-        {
-            // Nobody knows any more what came after it. So the client goes on from now.
-            after = None;
-            answer = ask(after).await;
-        }
-        let answer = answer.map_err(|error| match error.code {
-            ErrorCode::PermissionDenied => events::forbidden(text(&error)),
-            // What the agent has chosen by is not there, or is not good.
-            ErrorCode::NotFound | ErrorCode::InvalidArgument => {
-                ErrorData::invalid_params(text(&error), None)
-            }
-            // The client asks again, and perhaps it is told then.
-            _ => ErrorData::internal_error(text(&error), None),
-        })?;
-        let told = poll.told(event, after, answer);
-        told.map_err(|why| ErrorData::internal_error(why, None))
-    }
+/// Asks the method in the name of whoever has sent the message what has happened since the cursor.
+async fn first(
+    service: &Methods,
+    event: &Event,
+    poll: &Poll,
+    oldest: Option<Timestamp>,
+    context: &RequestContext<RoleServer>,
+) -> Result<News, ErrorData> {
+    let arguments = poll.arguments.as_ref();
+    let wrong = arguments.and_then(|chosen| unknown_field(&event.input_schema, chosen));
+    let ask = |input| ask_exactly(service, &event.method, input, wrong.clone(), context);
+    let told = poll.ask(event, oldest, ask).await;
+    told.map_err(ErrorData::from)
 }
 
 /// Those of all of which whoever asks gets to see a method.
@@ -645,7 +680,7 @@ async fn ask(
 
 /// Calls the method as a client of Connect would. What layers have put into the extensions of the
 /// request goes along, as it does over the other protocols.
-async fn answer(
+pub async fn answer(
     service: &Methods,
     path: &str,
     input: String,
@@ -679,7 +714,7 @@ async fn answer(
     Err(error)
 }
 
-fn extensions(asked: Option<&Parts>) -> Extensions {
+pub fn extensions(asked: Option<&Parts>) -> Extensions {
     let mut extensions = asked.map_or_else(Extensions::new, |asked| asked.extensions.clone());
     // These are for the message of MCP alone.
     extensions.remove::<Refused>();
@@ -688,7 +723,7 @@ fn extensions(asked: Option<&Parts>) -> Extensions {
 }
 
 /// The headers that came, without those that speak of the message of MCP itself.
-fn headers(sent: Option<&HeaderMap>) -> HeaderMap {
+pub fn headers(sent: Option<&HeaderMap>) -> HeaderMap {
     let mut headers = sent.cloned().unwrap_or_default();
     for of_the_message in [ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH] {
         headers.remove(of_the_message);
@@ -725,7 +760,7 @@ fn told(error: &ConnectError) -> CallToolResult {
 }
 
 /// `not_found (ORDER_NOT_FOUND): There is no order with this number.`
-fn text(error: &ConnectError) -> String {
+pub fn text(error: &ConnectError) -> String {
     let mut text = error.code.as_str().to_owned();
     if let Some(reason) = reason(error) {
         text = format!("{text} ({reason})");

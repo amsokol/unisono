@@ -13,7 +13,7 @@ use crate::{
     programs::{FORMS, Form, Library, Reply},
 };
 
-const RETURNED: &str = "book.returned";
+pub const RETURNED: &str = "book.returned";
 const WRITTEN: &str = "letter.written";
 
 const BACK: &str = "SUBJECT_BOOK_IS_BACK";
@@ -246,7 +246,7 @@ async fn an_agent_hears_of_the_book_that_its_person_waits_for() {
         assert_eq!(told(&all), ["dracula", RARE], "{form:?}");
 
         let unknown = json!({ "cursor": null, "arguments": { "bookId": "no-such-book" } });
-        let unknown = refused(&library, &anna, RETURNED, unknown).await;
+        let unknown = refused(&library, &anna, "events/poll", RETURNED, unknown).await;
         let said = unknown.to_string();
         assert!(said.contains("BOOK_NOT_FOUND"), "{form:?}: {said}");
     }

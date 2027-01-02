@@ -27,7 +27,9 @@ type Program struct {
 	places        *places
 	// streams are the places of those who listen from outside.
 	streams *places
-	ends    ends
+	// agents has room for as many as may hear events over a stream.
+	agents chan struct{}
+	ends   ends
 	// serving counts the addresses at which it answers.
 	serving atomic.Int64
 }
@@ -78,6 +80,7 @@ func NewProgram(name, version string, contracts []Contract, extensions []Extensi
 			return nil, err
 		}
 	}
+	program.places.asking = make(chan struct{}, max(1, cap(program.places.free)/forAgents))
 	return program, nil
 }
 

@@ -25,25 +25,26 @@ const (
 	limitKey = "io.github.amsokol.unisono/limit"
 	// ofEvents is the name of the extension of MCP.
 	ofEvents = "io.modelcontextprotocol/events"
-	// nextPoll is after how many milliseconds a client asks again. A person who waits for the news still finds it quick,
-	// and a component has a question of each subscription only so often.
-	nextPoll = 5000
-	// byPoll is the one way to hear of an event that is built, as MCP calls it. The description does not say it, for it
-	// is the same for each event.
-	byPoll = "poll"
+	// pollAgain is after how long a client asks again. A person who waits for the news still finds it quick, and a component
+	// has a question of each subscription only so often.
+	pollAgain = 5 * time.Second
+	// byPoll and byStream are the ways in which an agent hears of an event, as MCP calls them: it asks, or the server asks
+	// in its place and keeps a connection open. The description does not say them, for they are the same for each event.
+	byPoll, byStream = "poll", "push"
 )
 
 // The errors that MCP has for events.
 const (
 	codeNoSuchEvent  = -32023
 	codeForbidden    = -32024
+	codeExhausted    = -32025
 	codeNoSuchManner = -32026
 )
 
 // An event is one as its description tells it.
 type event struct {
-	// All of it, for `events/list`.
-	described json.RawMessage
+	// All of it, for `events/list`. What stands inside stays as it is written: a schema has the order of the contract.
+	described map[string]json.RawMessage
 	name      string
 	// What an agent can choose by.
 	input *schema
@@ -53,8 +54,7 @@ type event struct {
 	limit uint32
 }
 
-// readEvent reads what protoc-gen-unisono has written, or says why it is not that, and adds in which ways an agent can
-// hear of it.
+// readEvent reads what protoc-gen-unisono has written, or says why it is not that.
 func readEvent(described json.RawMessage) (*event, error) {
 	var read struct {
 		Name        string                     `json:"name"`
@@ -78,14 +78,7 @@ func readEvent(described json.RawMessage) (*event, error) {
 	case json.Unmarshal(read.Meta[limitKey], &one.limit) != nil || one.limit == 0:
 		return refused(read.Name + " does not say how many come")
 	}
-	// What stands inside stays as it is written: a schema has the order of the contract.
-	var all map[string]json.RawMessage
-	if err := json.Unmarshal(described, &all); err != nil {
-		return refused(err.Error())
-	}
-	all["delivery"] = json.RawMessage(`["` + byPoll + `"]`)
-	var err error
-	if one.described, err = json.Marshal(all); err != nil {
+	if err := json.Unmarshal(described, &one.described); err != nil {
 		return refused(err.Error())
 	}
 	return one, nil
@@ -96,7 +89,7 @@ func readEvent(described json.RawMessage) (*event, error) {
 func (o *offer) addEvents(to *mcp.Server) error {
 	var failed []error
 	for method, manner := range map[string]string{
-		"events/list": "", "events/poll": byPoll, "events/stream": "push", "events/subscribe": "webhook", "events/unsubscribe": "webhook",
+		"events/list": "", "events/poll": byPoll, "events/stream": byStream, "events/subscribe": "webhook", "events/unsubscribe": "webhook",
 	} {
 		failed = append(failed, mcp.AddReceivingCustomMethod(to, method, func(ctx context.Context, _ *mcp.ServerSession, asked *params) (*answer, error) {
 			switch {
@@ -105,7 +98,7 @@ func (o *offer) addEvents(to *mcp.Server) error {
 			case manner == "":
 				return o.listEvents(ctx)
 			default:
-				return o.pollEvent(ctx, asked, manner)
+				return o.tellEvent(ctx, asked, manner)
 			}
 		}))
 	}
@@ -117,14 +110,28 @@ func (o *offer) listEvents(ctx context.Context) (*answer, error) {
 	if err != nil {
 		return nil, err
 	}
-	all := make([]json.RawMessage, 0, len(seen))
+	all := make([]map[string]any, 0, len(seen))
 	for _, one := range seen {
-		all = append(all, one.described)
+		told := map[string]any{}
+		for name, value := range one.described {
+			told[name] = value
+		}
+		told["delivery"] = waysOf(ctx)
+		all = append(all, told)
 	}
 	return complete(map[string]any{"events": all}), nil
 }
 
-func (o *offer) pollEvent(ctx context.Context, asked *params, manner string) (*answer, error) {
+// waysOf gives the ways in which whoever has sent the message can hear of an event.
+func waysOf(ctx context.Context) []string {
+	if eventStreamsOf(ctx) == nil {
+		return []string{byPoll}
+	}
+	return []string{byPoll, byStream}
+}
+
+// tellEvent answers what has happened, and lets a stream begin with that.
+func (o *offer) tellEvent(ctx context.Context, asked *params, manner string) (*answer, error) {
 	name, err := asked.about(ctx, "name", "the name of the event")
 	if err != nil {
 		return nil, err
@@ -133,7 +140,7 @@ func (o *offer) pollEvent(ctx context.Context, asked *params, manner string) (*a
 	if at < 0 {
 		return nil, &jsonrpc.Error{Code: codeNoSuchEvent, Message: "There is no such event.", Data: json.RawMessage(`{"kind":"event"}`)}
 	}
-	if manner != byPoll {
+	if !slices.Contains(waysOf(ctx), manner) {
 		return nil, &jsonrpc.Error{
 			Code: codeNoSuchManner, Message: "The event is not delivered in this way. events/list says in which it is.",
 			Data: json.RawMessage(`{"feature":"deliveryMode","value":"` + manner + `"}`),
@@ -143,25 +150,25 @@ func (o *offer) pollEvent(ctx context.Context, asked *params, manner string) (*a
 	if err != nil {
 		return nil, err
 	}
-	after := from.cursor
-	said, refused := from.ask(ctx, o, after)
-	if after != nil && refused != nil && refused.Code() == connect.CodeOutOfRange {
-		// Nobody knows any more what came after it. So the client goes on from now.
-		after = nil
-		said, refused = from.ask(ctx, o, after)
+	quiet, err := readQuiet(asked)
+	if manner == byPoll {
+		quiet, err = 0, nil
 	}
-	if refused == nil {
-		return from.told(after, said)
+	if err != nil {
+		return nil, err
 	}
-	switch refused.Code() { //nolint:exhaustive // Of all others the client asks again, and perhaps it is told then.
-	case connect.CodePermissionDenied:
-		return nil, &jsonrpc.Error{Code: codeForbidden, Message: text(refused)}
-	case connect.CodeNotFound, connect.CodeInvalidArgument:
-		// What the agent has chosen by is not there, or is not good.
-		return nil, invalid(text(refused))
-	default:
-		return nil, broken(text(refused))
+	// Whoever may not hear of it is told so before there is a stream.
+	said, why := from.ask(ctx, o)
+	if why != nil {
+		return nil, why.told()
 	}
+	if refused, held := ctx.Value(refusalKey{}).(*refusal); manner == byStream && held {
+		// The answer of the SDK is thrown away: see refuseStrangers.
+		refused.goesOn(&stream{
+			of: o, streams: eventStreamsOf(ctx), poll: *from, quiet: quiet, first: said, header: senderOf(ctx).header.Clone(),
+		})
+	}
+	return said.answer(), nil
 }
 
 // A poll is one question of a client for what has happened.
@@ -204,8 +211,23 @@ func readPoll(of *event, asked *params) (*poll, error) {
 	return from, nil
 }
 
-// ask asks the method what has happened after this mark.
-func (p *poll) ask(ctx context.Context, of *offer, after *string) (json.RawMessage, *connect.Error) {
+// ask asks the method what has happened since the cursor.
+func (p *poll) ask(ctx context.Context, of *offer) (*news, *unanswered) {
+	after := p.cursor
+	said, refused := p.askAfter(ctx, of, after)
+	if after != nil && refused != nil && refused.Code() == connect.CodeOutOfRange {
+		// Nobody knows any more what came after it. So the client goes on from now.
+		after = nil
+		said, refused = p.askAfter(ctx, of, after)
+	}
+	if refused != nil {
+		return nil, &unanswered{refused.Code(), text(refused)}
+	}
+	return p.told(after, said)
+}
+
+// askAfter asks the method what has happened after this mark.
+func (p *poll) askAfter(ctx context.Context, of *offer, after *string) (json.RawMessage, *connect.Error) {
 	input := maps.Clone(p.chosen)
 	if input == nil {
 		input = map[string]json.RawMessage{}
@@ -234,9 +256,9 @@ func (p *poll) ask(ctx context.Context, of *offer, after *string) (json.RawMessa
 // told gives what the method has answered, for the client. After is where it was asked to go on: when that is not where
 // the client was, the client has missed something. It says why, when the answer is not what the contract promises: an
 // event that was passed over nobody would ever hear of.
-func (p *poll) told(after *string, said json.RawMessage) (*answer, error) {
-	without := func(what string) (*answer, error) {
-		return nil, broken(p.method + " has answered without " + what + ".")
+func (p *poll) told(after *string, said json.RawMessage) (*news, *unanswered) {
+	without := func(what string) (*news, *unanswered) {
+		return nil, &unanswered{connect.CodeInternal, p.method + " has answered without " + what + "."}
 	}
 	cursor := at(said, "mark")
 	if cursor == "" {
@@ -260,8 +282,12 @@ func (p *poll) told(after *string, said json.RawMessage) (*answer, error) {
 	if len(all) > int(p.most) {
 		return without("heeding limit")
 	}
-	isMissing := after != p.cursor
-	events := make([]map[string]any, 0, len(all))
+	found := &news{
+		events: make([]map[string]any, 0, len(all)), before: cursor, cursor: cursor, truncated: after != p.cursor, hasMore: len(all) == int(p.most),
+	}
+	if after != nil {
+		found.before = *after
+	}
 	for _, one := range all {
 		id, happened := at(one, "eventId"), at(one, "happenedAt")
 		if id == "" {
@@ -275,12 +301,52 @@ func (p *poll) told(after *string, said json.RawMessage) (*answer, error) {
 			return without("a time")
 		}
 		if when.Before(p.oldest) {
-			isMissing = true
+			found.truncated = true
 			continue
 		}
-		events = append(events, map[string]any{"eventId": id, "name": p.name, "timestamp": happened, "data": one})
+		found.events = append(found.events, map[string]any{"eventId": id, "name": p.name, "timestamp": happened, "data": one})
 	}
+	return found, nil
+}
+
+// The news are what a client hears of one answer of the method.
+type news struct {
+	events []map[string]any
+	// Where it stands before these events, and where behind all of them.
+	before, cursor string
+	// Something that it has not heard of is not among them.
+	truncated bool
+	// The method has given as many as it was asked for.
+	hasMore bool
+}
+
+// answer is the one to `events/poll`.
+func (n *news) answer() *answer {
 	return complete(map[string]any{
-		"events": events, "cursor": cursor, "truncated": isMissing, "hasMore": len(all) == int(p.most), "nextPollMs": nextPoll,
-	}), nil
+		"events": n.events, "cursor": n.cursor, "truncated": n.truncated, "hasMore": n.hasMore, "nextPollMs": pollAgain.Milliseconds(),
+	})
+}
+
+// A question is unanswered by an error of the method, or by an answer that is not what the contract promises.
+type unanswered struct {
+	code connect.Code
+	why  string
+}
+
+// isForGood tells whether whoever asks again hears the same.
+func (u *unanswered) isForGood() bool {
+	return u.code == connect.CodePermissionDenied || u.code == connect.CodeNotFound || u.code == connect.CodeInvalidArgument
+}
+
+// told is the error for the client.
+func (u *unanswered) told() *jsonrpc.Error {
+	switch u.code { //nolint:exhaustive // Of all others the client asks again, and perhaps it is told then.
+	case connect.CodePermissionDenied:
+		return &jsonrpc.Error{Code: codeForbidden, Message: u.why}
+	case connect.CodeNotFound, connect.CodeInvalidArgument:
+		// What the agent has chosen by is not there, or is not good.
+		return invalid(u.why)
+	default:
+		return broken(u.why)
+	}
 }

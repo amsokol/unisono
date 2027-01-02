@@ -280,7 +280,7 @@ func TestAQuestionThatCannotBeReadGoesToNoMethod(t *testing.T) {
 	}
 }
 
-// Only asking is built. Whoever wants another way hears that, and not that there is no event.
+// Whoever asks for a way that is not there hears that, and not that there is no event.
 func TestAnotherWayToHearOfItIsRefused(t *testing.T) {
 	t.Parallel()
 	program := tells(t, always(object{"mark": "8"}))

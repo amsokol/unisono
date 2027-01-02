@@ -28,6 +28,7 @@ use tracing::Instrument as _;
 
 use crate::{
     Contract, Extension, Neighbour, Open,
+    agents::EventStreams,
     bounds::{self, Bounds},
     contract::{Methods, read},
     current::{self, Call},
@@ -117,6 +118,8 @@ pub struct Program {
     pub(crate) extensions: Arc<[Arc<dyn Extension>]>,
     mcp: Arc<str>,
     pub(crate) places: Places,
+    /// How many agents may hear events over a stream.
+    pub(crate) event_streams: u32,
     pub(crate) bounds: Bounds,
     pub(crate) ends: Arc<Ends>,
 }
@@ -170,6 +173,7 @@ impl Program {
             extensions: extensions.into(),
             mcp: MCP.into(),
             places: Places::default(),
+            event_streams: 0,
             bounds: Bounds::default(),
             ends: Arc::default(),
         })
@@ -196,11 +200,36 @@ impl Program {
     /// so 100 MB.
     ///
     /// A stream to another program takes none of them. Of those there may be 1000 at once, and one more
-    /// is refused, `unavailable`.
+    /// is refused, `unavailable`. For agents that hear events over a stream there is
+    /// [`Self::with_event_streams`].
     #[must_use]
     pub fn with_calls_at_once(self, most: NonZeroU32) -> Self {
         let places = self.places.with(most);
         Self { places, ..self }
+    }
+
+    /// Lets so many agents at once hear [events](https://modelcontextprotocol.io/extensions/events/overview)
+    /// over a stream of MCP, `events/stream`, and tells them of it. Without this, or with 0, an agent can
+    /// only ask for them, `events/poll`. The components do nothing for it.
+    ///
+    /// The program asks in place of the agent: every 5 seconds it calls the method that tells the event, in
+    /// the name of the agent and through all extensions, and what is new goes into the stream. When the
+    /// token of the agent has run out, the stream ends, and the agent comes again with a new one and goes on
+    /// where it was, also at another copy of the program.
+    ///
+    /// A stream takes no place of a [call](Self::with_calls_at_once). Each of its questions takes one while
+    /// it is answered, only when it is free, and all of them together no more than a quarter. An agent above
+    /// the number is told so. One that reads nothing for the longest time of a call counts no more, and the
+    /// method is asked for it no more, but only the proxy ends its connection. That needs a route for the
+    /// streams, as for a method that streams: the header `mcp-method` says `events/stream`.
+    #[must_use]
+    pub fn with_event_streams(self, most: u32) -> Self {
+        let places = self.places.with_agents(most);
+        Self {
+            places,
+            event_streams: most,
+            ..self
+        }
     }
 
     /// Gives a call so much time when its caller does not say how long they wait, instead of 30
@@ -387,6 +416,9 @@ impl Program {
         let mut routes = axum::Router::new();
         let agents = Server::new(name, version);
         let mut agents = agents.with_largest_message(self.bounds.message_over_mcp);
+        if let Some(streams) = EventStreams::of(self) {
+            agents = agents.with_event_streams(Arc::new(streams));
+        }
         let mut open = Vec::new();
         for component in components {
             let (methods, service) = (&component.services, self.answers(component));

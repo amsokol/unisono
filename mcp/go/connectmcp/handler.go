@@ -42,7 +42,7 @@ import (
 // in a method that the server does not have.
 //
 // Everybody who asks gets the same tools and events, unless whoever stands before the handler says otherwise:
-// [WithVisible].
+// [WithVisible]. Nor can an agent hear events over a stream, unless whoever stands there lets it: [WithEventStreams].
 //
 // A message has 1 MiB at most, unless whoever stands before the handler says otherwise: [WithLargestMessage].
 //
@@ -299,6 +299,8 @@ type refusal struct {
 	headers *connect.Header
 	// The status of HTTP that the answer of MCP has, when it is another one than the SDK gives it.
 	status int
+	// A stream that begins in the place of the answer.
+	stream *stream
 }
 
 // with lets the answer of MCP go out with this status.
@@ -306,6 +308,19 @@ func (r *refusal) with(status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.status = status
+}
+
+// goesOn lets a stream begin. The SDK makes one of no answer to a method that it does not know.
+func (r *refusal) goesOn(begins *stream) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stream = begins
+}
+
+func (r *refusal) begins() *stream {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stream
 }
 
 // is keeps the first one.
@@ -331,6 +346,11 @@ func refuseStrangers(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), refusalKey{}, refused)
 		ctx = context.WithValue(ctx, peerKey{}, r.RemoteAddr)
 		next.ServeHTTP(held, r.WithContext(ctx))
+		if begins := refused.begins(); begins != nil {
+			begins.to = w
+			begins.goOn(ctx, held.body.Bytes())
+			return
+		}
 		refused.mu.Lock()
 		defer refused.mu.Unlock()
 		if refused.err == nil {

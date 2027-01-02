@@ -18,6 +18,9 @@ type places struct {
 	what string
 	// free has room for as many as there are.
 	free chan struct{}
+	// asking has room for the questions of all streams of events: a part of the places. The rest is for those who wait for
+	// an answer.
+	asking chan struct{}
 	// toWait is how long a call waits until one is free.
 	toWait time.Duration
 	// calls counts those at work, also those that have no place, and atWork also what was published and is not done yet.
@@ -28,9 +31,14 @@ type places struct {
 type place struct {
 	of *places
 	// isOne is not so for a call from inside of the program: the one that needs its answer may have the last place.
-	isOne   bool
+	isOne bool
+	// isAsked is so for what the program asks for an agent: nobody waits for it when the program stops.
+	isAsked bool
 	holders atomic.Int64
 }
+
+// forAgents is which part of the places may have what the program asks for its agents.
+const forAgents = 4
 
 type placeKey struct{}
 
@@ -62,6 +70,26 @@ func (p *places) take(ctx context.Context) (*place, error) {
 	return p.give(true), nil
 }
 
+// toAsk is for what the program asks by itself for an agent. It stands back: there is none when whoever waits for an
+// answer would have to wait for it.
+func (p *places) toAsk() *place {
+	select {
+	case p.asking <- struct{}{}:
+	default:
+		return nil
+	}
+	select {
+	case p.free <- struct{}{}:
+	default:
+		<-p.asking
+		return nil
+	}
+	given := &place{of: p, isOne: true, isAsked: true}
+	given.holders.Store(1)
+	p.atWork.Add(1)
+	return given
+}
+
 // beside is for a call from inside of the program that belongs to no other.
 func (p *places) beside() *place { return p.give(false) }
 
@@ -82,7 +110,11 @@ func (p *place) leave() {
 		if p.isOne {
 			<-p.of.free
 		}
-		p.of.calls.Add(-1)
+		if p.isAsked {
+			<-p.of.asking
+		} else {
+			p.of.calls.Add(-1)
+		}
 		p.of.atWork.Add(-1)
 	}
 }

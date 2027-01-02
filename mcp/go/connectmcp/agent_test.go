@@ -144,6 +144,21 @@ func (c *component) sends(t *testing.T, one message) (int, object) {
 // hears gives the answer to it letter by letter.
 func (c *component) hears(t *testing.T, one message) (int, []byte) {
 	t.Helper()
+	response, err := http.DefaultClient.Do(one.to(t.Context(), t, c.address))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	came, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, came
+}
+
+// to is the message on its way.
+func (one message) to(ctx context.Context, t *testing.T, address string) *http.Request {
+	t.Helper()
 	if one.version == "" {
 		one.version = newest
 	}
@@ -174,7 +189,7 @@ func (c *component) hears(t *testing.T, one message) (int, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, c.address, bytes.NewReader(text))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(text))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,16 +200,7 @@ func (c *component) hears(t *testing.T, one message) (int, []byte) {
 		request.Header.Set(name, value)
 	}
 	request.Header["Mcp-Name"] = one.names
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	came, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response.StatusCode, came
+	return request
 }
 
 // sendsNothing sends a message without parameters, and gives the status of HTTP.

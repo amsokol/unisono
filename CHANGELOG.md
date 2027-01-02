@@ -27,6 +27,10 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Added
+
+- A program lets agents hear events over a stream of MCP, `events/stream`, when it says how many at once: `Program::with_event_streams(1000)`, in Go `unisono.WithEventStreams(1000)`. It asks the method in the place of the agent, so the components change nothing. Without this an agent can only ask, as before. A proxy needs a route of its own for the header `mcp-method` with `events/stream`.
+
 ### Fixed
 
 - In Rust the function of `Authz::by` asks a component of its program in the name of whoever calls, as in Go, also for a call from outside. Before, it heard `unauthenticated` there. When several neighbours wait for its answer, one who is in a hurry no longer spoils it for the others. The component hears that it has 3 seconds, as long as the function has.

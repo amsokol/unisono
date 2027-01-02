@@ -29,7 +29,7 @@ var usual = bounds{
 // ended, also when nobody waits for it any more. One of a neighbour in the same program needs none.
 //
 // A stream to another program takes none of them. Of those there may be 1000 at once, and one more is refused,
-// `unavailable`.
+// `unavailable`. For agents that hear events over a stream there is [WithEventStreams].
 func WithCallsAtOnce(most int) Option {
 	return func(program *Program) error {
 		if most < 1 {

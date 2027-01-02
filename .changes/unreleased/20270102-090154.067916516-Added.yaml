@@ -1,0 +1,3 @@
+kind: Added
+body: 'A program lets agents hear events over a stream of MCP, `events/stream`, when it says how many at once: `Program::with_event_streams(1000)`, in Go `unisono.WithEventStreams(1000)`. It asks the method in the place of the agent, so the components change nothing. Without this an agent can only ask, as before. A proxy needs a route of its own for the header `mcp-method` with `events/stream`.'
+time: 2027-01-02T09:01:54.067916516+01:00

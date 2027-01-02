@@ -136,6 +136,8 @@ pub async fn program(
         letters_api::CONTRACT,
     ];
     let program = Program::new(name, env!("CARGO_PKG_VERSION"), &contracts, extensions)?;
+    // An agent may ask for the events, or keep a connection open and hear of them.
+    let program = program.with_event_streams(100);
     Ok((program, where_to_sign_in))
 }
 

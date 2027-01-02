@@ -5,29 +5,34 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 
+use connectrpc::ConnectError;
 use jiff::{SignedDuration, Timestamp};
-use rmcp::{ErrorData, model::ErrorCode, model::JsonObject};
+use rmcp::{
+    ErrorData,
+    model::{ErrorCode, JsonObject},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{LIMIT, METHOD};
+use crate::{LIMIT, METHOD, server::text as text_of};
 
 /// The name under which a server says that it has events.
 pub const EXTENSION: &str = "io.modelcontextprotocol/events";
 
 /// After how many milliseconds a client asks again. A person who waits for the news still finds it
 /// quick, and a component has a question of each subscription only so often.
-const ASK_AGAIN: u32 = 5000;
+pub const ASK_AGAIN: u32 = 5000;
 
-/// The one way to hear of an event that is built, as MCP calls it. The description does not say it, for
-/// it is the same for each event.
+/// The ways in which an agent hears of an event, as MCP calls them: it asks, or the server asks in its
+/// place and keeps a connection open.
 pub const BY_POLL: &str = "poll";
+pub const BY_STREAM: &str = "push";
 
 /// An event, as its description tells it.
 #[derive(Clone)]
 pub struct Event {
-    /// All of it, for `events/list`.
-    pub described: Value,
+    /// All of it but the ways in which an agent can hear of it, which are the same for each.
+    described: Value,
     pub name: String,
     /// What an agent can choose by.
     pub input_schema: JsonObject,
@@ -38,9 +43,8 @@ pub struct Event {
 }
 
 impl Event {
-    /// Reads what `protoc-gen-unisono` has written, or says why it is not that, and adds in which ways an
-    /// agent can hear of it.
-    pub fn read(mut described: Value) -> Result<Self, String> {
+    /// Reads what `protoc-gen-unisono` has written, or says why it is not that.
+    pub fn read(described: Value) -> Result<Self, String> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Description {
@@ -56,9 +60,6 @@ impl Event {
         let limit = read.meta.get(LIMIT).map(NonZeroU32::deserialize);
         let limit = limit.and_then(Result::ok);
         let limit = limit.ok_or_else(|| format!("{} does not say how many come", read.name))?;
-        if let Some(described) = described.as_object_mut() {
-            described.insert("delivery".to_owned(), json!([BY_POLL]));
-        }
         Ok(Self {
             method: method.to_owned(),
             name: read.name,
@@ -67,10 +68,18 @@ impl Event {
             described,
         })
     }
+
+    /// For `events/list`.
+    pub fn told(mut self, ways: &[&str]) -> Value {
+        if let Some(described) = self.described.as_object_mut() {
+            described.insert("delivery".to_owned(), json!(ways));
+        }
+        self.described
+    }
 }
 
-/// What a client says with `events/poll`.
-#[derive(Default, Deserialize)]
+/// What a client says with `events/poll`, and with `events/stream`.
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Poll {
     pub arguments: Option<JsonObject>,
@@ -90,7 +99,7 @@ impl Poll {
     }
 
     /// The input of the method: what the agent has chosen, and where the server goes on.
-    pub fn question(&self, event: &Event, after: Option<&str>) -> JsonObject {
+    fn question(&self, event: &Event, after: Option<&str>) -> JsonObject {
         let mut input = self.arguments.clone().unwrap_or_default();
         input.insert("limit".to_owned(), self.most(event).get().into());
         if let Some(after) = after {
@@ -99,15 +108,41 @@ impl Poll {
         input
     }
 
+    /// Asks the method what has happened since the cursor, and is not older than that.
+    pub async fn ask<Answer>(
+        &self,
+        event: &Event,
+        oldest: Option<Timestamp>,
+        ask: impl Fn(JsonObject) -> Answer,
+    ) -> Result<News, Unanswered>
+    where
+        Answer: Future<Output = Result<Value, ConnectError>>,
+    {
+        let mut after = self.cursor.as_deref();
+        let mut answer = ask(self.question(event, after)).await;
+        if after.is_some()
+            && let Err(error) = &answer
+            && error.code == connectrpc::ErrorCode::OutOfRange
+        {
+            // Nobody knows any more what came after it. So the client goes on from now.
+            after = None;
+            answer = ask(self.question(event, after)).await;
+        }
+        let answer = answer.map_err(Unanswered::ByTheMethod)?;
+        let told = self.told(event, after, oldest, answer);
+        told.map_err(Unanswered::ByItsAnswer)
+    }
+
     /// What the method has answered, for the client. `after` is where it was asked to go on: when that
     /// is not where the client was, the client has missed something. Says why, when the answer is not
     /// what the contract promises: an event that was passed over nobody would ever hear of.
-    pub fn told(
+    fn told(
         &self,
         event: &Event,
         after: Option<&str>,
+        oldest: Option<Timestamp>,
         mut answer: Value,
-    ) -> Result<Value, String> {
+    ) -> Result<News, String> {
         let without = |what: &str| format!("{} has answered without {what}.", event.method);
         let cursor = text(&answer, "mark").ok_or_else(|| without("mark"))?;
         let mut truncated = after != self.cursor.as_deref();
@@ -127,7 +162,6 @@ impl Poll {
             return Err(without("heeding limit"));
         }
         let has_more = all.len() == most;
-        let oldest = self.oldest();
         let mut events = Vec::with_capacity(all.len());
         for one in all {
             let id = text(&one, "eventId").ok_or_else(|| without("eventId"))?;
@@ -142,22 +176,82 @@ impl Poll {
             events
                 .push(json!({ "eventId": id, "name": event.name, "timestamp": time, "data": one }));
         }
-        Ok(json!({
-            "resultType": "complete",
-            "events": events,
-            "cursor": cursor,
-            "truncated": truncated,
-            "hasMore": has_more,
-            "nextPollMs": ASK_AGAIN,
-        }))
+        Ok(News {
+            events,
+            before: after.unwrap_or(&cursor).to_owned(),
+            cursor,
+            truncated,
+            has_more,
+        })
     }
 
     /// Of what is older the client does not want to hear. There is no such moment when it would lie
     /// before all time.
-    fn oldest(&self) -> Option<Timestamp> {
+    pub fn oldest(&self) -> Option<Timestamp> {
         let age = i64::try_from(self.max_age_ms?).ok()?;
         let age = SignedDuration::from_millis(age);
         Timestamp::now().checked_sub(age).ok()
+    }
+}
+
+/// What a client hears of one answer of the method.
+pub struct News {
+    pub events: Vec<Value>,
+    /// Where it stands before these events, and where behind all of them.
+    pub before: String,
+    pub cursor: String,
+    /// Something that it has not heard of is not among them.
+    pub truncated: bool,
+    /// The method has given as many as it was asked for.
+    pub has_more: bool,
+}
+
+impl News {
+    /// The answer to `events/poll`.
+    pub fn answer(self) -> Value {
+        json!({
+            "resultType": "complete",
+            "events": self.events,
+            "cursor": self.cursor,
+            "truncated": self.truncated,
+            "hasMore": self.has_more,
+            "nextPollMs": ASK_AGAIN,
+        })
+    }
+}
+
+/// Why a question is not answered.
+pub enum Unanswered {
+    ByTheMethod(ConnectError),
+    /// The answer is not what the contract promises.
+    ByItsAnswer(String),
+}
+
+impl Unanswered {
+    /// Whether whoever asks again hears the same.
+    pub const fn is_for_good(&self) -> bool {
+        use connectrpc::ErrorCode::{InvalidArgument, NotFound, PermissionDenied};
+        let code = match self {
+            Self::ByTheMethod(error) => error.code,
+            Self::ByItsAnswer(_) => return false,
+        };
+        matches!(code, InvalidArgument | NotFound | PermissionDenied)
+    }
+}
+
+impl From<Unanswered> for ErrorData {
+    fn from(refused: Unanswered) -> Self {
+        use connectrpc::ErrorCode::{InvalidArgument, NotFound, PermissionDenied};
+        match refused {
+            Unanswered::ByTheMethod(error) => match error.code {
+                PermissionDenied => forbidden(text_of(&error)),
+                // What the agent has chosen by is not there, or is not good.
+                NotFound | InvalidArgument => Self::invalid_params(text_of(&error), None),
+                // The client asks again, and perhaps it is told then.
+                _ => Self::internal_error(text_of(&error), None),
+            },
+            Unanswered::ByItsAnswer(why) => Self::internal_error(why, None),
+        }
     }
 }
 
@@ -173,8 +267,16 @@ pub fn unknown() -> ErrorData {
 }
 
 /// Whoever asks may not hear of this.
-pub fn forbidden(why: String) -> ErrorData {
+fn forbidden(why: String) -> ErrorData {
     ErrorData::new(ErrorCode(-32024), why, None)
+}
+
+/// As many agents hear over a stream as may do so.
+pub fn exhausted(most: u32) -> ErrorData {
+    let what = json!({ "limit": "subscriptions", "max": most });
+    let why = "As many agents hear over a stream as the program lets do so. Ask with events/poll, or \
+               try again later.";
+    ErrorData::new(ErrorCode(-32025), why, Some(what))
 }
 
 /// The event cannot be heard of in this way.
@@ -185,7 +287,7 @@ pub fn unsupported(delivery: &str) -> ErrorData {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use axum::Router;
     use jiff::{SignedDuration, Timestamp};
     use serde_json::{Value, json};
@@ -196,11 +298,11 @@ mod tests {
         agent::{self, Calls, is_of_the_agent},
     };
 
-    const LIST: &str = "/library.v1.Orders/ListDecisions";
-    const DECIDED: &str = "order.decided";
+    pub const LIST: &str = "/library.v1.Orders/ListDecisions";
+    pub const DECIDED: &str = "order.decided";
 
     /// What the generator writes of a service that has an event and no tools.
-    fn description() -> Value {
+    pub fn description() -> Value {
         json!({
             "services": [{ "name": "library.v1.Orders", "instructions": "A person decides." }],
             "tools": [],
@@ -239,7 +341,7 @@ mod tests {
         answer
     }
 
-    fn decision(number: u32, happened: Timestamp) -> Value {
+    pub fn decision(number: u32, happened: Timestamp) -> Value {
         json!({ "eventId": format!("decision-{number}"), "happenedAt": happened.to_string() })
     }
 
@@ -468,7 +570,7 @@ mod tests {
         assert!(calls.lock().unwrap().is_empty());
     }
 
-    /// Only polling is built. Whoever asks for another way hears that, and not that there is no event.
+    /// Whoever asks for a way that is not there hears that, and not that there is no event.
     #[tokio::test]
     async fn another_way_to_hear_of_it_is_refused() {
         let (routes, calls) = with(&json!({ "mark": "8" }));

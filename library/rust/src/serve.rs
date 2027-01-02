@@ -111,8 +111,9 @@ impl Program {
     }
 
     /// Ends the subscriptions of the program and the streams of its methods: first nothing more comes from
-    /// other programs, then the subscribers do all that was published in this one, also by one of them
-    /// meanwhile, and then whoever listens from outside gets the rest and the end.
+    /// other programs, and nothing more goes to agents that hear events over a stream. Then the subscribers
+    /// do all that was published in this one, also by one of them meanwhile, and then whoever listens from
+    /// outside gets the rest and the end.
     ///
     /// [`Self::serve`] does it by itself. It is for a test, and for a program that has a server of its own,
     /// when its calls have ended. Give it a time, for it waits as long as somebody is at work:

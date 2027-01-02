@@ -2,7 +2,7 @@
 //! somebody else decides about it there. rmcp knows no events of MCP, so they are asked for by hand,
 //! as <https://modelcontextprotocol.io/extensions/events/overview> says it.
 
-use reqwest::header::ACCEPT;
+use reqwest::{RequestBuilder, header::ACCEPT};
 use serde_json::{Value, json};
 
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
     programs::{FORMS, Form, Library, Reply},
 };
 
-const DECIDED: &str = "order.decided";
+pub const DECIDED: &str = "order.decided";
 
 /// A message of an agent. `name` is what the header says of it.
 pub async fn ask(
@@ -20,7 +20,18 @@ pub async fn ask(
     name: &str,
     params: Value,
 ) -> Reply {
-    let mut params = params;
+    let asks = sends(library, token, method, name, params);
+    Reply::read(asks.send().await.unwrap()).await
+}
+
+/// The same, for whoever reads the answer by themselves.
+pub fn sends(
+    library: &Library,
+    token: Option<&str>,
+    method: &str,
+    name: &str,
+    mut params: Value,
+) -> RequestBuilder {
     params["_meta"] = json!({
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {
@@ -37,12 +48,11 @@ pub async fn ask(
     }
     let request = request.header(ACCEPT, "application/json, text/event-stream");
     let request = request.header("mcp-protocol-version", "2026-07-28");
-    let request = request.header("mcp-method", method).json(&message);
-    Reply::read(request.send().await.unwrap()).await
+    request.header("mcp-method", method).json(&message)
 }
 
 /// What has happened since the cursor.
-async fn poll(library: &Library, token: &str, mut params: Value) -> Value {
+pub async fn poll(library: &Library, token: &str, mut params: Value) -> Value {
     params["name"] = DECIDED.into();
     let answer = ask(library, Some(token), "events/poll", DECIDED, params).await;
     let mut answer = answer.good();
@@ -51,16 +61,22 @@ async fn poll(library: &Library, token: &str, mut params: Value) -> Value {
 }
 
 /// The error with which a question is refused.
-pub async fn refused(library: &Library, token: &str, event: &str, mut params: Value) -> Value {
+pub async fn refused(
+    library: &Library,
+    token: &str,
+    method: &str,
+    event: &str,
+    mut params: Value,
+) -> Value {
     params["name"] = event.into();
-    let mut answer = ask(library, Some(token), "events/poll", event, params).await;
+    let mut answer = ask(library, Some(token), method, event, params).await;
     let error = answer.body["error"].take();
     assert!(error.is_object(), "{answer:?}");
     error
 }
 
 /// An order of a person that another one approves at once. Gives its number.
-async fn decided(library: &Library, person: &str, title: &str) -> String {
+pub async fn decided(library: &Library, person: &str, title: &str) -> String {
     ended(library, person, title, true).await
 }
 
@@ -101,7 +117,7 @@ async fn an_agent_hears_what_it_has_not_begun() {
         let mut events = all["result"]["events"].as_array().unwrap().iter();
         let event = events.find(|event| event["name"] == DECIDED);
         let event = event.unwrap_or_else(|| panic!("{form:?}: it is not there: {all}"));
-        assert_eq!(event["delivery"], json!(["poll"]), "{form:?}");
+        assert_eq!(event["delivery"], json!(["poll", "push"]), "{form:?}");
         let chosen = event["inputSchema"]["properties"].as_object().unwrap();
         // How the server goes on is not for the agent.
         assert_eq!(
@@ -254,7 +270,7 @@ async fn an_agent_that_chooses_an_order_that_it_does_not_have_is_told_so() {
             for number in [&*of_anna, "order-99"] {
                 let chosen = json!({ "orderId": number });
                 let question = json!({ "cursor": cursor, "arguments": chosen });
-                let error = refused(&library, &ben, DECIDED, question).await;
+                let error = refused(&library, &ben, "events/poll", DECIDED, question).await;
                 assert_eq!(error["code"], -32602, "{form:?}: {error}");
                 let expected = "not_found (ORDER_NOT_FOUND): There is no order with this number.";
                 assert_eq!(error["message"], expected, "{form:?}: {number}");
@@ -287,7 +303,7 @@ async fn an_agent_that_has_chosen_wrongly_is_told_so() {
         (json!({ "state": "ORDER_STATE_WAITING" }), "state"),
     ] {
         let question = json!({ "cursor": start, "arguments": chosen });
-        let error = refused(&library, &anna, DECIDED, question).await;
+        let error = refused(&library, &anna, "events/poll", DECIDED, question).await;
         assert_eq!(error["code"], -32602, "{error}");
         let text = error["message"].as_str().unwrap();
         assert!(text.contains(why), "{text}");

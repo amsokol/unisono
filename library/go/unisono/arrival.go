@@ -70,6 +70,12 @@ func (b *body) Read(into []byte) (int, error) {
 	return read, err
 }
 
+// leaves gives the place of a message back.
+func (a *arrival) leaves() {
+	a.held.leave()
+	a.held = nil
+}
+
 func (a *arrival) hasCome() {
 	if a != nil {
 		a.came = true
@@ -277,9 +283,15 @@ func (p *Program) gate(open []*Method, agents http.Handler) http.Handler {
 			inside = context.WithValue(inside, arrivalKey{}, &arrival{held: come.held})
 			inside = connectmcp.WithLargestMessage(inside, p.bounds.messageOverMCP)
 			inside = connectmcp.WithVisible(inside, p.asks(known, come.held))
+			if cap(p.agents) > 0 {
+				inside = connectmcp.WithEventStreams(inside, &eventStreams{p, func() {
+					come.leaves()
+					followers.ended(nil)
+				}})
+			}
 			return nil
 		})
-		defer func() { come.held.leave() }()
+		defer come.leaves()
 		for name, values := range call.ResponseHeader.All() {
 			writer.Header()[http.CanonicalHeaderKey(name)] = values
 		}
