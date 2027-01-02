@@ -25,6 +25,12 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 [Semantic Versioning](https://semver.org/), and before 1.0.0 the way Cargo reads it: a breaking change raises the minor version, `0.4.2` to `0.5.0`, everything else the patch.
 
+## Unreleased
+
+### Internal
+
+- The contracts are held against 0.10.0 without the exception that the events needed, and the roadmap no longer asks for another word for a neighbour: it stays.
+
 ## 0.10.0 - 2027-01-02
 
 ### Breaking
