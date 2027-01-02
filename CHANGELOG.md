@@ -42,6 +42,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - A test of a call that runs out of time holds on a busy machine too.
 - The description of an extension in Rust, and its skill, say how what it finds out around the work reaches a neighbour: by `unisono::knowing`.
 - ROADMAP.md says what was decided about an agent that hears over a stream or is called back: the program asks the method in its place, and keeps a subscription only in memory, for a few minutes
+- The newest versions of the crates and of mise that the quarantine lets pass.
 
 ## 0.10.0 - 2027-01-02
 
