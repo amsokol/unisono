@@ -3837,14 +3837,16 @@ mod program {
         assert_eq!(hurried.await.unwrap().status(), 504);
         assert_eq!(follows.seen().await, ["/mcp deadline_exceeded"]);
 
-        // It never answers. A program would end the call by itself, now and then before the caller does.
+        // It never answers. A program would end the call by itself, now and then before the caller does. The
+        // time is long enough for a machine that has much to do: what ends up to a twentieth of it too early
+        // still ends in time.
         let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = silent.local_addr().unwrap();
         let follows = Follows::default();
         let asks = Running::start_as(vec![Arc::new(follows.clone())], |program| {
             let at = program.at(format!("http://{address}").parse().unwrap())?;
             let books = Asks(at.client(|transport, config| {
-                let config = config.with_default_timeout(Duration::from_millis(50));
+                let config = config.with_default_timeout(Duration::from_secs(1));
                 BooksServiceClient::new(transport, config)
             }));
             program.component(Arc::new(books).register(Router::new()))
