@@ -1,3 +1,0 @@
-kind: Added
-body: 'An extension can hand a value to itself at a neighbour in the same program, and so spare it a question: `call.nearby` in `follow_out` in Rust, `call.HandOver(key, value)` in `FollowOut` in Go. To a neighbour in another program nothing goes. `method.is_here()`, in Go `method.IsHere()`, tells whether a component of the program answers a method. And two callers can be compared: in Rust with `==`, in Go with `caller.IsSame(other)`.'
-time: 2027-01-02T02:30:58.143402944+01:00

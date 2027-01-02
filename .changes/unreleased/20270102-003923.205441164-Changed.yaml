@@ -1,3 +1,0 @@
-kind: Changed
-body: 'Over HTTP/1.1 too, in Rust and in Go, a neighbour that goes without a word while it works on a call is given up after about 25 seconds: the call ends with `unavailable` and waits no longer for its whole time. A program in Rust closes the connection of a caller who has gone so, when nothing is on its way to them, after two and a half minutes, as one in Go did before.'
-time: 2027-01-02T00:39:23.205441164+01:00

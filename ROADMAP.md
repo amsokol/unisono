@@ -14,10 +14,6 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## The list
 
-### 11. Whoever decides is asked once for a call
-
-- [x] **A call from outside asks once which permissions whoever calls has,** and its answer, the pass, goes along with it from component to component inside of the program. [How it works](ARCHITECTURE.md#who-may-do-what).
-
 ### 1. A stop loses no answer
 
 - [ ] _Decide:_ **over HTTP/2 the caller closes the connection, and not the program.** A program that stops sends its last answer, says with GOAWAY that it was the last, and closes at once. What is still on its way can be lost then, and the caller has the status 200 with a part of the answer. Whoever says how far they have read meets a closed connection, and the system throws the rest away: a slow caller without a proxy got 1.6 of 3 MB. And a proxy drops what it still holds back: behind Envoy 1.40.2, with 100 calls at once and answers of 40 KB, each stop cut off 25 to 84 of them.
@@ -27,48 +23,16 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
   **Done when** these pass from outside, over HTTP/2: a call has begun, the program is told to stop, the caller gets the answer and GOAWAY, and the connection stays open until they close it. Then the program ends at once. Whoever never closes holds it up no longer than the time that is set, and a connection over HTTP/1.1 on which nobody says anything does not at all.
 
-### 10. The checks say the same on a busy machine
-
-- [x] **Nothing of the gate fails because something else runs beside it.** The cause was in the tests each time, and never in the library:
-  - All tests of the library in Go write one log, and each look at it read the whole of it while every call waited to write its line. So they were slow by themselves: with it five of six runs were red beside 40 loops without an end, and without it none.
-  - Some gave a call a short time although they look for something else, or let the work of another call end by the clock while they looked at the one that waits. One caller gave up after 50 milliseconds, before the work had begun for which the test waited, and that wait had no end. Now a call has a short time only where its end is looked for, work goes on until the test lets it go, and a time that has to be short is tried again with two times as much.
-  - One counted in the log of all tests what only its own call should have written. Another wanted ten connections where `net/http` makes one more, once in thousands of calls, when it hears too late that a request is out.
-  - `mise run protos` deleted the files before it wrote them anew. Now it touches only what is different, and puts a whole file in the place of the old one.
-
-- [x] **`lint:breaking` names a package that has lost all its messages.** buf 1.76.0 compares them only when the package still has one, so it was silent when all of them went out of `unisono.mcp.v1` on trial.
-
-- [x] **The tests from outside see that a program waits for its subscribers.** Programs that stop without waiting passed them, because a letter is written at once. In the example the post takes its time now, when a test says so.
-
-  **Done when** the gate is green ten times one after the other at full width, also with a second `mise run protos` beside it, a contract that loses its last message is refused, and a program that does not wait for its subscribers fails from outside.
-
 ### Subscriptions between components, and events for agents
 
 Decided by the owner on 2027-01-01. A subscription and an event for an agent are two things, and neither needs the other:
 
-- **A subscription is a transport between components,** tasks 4 and 5. One publishes data, and whoever has subscribed gets them. What the data are the authors of the components decide, and unisono does not know it: any message of a contract goes, no field has to be in it, and nothing looks inside. Nothing is read in between, and nothing is kept: what must not be lost the author puts into a database of their own.
+- **A subscription is a transport between components,** and it [is there](ARCHITECTURE.md#a-component-subscribes-to-another-one). One publishes data, and whoever has subscribed gets them. What the data are the authors of the components decide, and unisono does not know it: any message of a contract goes, no field has to be in it, and nothing looks inside. Nothing is read in between, and nothing is kept: what must not be lost the author puts into a database of their own.
 - **A foreign program subscribes as a component of ours does:** it calls the same method with any client of Connect or gRPC, or is called back, task 9. What comes whoever publishes decides, and we demand no field of them.
 - **Events for agents,** tasks 6, 7 and 9, are read by a method of the contract, as MCP wants it: what is new since my mark. An agent chooses among three ways: to ask, to keep a connection open, to be called back. All three bring the same events of the same method. Whose events an agent hears the method decides, by the name in which it is asked.
   - **An answer has one mark, and it stands behind all of its events.** As long as not all of them have arrived, the mark before holds: a break brings some twice, and `event_id` tells them, but none is lost.
 
 Each task is for Go and Rust, and ends with a commit of its own. The skills change in it too: whoever writes a component reads nothing else. The example is a book that comes back: Anna waits for it, Ben brings it back, and a letter to Anna is written.
-
-Tasks 2 and 3, a mark of events apart from MCP and a listener that asks its neighbour again and again, are taken back by task 4. No release has had them.
-
-### 4. A component subscribes to what another one publishes
-
-- [x] **Inside one program.** Task 5 has put one way for memory and for the network in its place. No release has had it.
-
-### 5. A component subscribes over the network as in memory
-
-- [x] **A subscription is an ordinary method that streams its answers,** in one program and between two. [How it works](ARCHITECTURE.md#a-component-subscribes-to-another-one), and [how it looks](skills/unisono-component/SKILL.md#publishing-and-subscribing). Why it is so:
-  - **We add no rule of our own to such a method.** Names, fields of the question, `callers`, `to_call` and limits are as for any other, and the code that Connect generates is the interface for a foreign program too.
-  - **While a stream lasts, nothing is missing in it.** Whoever is too slow hears of it by the end of the stream, and not by a hole in the middle that only the log knows of.
-  - **The messages are not held to the limits of the contract.** That would take as long as all the rest. It is the one exception to what we say of answers, and every document that promises the check names it.
-  - **In one program the message does not go through Connect,** which would pack it into an envelope and read it again, and take twice as long as all the rest. It is the one place where memory has a way of its own.
-  - **The price in memory,** against a queue for each subscriber without a method in between, measured on 2027-01-02: a message to one subscriber takes 2.1 microseconds in Go and 1.3 in Rust, where it took 1.8 and 0.9, and as many of them go through. With 20 subscribers the first has it after 5 to 7 and 6 microseconds instead of 12 and 16, and each gets 1.6 and 3 times as many a second.
-  - **If we are wrong,** the contract is what is hard to take back: after a release a method that streams stays until a new version of the package. The rest is the loop in the method and the line where the program is put together.
-
-  **Done when** tests show for memory, HTTP/1.1, HTTP/2 and gRPC, in Go and in Rust: the letter is written at once; the order holds; a stream lives longer than a call may; a break and three copies are heard again; one that takes nothing slows nobody down; a stop loses nothing; and nobody hears without the right. Once by hand behind Envoy: 6 minutes of silence, and a stop.
 
 ### 6. An agent hears over a stream
 

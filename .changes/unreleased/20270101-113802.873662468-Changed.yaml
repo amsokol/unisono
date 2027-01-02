@@ -1,3 +1,0 @@
-kind: Changed
-body: 'Every program in Rust has TLS in it now, rustls with aws-lc-rs, as one with `auth` had before: to build it takes a compiler of C.'
-time: 2027-01-01T11:38:02.873662468+01:00

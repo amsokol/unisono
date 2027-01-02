@@ -1,3 +1,0 @@
-kind: Added
-body: When a neighbour cannot be reached, the log says `at` which address and `why`, such as that nobody listens there or that its certificate is not good.
-time: 2027-01-01T11:38:02.744156216+01:00
