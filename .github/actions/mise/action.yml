@@ -13,15 +13,15 @@ runs:
       shell: bash
       env:
         SYSTEM: ${{ runner.os }}-${{ runner.arch }}
-        VERSION: 2026.12.20
+        VERSION: 2026.12.21
       # The checksums are those that SHASUMS256.txt of the release has.
       run: |
         case "$SYSTEM" in
-          Linux-X64) file=linux-x64 sum=8136a942406dbe008a5766ee59b796b043ea309aa2836b21b6c0c31eb3fd1144 ;;
-          Linux-ARM64) file=linux-arm64 sum=d0aba6e7f6f852470712f09608aea8ada5a64e2eeb7731284d86591501b45299 ;;
-          macOS-ARM64) file=macos-arm64 sum=2182e6c19e9f812430e3e28f7e36c5b68e988c5313de5eaa6bcf37383a08d7f8 ;;
-          Windows-X64) file=windows-x64.exe sum=0ead36f0956edb2f9a8fe593aa6eac4d1ceccf893ac3028c09848c5f20629238 ;;
-          Windows-ARM64) file=windows-arm64.exe sum=61acbc2c8041ae16ea2e7273d6129ae0746a389758c308a1b340e41d29426308 ;;
+          Linux-X64) file=linux-x64 sum=43f7f3f2176f0cbf5ff69345604c86d55d6dacf062a73c5a4805b952afe406c0 ;;
+          Linux-ARM64) file=linux-arm64 sum=fefd730df3d53ff0049cc8d376c7e06fe982cce05db4dbbfd617494c2d805f18 ;;
+          macOS-ARM64) file=macos-arm64 sum=69a8f8d4fa69a53dfda560532c09bc9247bbbdcd2a866ab174ba3438bd33994b ;;
+          Windows-X64) file=windows-x64.exe sum=85acf2115dfca30f053c76468a428c97cabfeaf202b5148a3d65dbc212de18c8 ;;
+          Windows-ARM64) file=windows-arm64.exe sum=9fe971f9d90e96a62ee5758b3019473cc297277c2649d5c72b5199d23965d5ea ;;
           *) echo "mise is not known for $SYSTEM" >&2; exit 1 ;;
         esac
         end=; [[ "$file" == *.exe ]] && end=.exe

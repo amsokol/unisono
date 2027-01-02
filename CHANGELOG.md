@@ -75,6 +75,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - Go: a call to a component of the same program is a little faster, 3 percent with a short answer and 14 percent with a list of 50. Whether the answer is written in UTF-8 was looked at twice.
 - The skill for contracts says that who opens a stream is looked at only once, and how whoever opens one to people gives it an end. ROADMAP.md keeps the case in which their rights are asked for again while it lasts.
 - Rules for the work here: before a release the dependencies are brought up to date.
+- The newest versions of crates, tools and mise for the workflows that are at least two days old.
 
 ## 0.9.2 - 2026-12-31
 
