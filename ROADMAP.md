@@ -28,30 +28,28 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 Decided by the owner on 2027-01-01. A subscription and an event for an agent are two things, and neither needs the other:
 
 - **A subscription is a transport between components,** and it [is there](ARCHITECTURE.md#a-component-subscribes-to-another-one). One publishes data, and whoever has subscribed gets them. What the data are the authors of the components decide, and unisono does not know it: any message of a contract goes, no field has to be in it, and nothing looks inside. Nothing is read in between, and nothing is kept: what must not be lost the author puts into a database of their own.
-- **A foreign program subscribes as a component of ours does:** it calls the same method with any client of Connect or gRPC, or is called back, task 9. What comes whoever publishes decides, and we demand no field of them.
-- **Events for agents,** tasks 6, 7 and 9, are read by a method of the contract, as MCP wants it: what is new since my mark. An agent chooses among three ways: to ask, to keep a connection open, to be called back. All three bring the same events of the same method. Whose events an agent hears the method decides, by the name in which it is asked.
+- **A foreign program subscribes as a component of ours does:** it calls the same method with any client of Connect or gRPC. What comes whoever publishes decides, and we demand no field of them.
+- **Events for agents,** tasks 6, 7 and 9, are read by a method of the contract, as MCP wants it: what is new since my mark. An agent chooses among three ways: to ask, to keep a connection open, to be called back. All three bring the same events of the same method, and whoever writes a component does nothing for them. Whose events an agent hears the method decides, by the name in which it is asked.
+  - **In all three somebody asks the method every 5 seconds,** in the name of the agent and through all extensions: the agent itself, or the program in its place. So nothing has to go between the copies of a program, and the new comes within seconds.
+  - **Whoever runs the program switches the two others on,** and says with it how many it holds at most: `Program::new(…)?.with_event_streams(1000).with_event_callbacks(1000)`, and in Go `unisono.WithEventStreams(1000)` and `unisono.WithEventCallbacks(1000)`. Without them an agent is offered only to ask.
   - **An answer has one mark, and it stands behind all of its events.** As long as not all of them have arrived, the mark before holds: a break brings some twice, and `event_id` tells them, but none is lost.
 
 Each task is for Go and Rust, and ends with a commit of its own. The skills change in it too: whoever writes a component reads nothing else. The example is a book that comes back: Anna waits for it, Ben brings it back, and a letter to Anna is written.
 
 ### 6. An agent hears over a stream
 
-- [ ] **`events/stream` of [MCP](https://modelcontextprotocol.io/extensions/events/overview):** the agent keeps a connection open, and the events come into it. [Claude Code](https://code.claude.com/docs/en/mcp#mcp-events) asks or takes a stream, and no call back.
-  - **Each question goes to the method in the name of the agent,** through all extensions, and only then the stream takes a place. When the token has run out, the stream ends, and the agent comes again with a new one.
-  - **How the events come into the stream, and whose they are,** the plan of this task says. It is not decided, and a subscription between components has nothing to do with it.
-  - **Streams stand back behind ordinary calls,** and take only a part of the places.
-  - **One limit for the program says how many streams there are.** They take no place of the calls. There is none for each caller, so one may take them all. Whoever comes above it gets the error that the specification has for it, `ResourceExhausted`.
+- [ ] **`events/stream` of [MCP](https://modelcontextprotocol.io/extensions/events/overview):** the agent keeps a connection open, and the events come into it. The interface was approved on 2027-01-02.
+  - **The program asks in place of the agent,** and keeps nothing: the mark goes with each message, so the agent comes again with it at any copy. The first question comes before the stream opens, so whoever may not hear gets an ordinary error.
+  - **When the token has run out,** the stream ends, and the agent comes again with a new one. When a right is taken away, it is told so first.
+  - **Streams stand back behind ordinary calls.** One takes no place of a call, each of its questions takes one only when it is free, and all of them together no more than a quarter. They are counted apart from the streams of components. There is no limit for each caller, so one may take them all. Whoever comes above the limit gets the error that the specification has for it, `ResourceExhausted`.
   - **Its time is not that of a call,** which is 60 seconds at most.
-  - **In Go we answer it ourselves.** By their code, rmcp turns an answer into a stream by itself and go-sdk 1.9.1 does so for none of our methods: look first whether that is still so, and try it.
-
-- [ ] _Show first:_ **a program lets go of its streams before its proxy stops.** Now [the proxy stops first](ARCHITECTURE.md#a-program) and waits until no call is left, and with streams that stay open that never comes. So the program needs an earlier word. Each stream then gets its last message, with its mark, and new ones are not taken any more.
-  - **Everybody who runs a program sees this,** so nothing of it is written before the owner's yes.
-  - **ARCHITECTURE.md says which times of Envoy have to be longer.** By itself it ends an answer after 15 seconds.
+  - **The proxy lets them go as it does those of components:** the header `Mcp-Method: events/stream`, which both libraries demand, leads it to the [cluster of the streams](ARCHITECTURE.md#a-program), so no earlier word to the program is needed.
+  - **In Go we write the stream ourselves:** go-sdk 1.9.1 makes one for none of our methods. rmcp 3.17.1 does, tried on 2027-01-02.
 
   **Done when** these pass:
   - Claude Code hears over the stream that the book is back, and goes on from its mark after the connection has broken.
   - The source runs in two copies, and an event of one comes into a stream that is open at the other.
-  - As many streams are open as the limit allows, an event wakes all of them, and an ordinary call is answered all the same. One more stream gets the error.
+  - As many streams are open as the limit allows, an event comes into all of them within seconds, and an ordinary call is answered all the same. One more stream gets the error.
   - A program with open streams stops as soon as its calls are done, and behind Envoy too. After the start nothing is lost.
 
 ### 7. An event has a name for people
@@ -61,18 +59,15 @@ Each task is for Go and Rust, and ends with a commit of its own. The skills chan
 
   **Done when** a person reads the title in that window, and an event without one is described as it is now.
 
-### 9. An agent or a foreign program is called back
+### 9. An agent is called back
 
-- [ ] _Show first:_ **whoever subscribes gives an address, and is called there,** signed by [Standard Webhooks](https://www.standardwebhooks.com/). An agent does so by `events/subscribe` of MCP and gets its events; ChatGPT [hears in no other way](https://modelcontextprotocol.io/extensions/client-matrix). A foreign program gets what the method of a subscription streams. The program switches it on.
-  - **Look first what ChatGPT takes,** and try it. Its [documentation](https://developers.openai.com/plugins/build/mcp-events), read on 2027-01-01, follows a draft: the server says in another place that it has events, `webhook-id` is the `eventId`, which the specification now forbids, and an error has another number. If it hears nothing from a server that keeps to the specification, the owner decides whether this waits.
-  - **How a foreign program subscribes,** the plan of this task says. What comes whoever publishes decides.
-  - **How the events come to an agent, and whose they are,** is as the plan of task 6 decides it.
-  - **That of an agent stands in memory,** and lives no longer than the token that it came with: the source asks the method in the name of whoever has subscribed. They renew it in time, with a new token and their mark. They end it with `events/unsubscribe`, and then nothing comes any more.
-  - _Decide:_ where the subscriptions stand when the program runs in several copies. In memory alone each renewal may reach another copy: then all of them call, for as long as the subscription lives, and its end or a new secret reaches only one. Proposed: the application gives functions that keep the subscriptions. Without them a program that calls back runs in one copy, and its documents say so.
+- [ ] **`events/subscribe` of MCP:** the agent gives an address, and gets its events there, signed by [Standard Webhooks](https://www.standardwebhooks.com/). ChatGPT and a few others [hear in no other way](https://modelcontextprotocol.io/extensions/client-matrix). How it is switched on was approved on 2027-01-02. The rest says a plan of its own, which is reviewed before the code.
+  - **A subscription stands in the memory of the copy that it has reached,** for 10 minutes at most and no longer than the token that it came with. The agent renews it in time, with a new token and its mark, as the specification wants it. An application keeps nothing for it. What that costs, accepted by the owner: after a restart the events come up to 10 minutes late, but none is lost that the method still knows; with several copies one may come twice, with the same number; and after `events/unsubscribe` another copy may call for up to 10 minutes more.
   - **The address is checked.** Only `https`, and no redirect is followed. The IP is looked at for each delivery, and the connection goes to that very one. An address inside of the network is refused unless the program names it. Before the first event the address has to confirm that it waits for us.
-  - **A refusal is tried again a few times,** and not for ever. With `410` an agent refuses this one event, as MCP says it. A foreign program ends its subscription with it, as Standard Webhooks says it.
+  - **A refusal is tried again a few times,** and not for ever. With `410` an agent refuses this one event.
+  - **We keep to the specification.** What ChatGPT follows, [read](https://developers.openai.com/plugins/build/mcp-events) on 2027-01-01, is a draft of it: there `webhook-id` is the `eventId`, which the specification forbids, and an error has another number. It is tried with a receiver of our own: Claude Code takes no call back, and we have no ChatGPT. The documents say so.
 
-  **Done when** an agent gets the same events in all three ways, and a foreign program the same data as a component of ours, with breaks and refusals in the middle. With two copies of the program a subscription that is renewed at one and ended at the other brings each event once, and none after its end. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
+  **Done when** an agent gets the same events in all three ways, with breaks and refusals in the middle. After its end, and with one that is not renewed in time, nothing comes any more. An inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
 
 ### 12. In Rust a function that decides asks a neighbour as in Go
 
@@ -108,6 +103,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | A component hears the events of a foreign server of MCP, such as a mailbox or a payment system | an application that waits for events of a foreign system over MCP. It will probably come soon |
 | A program that sleeps is woken by what it has subscribed to | an application with a program that sleeps |
 | A check for the tests of an application: many write into the journal of a method for agents at once, and it fails when a reader with a mark has missed something. A number from a sequence of the database is given before the transaction ends, so a late one shows behind a mark that has gone past it | an application whose agents hear events out of a database |
+| A foreign program is called back with what the method of a subscription streams, as an [agent](#9-an-agent-is-called-back) is with its events. Now it has to keep a stream open | a program without MCP that cannot keep one |
 | Subscriptions through a broker such as Kafka, or over a WebSocket | an application that needs one of them |
 | Several addresses of MCP in one program, each with the components that the program names for it. Now one address has all that is open, and two tools of one name keep the program from starting. Sign-in has to know every address. Different people need none of it: each sees [what is for them](ARCHITECTURE.md#an-extension) | two components with a tool of the same name, or a person who wants to give an agent only a part of what they may use themselves |
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
