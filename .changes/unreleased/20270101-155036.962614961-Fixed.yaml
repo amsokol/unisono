@@ -1,0 +1,3 @@
+kind: Fixed
+body: In Rust a program that the system gives no connections any more ends after its time to finish at the latest, 20 seconds, also when calls are still at work, and gives that error. It waited for them without an end of its own.
+time: 2027-01-01T15:50:36.962614961+01:00

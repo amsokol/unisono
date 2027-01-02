@@ -1,0 +1,3 @@
+kind: Fixed
+body: In Rust an answer of 1 KiB or more to a component in the same program is not compressed on its way through memory. One of 40 KB, which took 340 microseconds, takes 120.
+time: 2027-01-01T10:56:27.895862019+01:00

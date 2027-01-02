@@ -1,0 +1,3 @@
+kind: Internal
+body: 'The tests that hold how long a call may take are as strict again as they were, and still say the same on a busy machine: what is too late each time fails.'
+time: 2027-01-01T21:33:17.970870176+01:00
