@@ -102,12 +102,14 @@ func (p *Program) Component(services ...func(*connect.Server)) (*Component, erro
 	return component, nil
 }
 
-// knows refuses a component whose contract the program was not given.
+// knows refuses a component whose contract the program was not given, and keeps of the others which methods are here.
 func (p *Program) knows(component *Component) error {
 	for spec := range component.services.Specs() {
-		if _, known := p.methods[spec.Procedure]; !known {
+		method, known := p.methods[spec.Procedure]
+		if !known {
 			return fmt.Errorf("the program does not know the contract of %s", strings.TrimPrefix(spec.Procedure, "/"))
 		}
+		method.here.Store(true)
 	}
 	return nil
 }

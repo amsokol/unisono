@@ -3990,6 +3990,116 @@ mod program {
         }
     }
 
+    /// What an extension gives to itself, and where it has come.
+    #[derive(Clone, Default)]
+    struct HandsOver(Arc<Mutex<Vec<(String, String)>>>);
+
+    #[derive(Clone)]
+    struct Word(String);
+
+    impl HandsOver {
+        fn note(&self, step: &str, known: &http::Extensions) {
+            let word = known.get::<Word>().map(|word| word.0.clone());
+            let noted = (step.to_owned(), word.unwrap_or_default());
+            self.0.lock().unwrap().push(noted);
+        }
+    }
+
+    #[async_trait]
+    impl Extension for HandsOver {
+        fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
+            assert_eq!(call.nearby.is_some(), call.address.is_none());
+            call.nearby.as_mut()?.insert(Word("a word".to_owned()));
+            None
+        }
+
+        fn follow(&self, head: &mut RequestHead<'_>) -> Option<Box<dyn Follow>> {
+            // A message of MCP is no call of a method yet.
+            let known = head.extensions();
+            if known.get::<Arc<Method>>().is_some() {
+                self.note("follow", known);
+            }
+            None
+        }
+    }
+
+    #[async_trait]
+    impl Interceptor for HandsOver {
+        async fn intercept_unary(
+            &self,
+            request: UnaryRequest,
+            next: Next<'_>,
+        ) -> Result<UnaryResponse, ConnectError> {
+            self.note("unary", request.ctx.extensions());
+            next.run(request).await
+        }
+    }
+
+    /// To a neighbour in another program the same call takes nothing along, and none that comes from outside
+    /// has it.
+    #[tokio::test]
+    async fn an_extension_hands_over_to_itself_in_this_program_only() {
+        let hands = HandsOver::default();
+        let extensions = || -> Vec<Arc<dyn Extension>> { vec![Arc::new(hands.clone())] };
+        let asks = |program: &Program, neighbour: Neighbour| {
+            let books = Asks(neighbour.client(BooksServiceClient::new));
+            program.component(Arc::new(books).register(Router::new()))
+        };
+        let books = Running::start_with(extensions()).await;
+        let nearby = Running::start_as(extensions(), |program| {
+            let logic = program.component(Arc::new(Logic).register(Router::new()))?;
+            asks(program, program.nearby(&logic))
+        });
+        let mut programs = vec![("in memory", "a word", nearby.await)];
+        for (way, over) in ELSEWHERE {
+            let program = Running::start_as(extensions(), |program| {
+                let at = program.at(format!("http://{}", books.address).parse().unwrap())?;
+                asks(program, over(at)?)
+            });
+            programs.push((way, "", program.await));
+        }
+        for (way, word, program) in programs {
+            assert_eq!(program.get_book("good").await.0, 200, "{way}");
+            let seen = std::mem::take(&mut *hands.0.lock().unwrap());
+            let seen: Vec<_> = seen.iter().map(|(step, word)| (&**step, &**word)).collect();
+            let expected = [
+                ("follow", ""),
+                ("unary", ""),
+                ("follow", word),
+                ("unary", word),
+            ];
+            assert_eq!(seen, expected, "{way}");
+        }
+    }
+
+    /// The program knows the contracts of its neighbours elsewhere too.
+    #[test]
+    fn an_extension_knows_which_methods_are_here() {
+        #[derive(Clone, Default)]
+        struct Knows(Arc<Mutex<Vec<Method>>>);
+        impl Interceptor for Knows {}
+        impl Extension for Knows {
+            fn check(&self, method: &Method) -> Result<(), String> {
+                self.0.lock().unwrap().push(method.clone());
+                Ok(())
+            }
+        }
+
+        let knows = Knows::default();
+        let mut extensions = ignores();
+        extensions.push(Arc::new(knows.clone()));
+        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
+        let here = || {
+            let all = knows.0.lock().unwrap();
+            let here = all.iter().filter(|method| method.is_here());
+            here.map(|method| method.path.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(here(), [""; 0]);
+        let taken = stand_in::<TakeCopy>(|_| Ok(TakeCopyResponse::default()));
+        program.component(taken).unwrap();
+        assert_eq!(here(), [TAKE_COPY]);
+    }
+
     /// An agent names the chain in its message, and a gateway before the program may name another.
     #[tokio::test]
     async fn a_tool_belongs_to_the_chain_that_its_message_names() {

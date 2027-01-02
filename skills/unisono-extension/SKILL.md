@@ -15,12 +15,12 @@ The journal is a whole one. [Its option](../../example/journal/proto/library/jou
 | What each step is for | [the trait `Extension`](../../library/rust/src/extension.rs) | [the interface `Extension`](../../library/go/unisono/extension.go) |
 | What the names look like | `intercept_head` | `InterceptHead`, with `unisono.BaseExtension` in the type for the steps that it does not need |
 | Who calls | `Caller::of`: `id`, `client`, `claims` | `auth.CallerOf(ctx)`: `ID`, `Client`, `Claims` |
-| What a function for `authz` is asked, step 1 | `Authz::by`: `caller`, `permission`, `on`, `to_see` | `authz.By`: `Caller`, `Permission`, `On`, `IsToSee` |
+| What a function for `authz` is asked, step 1 | `Authz::by`: `caller`, `permissions`, `on`, `within`, `to_see` | `authz.By`: `Caller`, `Permissions`, `On`, `Within`, `IsToSee` |
 | What a field of the input holds that the option names | `method.input_field(name)`, a text or a whole number | `method.Input()`, the description of the message |
 
 In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-extension).
 
-1. Ask whether it is one: a contract can say it in a word, and it is done in the same way for every method. What one component needs is its logic. And look whether the framework has it: sign-in, rights, the log and the chain of calls come with it. Where only the answer to "may they do this?" is your own, give `authz` a function.
+1. Ask whether it is one: a contract can say it in a word, and it is done in the same way for every method. What one component needs is its logic. And look whether the framework has it: sign-in, rights, the log and the chain of calls come with it. Where only the answer to "may they do this?" is your own, give `authz` a function. It gives back the names of those permissions that the caller has.
 2. Write the option: a field of `google.protobuf.MethodOptions` or `FieldOptions` with a number from 50000 to 99999 that no other option has, those of [unisono](../../proto/unisono) among them.
 3. Write a test with a contract that uses it wrongly, and see that the program starts all the same.
 4. Write the code: name the option in `options`, or no program with it starts, and refuse in `check` what cannot be right.
@@ -36,6 +36,8 @@ In which order extensions stand: [ARCHITECTURE.md](../../ARCHITECTURE.md#an-exte
 - **Writing down what a call says.** The names of methods and fields are enough, and nobody's secret gets into the log.
 - **An error that a program acts on, as a text alone.** It has a name: in Rust a type with the trait [`Problem`](../../library/rust/src/problem.rs), in Go `contract.WithProblem(err, "", "TOO_MANY_CALLS")`.
 - **An argument that goes through all components,** because a call to a neighbour somewhere below has to bring something along. What the extension knows of the call, `send` finds: in Rust `unisono::knowing(…, work)` says it for a piece of work, in Go it is a value in the `ctx`.
+- **A function for `authz` that looks at more than the question.** It is asked once for a call, and its answer holds for the components behind it too. On what else it depends, such as for which library the call is, another function says: `Authz::by_within`, in Go the first argument of `authz.By`.
+- **A value that only a neighbour in the same program gets.** The extension hands it to itself in `follow_out`, by `nearby`, in Go `HandOver`, to spare it a question. In another program it has to find out the same by itself, or a component does something else as soon as it moves.
 - **An order that nobody knows of.** When it has to stand inside of another extension, its description says so.
 
 In Rust alone:

@@ -53,7 +53,12 @@ func lending(t *testing.T, books books) (by func(reader string) context.Context,
 		}
 	})
 	// Everybody but Carl may lend a book.
-	rights := authz.By(func(_ context.Context, asked *authz.Question) (bool, error) { return asked.Caller.ID != "carl", nil })
+	rights := authz.By(authz.CallerAlone, func(_ context.Context, asked *authz.Question) ([]string, error) {
+		if asked.Caller.ID == "carl" {
+			return nil, nil
+		}
+		return asked.Permissions, nil
+	})
 	program, err := unisono.NewProgram("loans", "0.0.0",
 		[]unisono.Contract{booksv1.UnisonoContract(), loansv1.UnisonoContract()},
 		[]unisono.Extension{signIn, written, unisono.InputCheck(), rights})

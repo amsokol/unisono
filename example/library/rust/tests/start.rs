@@ -35,7 +35,9 @@ mod start {
 
     /// Everybody may do everything.
     fn authz() -> Arc<dyn Extension> {
-        Arc::new(Authz::by(async |_| Ok::<_, Infallible>(true)))
+        Arc::new(Authz::by(async |asked| {
+            Ok::<_, Infallible>(asked.permissions)
+        }))
     }
 
     /// With the check of the input and the rights, which the contracts here need.

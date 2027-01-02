@@ -9,7 +9,9 @@
 //
 //	[]unisono.Extension{unisono.LogCalls(), signIn, unisono.InputCheck(), rights}
 //
-// No answer is a refusal, and nothing is kept: a permission that is taken away is gone with the next call.
+// No answer is a refusal. Whoever decides is asked once for a call from outside, and what they say goes along with it from
+// component to component inside of this program. It is kept no longer than that: a permission that is taken away is gone
+// with the next call.
 package authz
 
 import (
@@ -39,14 +41,17 @@ type Thing struct {
 	Type, ID string
 }
 
-// A Question is what is asked of whoever decides.
+// A Question is what is asked of whoever decides: which of these permissions whoever calls has.
 type Question struct {
 	// Caller is who calls, or who wants a list. Nobody may change it.
 	Caller *auth.Caller
-	// Permission is the one that the contract names, such as `loans.lend`.
-	Permission string
-	// On is the one thing that it is about, and empty when it is one for everything.
+	// Permissions are those that the contracts name, such as `loans.lend`, each once.
+	Permissions []string
+	// On is the one thing that the permission is about, and then there is one. It is empty when they are for everything.
 	On Thing
+	// Within is what the answer depends on besides the caller, such as for which of several libraries the call is, as the
+	// function says it that [By] was given.
+	Within string
 	// IsToSee tells that the caller wants to know what there is, and not to call it. A contract may name the same
 	// permission for both.
 	IsToSee bool
@@ -56,24 +61,29 @@ type Question struct {
 type Authz struct {
 	unisono.BaseExtension
 
-	// decide answers these questions in their order. They come from one caller, and more than one is only asked for a
-	// list, about everything.
-	decide func(ctx context.Context, questions []Question) ([]decision, error)
+	// decide says which of the permissions in this question there are, and at least of those that are needed now. Of one
+	// that it does not name it says nothing.
+	decide func(ctx context.Context, asked *Question, needed []string) (map[string]decision, error)
+	within func(ctx context.Context) string
 
 	mu sync.Mutex
 	// contracts are those whose methods have been looked at, by their packages.
 	contracts map[string]*sayings
+	// needs are the methods that need a permission for everything.
+	needs []*unisono.Method
 }
 
-// A decision is what somebody has said to a question.
+// A decision is what somebody has said of one permission.
 type decision struct {
 	isYes bool
+	// isNone tells that they could not say it of this one.
+	isNone bool
 	// why is for the log, and empty when nothing was said.
 	why string
 }
 
-func newAuthz(decide func(context.Context, []Question) ([]decision, error)) *Authz {
-	return &Authz{decide: decide, contracts: map[string]*sayings{}}
+func newAuthz(within func(context.Context) string, decide func(context.Context, *Question, []string) (map[string]decision, error)) *Authz {
+	return &Authz{within: within, decide: decide, contracts: map[string]*sayings{}}
 }
 
 // New asks at the address of the settings, by AuthZEN 1.0. It need not be there yet. It gives an error when the settings
@@ -83,35 +93,52 @@ func New(settings Settings) (*Authz, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAuthz(service.decide), nil
+	return newAuthz(CallerAlone, service.decide), nil
 }
 
-// By asks this function in place of a service. It says whether the caller may, and an error when it cannot say so: then
-// the call is refused as one that may be tried again. It is asked for each call, and for a list once for each permission
-// that the methods in it name, one after the other. After 3 seconds its context ends, and whatever it says then is no
-// answer. Go stops no goroutine, so it has to look at that context, or the call waits for it.
-func By(mayThey func(ctx context.Context, question *Question) (bool, error)) *Authz {
-	return newAuthz(func(ctx context.Context, questions []Question) ([]decision, error) {
-		decisions := make([]decision, 0, len(questions))
-		for _, one := range questions {
-			isYes, err := inTime(ctx, mayThey, &one)
-			if err != nil {
-				return nil, err
-			}
-			decisions = append(decisions, decision{isYes: isYes})
+// By asks this function in place of a service. It gives the names of those permissions in the question that the caller has,
+// and an error when it cannot say so: then the call is refused as one that may be tried again. One that it does not give is
+// a refusal, also when it does not know it.
+//
+// It is asked once for a call, for all permissions for everything that the contracts of this program name, and its answer
+// holds for the components behind it too. So the answer may depend only on what stands in the question. Who calls does;
+// what else it depends on, such as for which of several libraries the call is, the first function says, and it gets the
+// context of the call. When there is nothing else, that is [CallerAlone].
+//
+// For a permission on one thing, and for a list of MCP, it is asked by itself. It may call a component of this program, and
+// is asked then for the one permission that the method there needs: that one it has to know without calling the same method.
+//
+// After 3 seconds its context ends, and
+// whatever it says then is no answer. Go stops no goroutine, so it has to look at that context, or the call waits for it.
+func By(within func(ctx context.Context) string, has func(ctx context.Context, asked *Question) ([]string, error)) *Authz {
+	return newAuthz(within, func(ctx context.Context, asked *Question, _ []string) (map[string]decision, error) {
+		own := *asked
+		// It may take out of them what the caller has not.
+		own.Permissions = slices.Clone(asked.Permissions)
+		names, err := inTime(ctx, has, &own)
+		if err != nil {
+			return nil, err
 		}
-		return decisions, nil
+		said := make(map[string]decision, len(asked.Permissions))
+		for _, one := range asked.Permissions {
+			said[one] = decision{isYes: slices.Contains(names, one)}
+		}
+		return said, nil
 	})
 }
 
-func inTime(ctx context.Context, mayThey func(context.Context, *Question) (bool, error), one *Question) (bool, error) {
+// CallerAlone says to [By] that who has a permission depends on who calls, and on nothing else that the function learns
+// from its context.
+func CallerAlone(context.Context) string { return "" }
+
+func inTime(ctx context.Context, has func(context.Context, *Question) ([]string, error), asked *Question) ([]string, error) {
 	within, stop := context.WithTimeout(ctx, question.Longest)
 	defer stop()
-	isYes, err := mayThey(within, one)
+	names, err := has(within, asked)
 	if within.Err() != nil {
-		return false, errors.New("the function of the application took too long")
+		return nil, errors.New("the function of the application took too long")
 	}
-	return isYes, err
+	return names, err
 }
 
 // Options names the two that it carries out.
@@ -134,28 +161,55 @@ func (a *Authz) InterceptHead(ctx context.Context, call *unisono.Call) (context.
 	if call.Method == nil {
 		return ctx, nil
 	}
+	pass := a.passOf(ctx, call)
+	ctx = context.WithValue(ctx, passKey{}, pass)
 	needs := toCall(call.Method)
 	if needs.GetNeeds() == "" || needs.HasOn() {
 		return ctx, nil
 	}
-	return ctx, a.mayCall(ctx, call, needs.GetNeeds(), Thing{})
+	if pass == nil {
+		return ctx, nobodyIsKnown(ctx, call, needs.GetNeeds())
+	}
+	said, err := pass.says(ctx, needs.GetNeeds())
+	return ctx, told(ctx, call, needs.GetNeeds(), said, err)
 }
 
-// InterceptUnary asks for a permission on one thing, which the input names.
+// InterceptUnary asks for a permission on one thing, which the input names, and ends the pass with the work. That of a
+// method that streams is over when it has begun, and what it calls later asks anew: it may go on for days.
 func (a *Authz) InterceptUnary(ctx context.Context, call *unisono.Call, request proto.Message, next unisono.Next) (proto.Message, error) {
+	if pass := passIn(ctx); pass != nil && pass.begun == call {
+		defer pass.ends()
+	}
 	needs := toCall(call.Method)
 	if needs.GetNeeds() == "" || !needs.HasOn() {
 		return next(ctx, request)
+	}
+	caller, err := auth.CallerOf(ctx)
+	if err != nil {
+		return nil, nobodyIsKnown(ctx, call, needs.GetNeeds())
 	}
 	id := numberIn(request.ProtoReflect(), needs.GetOn().GetId())
 	if id == "" {
 		// Whoever decides could take a question without it for one about everything.
 		return nil, refuse(ctx, call, needs.GetNeeds(), "the input does not say in "+needs.GetOn().GetId()+" what it is about")
 	}
-	if err := a.mayCall(ctx, call, needs.GetNeeds(), Thing{Type: needs.GetOn().GetType(), ID: id}); err != nil {
+	said, err := a.ask(ctx, &Question{
+		Caller: caller, Permissions: []string{needs.GetNeeds()}, On: Thing{Type: needs.GetOn().GetType(), ID: id}, Within: a.within(ctx),
+	}, needs.GetNeeds())
+	if err := told(ctx, call, needs.GetNeeds(), said[needs.GetNeeds()], err); err != nil {
 		return nil, err
 	}
 	return next(ctx, request)
+}
+
+// FollowOut hands the pass over to a neighbour in this program.
+func (*Authz) FollowOut(ctx context.Context, call *unisono.Outgoing) (context.Context, func(unisono.End)) {
+	if isAsking(ctx) {
+		call.HandOver(asksKey{}, true)
+	} else if pass := passIn(ctx); pass != nil {
+		call.HandOver(passKey{}, pass)
+	}
+	return ctx, nil
 }
 
 // numberIn gives the number of the thing that stands in this field, and "" when none does.
@@ -185,39 +239,68 @@ func isNumber(field protoreflect.FieldDescriptor) bool {
 	}, field.Kind())
 }
 
-func (a *Authz) mayCall(ctx context.Context, call *unisono.Call, permission string, on Thing) error {
-	caller, err := auth.CallerOf(ctx)
-	if err != nil {
-		slog.ErrorContext(ctx, "nobody is known who could have a permission: the extension auth stands before authz",
-			"part", part, "method", call.Path, "permission", permission)
-		return err
+// named are the permissions for everything that the methods of this program name, in an order and each once.
+func (a *Authz) named() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	names := make([]string, 0, len(a.needs))
+	for _, method := range a.needs {
+		if method.IsHere() {
+			names = append(names, toCall(method).GetNeeds())
+		}
 	}
-	said, err := a.ask(ctx, []Question{{Caller: caller, Permission: permission, On: on}})
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// ask gets an answer for each permission that is needed now.
+func (a *Authz) ask(ctx context.Context, asked *Question, needed ...string) (map[string]decision, error) {
+	said, err := a.decide(context.WithValue(ctx, asksKey{}, true), asked, needed)
+	if err != nil {
+		return nil, err
+	}
+	for _, one := range needed {
+		if _, has := said[one]; !has {
+			return nil, fmt.Errorf("nothing was said of %s", one)
+		}
+	}
+	return said, nil
+}
+
+func nobodyIsKnown(ctx context.Context, call *unisono.Call, permission string) error {
+	slog.ErrorContext(ctx, "nobody is known who could have a permission: the extension auth stands before authz",
+		"part", part, "method", call.Path, "permission", permission)
+	_, err := auth.CallerOf(ctx)
+	return err
+}
+
+// told is what the caller hears of a decision.
+func told(ctx context.Context, call *unisono.Call, permission string, said decision, err error) error {
+	if err == nil && said.isNone {
+		err = errors.New(said.why)
+	}
 	if err != nil {
 		return nobodySays(ctx, err, "Nobody can say now whether whoever calls may do this, so nothing was done. Try again later.",
 			"method", call.Path, "permission", permission)
 	}
-	if !said[0].isYes {
-		return refuse(ctx, call, permission, said[0].why)
+	if !said.isYes {
+		return refuse(ctx, call, permission, said.why)
 	}
 	return nil
 }
 
-// ask holds whoever decides to one answer for each question.
-func (a *Authz) ask(ctx context.Context, questions []Question) ([]decision, error) {
-	said, err := a.decide(ctx, questions)
-	if err == nil && len(said) != len(questions) {
-		err = fmt.Errorf("to %d questions came %d answers", len(questions), len(said))
-	}
-	return said, err
-}
-
 const part = "unisono/authz"
+
+// whoCalls names the caller in a line of the log: the person and the program that they use, and nothing else of the token.
+func whoCalls(ctx context.Context) slog.Attr {
+	caller, _ := auth.CallerOf(ctx)
+	return slog.Any("caller", caller)
+}
 
 // refuse tells the caller only that they may not. Why is in the log, in the words of whoever decides: this adds nothing of
 // what was sent.
 func refuse(ctx context.Context, call *unisono.Call, permission, why string) error {
-	slog.InfoContext(ctx, "refused", "part", part, "method", call.Path, "permission", permission, "why", why)
+	slog.InfoContext(ctx, "refused", "part", part, "method", call.Path, "permission", permission, whoCalls(ctx), "why", why)
 	return connect.NewError(connect.CodePermissionDenied, "Whoever calls may not do this.")
 }
 
@@ -226,38 +309,34 @@ func nobodySays(ctx context.Context, why error, told string, about ...any) error
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	slog.WarnContext(ctx, "nobody can say who may do this", append([]any{"part", part}, append(about, "why", why)...)...)
+	slog.WarnContext(ctx, "nobody can say who may do this", append([]any{"part", part}, append(about, whoCalls(ctx), "why", why)...)...)
 	return connect.NewError(connect.CodeUnavailable, told)
 }
 
 // VisibleInMCP leaves out what the caller has no permission to see. Who is not known has none, and sees what needs
 // none.
 func (a *Authz) VisibleInMCP(ctx context.Context, methods []*unisono.Method) ([]*unisono.Method, error) {
-	caller, unknown := auth.CallerOf(ctx)
-	var questions []Question
+	var names []string
 	for _, method := range methods {
-		permission := permissionToSee(method)
-		isAsked := slices.ContainsFunc(questions, func(asked Question) bool { return asked.Permission == permission })
-		if unknown == nil && permission != "" && !isAsked {
-			questions = append(questions, Question{Caller: caller, Permission: permission, IsToSee: true})
+		if name := permissionToSee(method); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
 	has := map[string]bool{"": true}
-	if len(questions) > 0 {
-		said, err := a.ask(ctx, questions)
+	if caller, unknown := auth.CallerOf(ctx); unknown == nil && len(names) > 0 {
+		said, err := a.ask(ctx, &Question{Caller: caller, Permissions: names, Within: a.within(ctx), IsToSee: true}, names...)
+		if err == nil && !slices.ContainsFunc(names, func(name string) bool { return !said[name].isNone }) {
+			err = errors.New(said[names[0]].why)
+		}
 		if err != nil {
-			names := make([]string, 0, len(questions))
-			for _, asked := range questions {
-				names = append(names, asked.Permission)
-			}
 			return nil, nobodySays(ctx, err, "Nobody can say now what whoever asks may see. Try again later.",
 				"permission", strings.Join(names, " "))
 		}
-		for place, asked := range questions {
-			has[asked.Permission] = said[place].isYes
-			if why := said[place].why; why != "" && !said[place].isYes {
+		for _, name := range names {
+			has[name] = said[name].isYes
+			if why := said[name].why; why != "" && !said[name].isYes {
 				// Else nobody could find out why an agent lacks a tool.
-				slog.InfoContext(ctx, "not shown", "part", part, "permission", asked.Permission, "why", why)
+				slog.InfoContext(ctx, "not shown", "part", part, "permission", name, whoCalls(ctx), "why", why)
 			}
 		}
 	}
@@ -294,6 +373,11 @@ func (a *Authz) Check(method *unisono.Method) error {
 		if err := wrongThing(method, call); err != nil {
 			return err
 		}
+	}
+	if call.GetNeeds() != "" && !call.HasOn() {
+		a.mu.Lock()
+		a.needs = append(a.needs, method)
+		a.mu.Unlock()
 	}
 	// Nobody is asked who calls it, so nothing was forgotten.
 	if call == nil && see == nil && isForAll {

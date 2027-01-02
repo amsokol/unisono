@@ -83,6 +83,9 @@ func (p *Program) send(
 			return nil, err
 		}
 	}
+	if len(call.handed) > 0 {
+		ctx = context.WithValue(ctx, handedKey{}, call.handed)
+	}
 	return next(ctx, spec)
 }
 

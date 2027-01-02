@@ -8,20 +8,21 @@
 //! `unisono_auth::Auth`, and behind [`InputCheck`](unisono::InputCheck), so that nobody is asked about a
 //! thing whose number is wrong.
 //!
-//! No answer is a refusal, and nothing is kept: a permission that is taken away is gone with the next
-//! call.
+//! No answer is a refusal. Whoever decides is asked once for a call from outside, and what they say goes
+//! along with it from component to component inside of this program. It is kept no longer than that: a
+//! permission that is taken away is gone with the next call.
 
 mod authzen;
+mod pass;
 #[cfg(any(test, feature = "test_support"))]
 pub mod test_support;
 #[cfg(test)]
 mod tests;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fmt,
-    pin::Pin,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use buffa::{
@@ -32,10 +33,11 @@ use connectrpc::{
     ConnectError, Interceptor, Next, RequestHead, async_trait,
     interceptor::{UnaryRequest, UnaryResponse},
 };
+use futures_util::{FutureExt as _, future::BoxFuture};
 use http::Extensions;
 use tokio::time::timeout;
 use tracing::{error, info, warn};
-use unisono::{Extension, Method, log::Trace};
+use unisono::{Extension, Follow, Method, Outgoing, knowing, log::Trace};
 use unisono_auth::{Caller, OwnToken};
 use unisono_question::{LONGEST, whole};
 
@@ -45,6 +47,7 @@ use crate::{
         __buffa::oneof::{to_call::Right as ToCallRight, to_see::Right as ToSeeRight},
         TO_CALL, TO_SEE, ToCall, ToSee,
     },
+    pass::Carried,
 };
 
 #[allow(
@@ -127,53 +130,93 @@ pub enum SettingsError {
     Everything,
 }
 
-/// What is asked of whoever decides.
+/// What is asked of whoever decides: which of these permissions whoever calls has.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Question {
     /// Who calls, or who wants a list.
     pub caller: Caller,
-    /// The permission that the contract names, such as `loans.lend`.
-    pub permission: String,
-    /// The one thing that it is about. Without it the permission is one for everything.
+    /// Those that the contracts name, such as `loans.lend`, each once.
+    pub permissions: Vec<String>,
+    /// The one thing that the permission is about, and then there is one. Without it they are for
+    /// everything.
     pub on: Option<Thing>,
+    /// What the answer depends on besides the caller, such as for which of several libraries the call is,
+    /// as the function says it that [`Authz::by_within`] was given.
+    pub within: Option<String>,
     /// Whether the caller wants to know what there is, and not to call it. A contract may name the same
     /// permission for both.
     pub to_see: bool,
 }
 
 impl Question {
-    /// Whether this caller may call what needs this permission, on everything. A test of what an
-    /// application gives to [`Authz::by`] makes one, and says the rest behind it.
+    /// Which of these permissions this caller has to call, on everything. A test of what an application
+    /// gives to [`Authz::by`] makes one, and says the rest behind it.
     #[must_use]
-    pub fn new(caller: Caller, permission: impl Into<String>) -> Self {
+    pub fn new(caller: Caller, permissions: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             caller,
-            permission: permission.into(),
+            permissions: permissions.into_iter().map(Into::into).collect(),
             on: None,
+            within: None,
             to_see: false,
         }
     }
 }
 
-/// What somebody has said to a question.
-struct Decision {
-    is_yes: bool,
-    /// For the log, and empty when nothing was said.
-    why: String,
+/// What somebody has said of one permission. Why is for the log, and empty when nothing was said.
+#[derive(Clone)]
+enum Decision {
+    Yes,
+    No(String),
+    /// They could not say it of this one.
+    Nothing(String),
 }
 
-type Answer = Pin<Box<dyn Future<Output = Result<bool, String>> + Send>>;
+impl Decision {
+    fn none() -> Self {
+        Self::Nothing("nothing was said of it".to_owned())
+    }
+
+    const fn is_one(&self) -> bool {
+        matches!(self, Self::Yes | Self::No(_))
+    }
+
+    fn why(&self) -> Option<&str> {
+        match self {
+            Self::Yes => None,
+            Self::No(why) | Self::Nothing(why) => Some(why),
+        }
+    }
+}
+
+type Answer = BoxFuture<'static, Result<Vec<String>, String>>;
+
+type Within = Box<dyn Fn(&Extensions) -> Option<String> + Send + Sync>;
 
 /// Who decides.
-enum Decides {
+enum Who {
     Service(Service),
     Application(Box<dyn Fn(Question) -> Answer + Send + Sync>),
 }
 
+struct Decides {
+    who: Who,
+    /// The methods that need a permission for everything, with it.
+    needs: Mutex<Vec<(String, Method)>>,
+}
+
+/// Among what is known of a call while whoever decides is asked. They may ask a neighbour, which needs a
+/// permission too. That one gets no pass, for it would wait for the answer that waits for it, and it asks for
+/// its own permission alone: for all of them whoever decides would ask the neighbour again. So it is for all
+/// that are called on the way.
+#[derive(Clone)]
+struct Asks;
+
 /// The extension.
 pub struct Authz {
-    decides: Decides,
+    decides: Arc<Decides>,
+    within: Within,
     /// The contracts whose methods have been looked at, by their packages.
     contracts: Mutex<HashMap<String, Sayings>>,
 }
@@ -198,27 +241,59 @@ impl Authz {
     ///
     /// When the settings cannot be used.
     pub fn new(settings: &Settings) -> Result<Self, SettingsError> {
-        Ok(Self::with(Decides::Service(Service::new(settings)?)))
+        let service = Service::new(settings)?;
+        Ok(Self::with(|_| None, Who::Service(service)))
     }
 
-    /// Asks this function in place of a service. It says whether the caller may, and an error when it
-    /// cannot say so: then the call is refused as one that may be tried again. So it is when the function
-    /// takes longer than 3 seconds, and what it does is dropped. It is asked for each call, and for a list
-    /// once for each permission that the methods in it name, one after the other.
-    pub fn by<Said, Why>(may_they: impl Fn(Question) -> Said + Send + Sync + 'static) -> Self
+    /// Asks this function in place of a service. It gives the names of those permissions in the question
+    /// that the caller has, and an error when it cannot say so: then the call is refused as one that may
+    /// be tried again. So it is when the function takes longer than 3 seconds, and what it does is dropped.
+    /// One that it does not give is a refusal, also when it does not know it.
+    ///
+    /// It is asked once for a call, for all permissions for everything that the contracts of this program
+    /// name, and its answer holds for the components behind it too. So the answer may depend only on what
+    /// stands in the question. What else it depends on than who calls, such as for which of several
+    /// libraries the call is, comes into it with [`by_within`](Self::by_within).
+    ///
+    /// For a permission on one thing, and for a list of MCP, it is asked by itself. It may call a component of
+    /// this program, and is asked then for the one permission that the method there needs: that one it has to
+    /// know without calling the same method. For a call from outside it calls in the name of the program, with
+    /// `own.during(…)` of an [`OwnToken`]: in nobody's name it would be refused.
+    pub fn by<Said, Why>(has: impl Fn(Question) -> Said + Send + Sync + 'static) -> Self
     where
-        Said: Future<Output = Result<bool, Why>> + Send + 'static,
+        Said: Future<Output = Result<Vec<String>, Why>> + Send + 'static,
         Why: fmt::Display,
     {
-        Self::with(Decides::Application(Box::new(move |question| {
-            let said = may_they(question);
-            Box::pin(async move { said.await.map_err(|why| why.to_string()) })
-        })))
+        Self::by_within(|_| None, has)
     }
 
-    fn with(decides: Decides) -> Self {
+    /// As [`by`](Self::by), when the answer depends on more than who calls. The first function finds that
+    /// among the extensions of the call, and it stands in the question.
+    pub fn by_within<Said, Why>(
+        within: impl Fn(&Extensions) -> Option<String> + Send + Sync + 'static,
+        has: impl Fn(Question) -> Said + Send + Sync + 'static,
+    ) -> Self
+    where
+        Said: Future<Output = Result<Vec<String>, Why>> + Send + 'static,
+        Why: fmt::Display,
+    {
+        let has = move |question| {
+            let said = has(question);
+            async move { said.await.map_err(|why| why.to_string()) }.boxed()
+        };
+        Self::with(within, Who::Application(Box::new(has)))
+    }
+
+    fn with(
+        within: impl Fn(&Extensions) -> Option<String> + Send + Sync + 'static,
+        who: Who,
+    ) -> Self {
         Self {
-            decides,
+            decides: Arc::new(Decides {
+                who,
+                needs: Mutex::default(),
+            }),
+            within: Box::new(within),
             contracts: Mutex::default(),
         }
     }
@@ -273,91 +348,98 @@ fn permission_to_see(method: &Method) -> Option<String> {
 
 /// So the caller learns only that they may not. Why is in the log, in the words of whoever decides: this
 /// adds nothing of what was sent.
-fn refuse(permission: &str, why: &str) -> ConnectError {
-    info!(permission, why, "refused");
+fn refuse(caller: &Caller, permission: &str, why: &str) -> ConnectError {
+    info!(permission, caller.id, caller.client, why, "refused");
     ConnectError::permission_denied("Whoever calls may not do this.")
 }
 
-fn nobody_says(permission: &str, why: &str, told: &str) -> ConnectError {
-    warn!(permission, why, "nobody can say who may do this");
+fn nobody_says(caller: &Caller, permission: &str, why: &str, told: &str) -> ConnectError {
+    warn!(
+        permission,
+        caller.id, caller.client, why, "nobody can say who may do this"
+    );
     ConnectError::unavailable(told)
 }
 
-impl Authz {
-    /// Asks these questions, and gives an answer for each in their order. They come from one caller, and
-    /// more than one is only asked for a list, about everything.
-    async fn ask(
-        &self,
-        questions: Vec<Question>,
-        known: &Extensions,
-    ) -> Result<Vec<Decision>, String> {
-        let asked = questions.len();
-        let said = match &self.decides {
-            Decides::Service(service) => {
-                let chain = known.get::<Trace>().map(|trace| trace.id.as_str());
-                service.decide(&questions, chain).await?
-            }
-            Decides::Application(may_they) => {
-                let mut said = Vec::with_capacity(asked);
-                for question in questions {
-                    let is_yes = timeout(LONGEST, may_they(question)).await;
-                    let is_yes = is_yes.map_err(|_| {
-                        "the function of the application took too long".to_owned()
-                    })??;
-                    said.push(Decision {
-                        is_yes,
-                        why: String::new(),
-                    });
-                }
-                said
-            }
-        };
-        if said.len() != asked {
-            return Err(format!("to {asked} questions came {} answers", said.len()));
-        }
-        Ok(said)
-    }
+fn lock<Kept>(kept: &Mutex<Kept>) -> MutexGuard<'_, Kept> {
+    kept.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
-    async fn may_call(
-        &self,
-        known: &Extensions,
-        permission: &str,
-        on: Option<Thing>,
-    ) -> Result<(), ConnectError> {
-        let Some(caller) = known.get::<Caller>().cloned() else {
-            error!(
-                permission,
-                "nobody is known who could have a permission: the extension auth stands before authz"
-            );
-            return Err(ConnectError::internal(
-                "The method does not know who calls.",
-            ));
-        };
-        let question = Question {
-            on,
-            ..Question::new(caller, permission)
-        };
-        let said = self.ask(vec![question], known).await.map_err(|why| {
+/// What the caller hears of a decision.
+fn told(caller: &Caller, permission: &str, said: Decision) -> Result<(), ConnectError> {
+    match said {
+        Decision::Yes => Ok(()),
+        Decision::No(why) => Err(refuse(caller, permission, &why)),
+        Decision::Nothing(why) => {
             let told = "Nobody can say now whether whoever calls may do this, so nothing was done. \
                         Try again later.";
-            nobody_says(permission, &why, told)
-        })?;
-        match said.first() {
-            Some(said) if said.is_yes => Ok(()),
-            Some(said) => Err(refuse(permission, &said.why)),
-            None => Err(refuse(permission, "")),
+            Err(nobody_says(caller, permission, &why, told))
         }
     }
+}
 
+fn nobody_is_known(permission: &str) -> ConnectError {
+    error!(
+        permission,
+        "nobody is known who could have a permission: the extension auth stands before authz"
+    );
+    ConnectError::internal("The method does not know who calls.")
+}
+
+impl Decides {
+    /// The permissions for everything that the methods of this program name, in an order and each once.
+    fn named(&self) -> BTreeSet<String> {
+        let needs = lock(&self.needs);
+        let here = needs.iter().filter(|(_, method)| method.is_here());
+        here.map(|(permission, _)| permission.clone()).collect()
+    }
+
+    /// Asks which of the permissions in this question there are, and at least of those that are needed now.
+    /// Of one that stands nowhere in the answer nothing was said.
+    async fn ask(
+        &self,
+        question: &Question,
+        needed: &[String],
+        chain: Option<&Trace>,
+    ) -> HashMap<String, Decision> {
+        let said = async {
+            match &self.who {
+                Who::Service(service) => {
+                    let chain = chain.map(|trace| trace.id.as_str());
+                    service.decide(question, needed, chain).await
+                }
+                Who::Application(has) => {
+                    let names = timeout(LONGEST, has(question.clone())).await;
+                    let late = |_| "the function of the application took too long".to_owned();
+                    let names = names.map_err(late)??;
+                    let all = question.permissions.iter().map(|one| {
+                        let said = if names.contains(one) {
+                            Decision::Yes
+                        } else {
+                            Decision::No(String::new())
+                        };
+                        (one.clone(), said)
+                    });
+                    Ok(all.collect())
+                }
+            }
+        };
+        let said: Result<_, String> = knowing(Asks, said).await;
+        said.unwrap_or_else(|why| {
+            let all = question.permissions.iter();
+            all.map(|one| (one.clone(), Decision::Nothing(why.clone())))
+                .collect()
+        })
+    }
+}
+
+impl Authz {
     /// Refuses a method that says nothing where another one of its contract names what it needs: it may
     /// have been forgotten.
     fn beside_others(&self, method: &Method, speaks: bool) -> Result<(), String> {
         let contract = method.service().rsplit_once('.');
         let contract = contract.map_or("", |(contract, _)| contract).to_owned();
-        let mut contracts = self
-            .contracts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut contracts = lock(&self.contracts);
         let others = contracts.entry(contract).or_default();
         let path = Some(method.path.clone());
         if speaks {
@@ -414,32 +496,46 @@ fn wrong_thing(method: &Method, call: &ToCall) -> Result<(), String> {
 impl Interceptor for Authz {
     /// Asks for a permission that is one for everything, before the call is read.
     async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-        let known = head.extensions();
+        let known = head.extensions_mut();
         // At the address of MCP there is none: a tool that is called comes after it.
-        let Some(method) = known.get::<Arc<Method>>() else {
+        let Some(method) = known.get::<Arc<Method>>().cloned() else {
             return Ok(());
+        };
+        let carried = Carried::of(&self.decides, (self.within)(known), known);
+        match &carried {
+            Some(carried) => known.insert(carried.clone()),
+            None => known.remove(),
         };
         let Some(call) = method.option(&TO_CALL) else {
             return Ok(());
         };
         match (call.permission(), call.on.as_option()) {
-            (Some(permission), None) => self.may_call(known, permission, None).await,
+            (Some(permission), None) => {
+                let carried = carried.ok_or_else(|| nobody_is_known(permission))?;
+                let said = carried.says(permission, known).await;
+                told(carried.caller(), permission, said)
+            }
             // The one on a thing is asked for when the input is read.
             (Some(_), Some(_)) | (None, _) => Ok(()),
         }
     }
 
-    /// Asks for a permission on one thing, which the input names.
+    /// Asks for a permission on one thing, which the input names, and ends the pass with the work. That of
+    /// a method that streams is over when it has begun, and what it calls later asks anew: it may go on for
+    /// days.
     async fn intercept_unary(
         &self,
         request: UnaryRequest,
         next: Next<'_>,
     ) -> Result<UnaryResponse, ConnectError> {
         let known = request.ctx.extensions();
+        let _ends = known.get::<Carried>().and_then(Carried::ends);
         let method = known.get::<Arc<Method>>();
         let method = method.ok_or_else(|| ConnectError::internal("The method is not known."))?;
         let call = method.option(&TO_CALL).unwrap_or_default();
         if let (Some(permission), Some(on)) = (call.permission(), call.on.as_option()) {
+            let caller = known.get::<Caller>();
+            let caller = caller.ok_or_else(|| nobody_is_known(permission))?;
             let name = on.id.as_deref().unwrap_or_default();
             let id = match method.input_field(name) {
                 Some(field) => field.text(&request.payload)?,
@@ -448,10 +544,18 @@ impl Interceptor for Authz {
             let Some(id) = id.filter(|id| !id.is_empty()) else {
                 // Whoever decides could take a question without it for one about everything.
                 let why = format!("the input does not say in {name} what it is about");
-                return Err(refuse(permission, &why));
+                return Err(refuse(caller, permission, &why));
             };
-            let on = Thing::new(on.r#type.clone().unwrap_or_default(), id);
-            self.may_call(known, permission, Some(on)).await?;
+            let question = Question {
+                on: Some(Thing::new(on.r#type.clone().unwrap_or_default(), id)),
+                within: (self.within)(known),
+                ..Question::new(caller.clone(), [permission])
+            };
+            let asked = self
+                .decides
+                .ask(&question, &question.permissions, known.get());
+            let said = asked.await.remove(permission);
+            told(caller, permission, said.unwrap_or_else(Decision::none))?;
         }
         next.run(request).await
     }
@@ -459,6 +563,17 @@ impl Interceptor for Authz {
 
 #[async_trait]
 impl Extension for Authz {
+    /// Hands the pass over to a neighbour in this program.
+    fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
+        let nearby = call.nearby.as_mut()?;
+        if let Some(asks) = call.answered.get::<Asks>() {
+            nearby.insert(asks.clone());
+        } else {
+            nearby.insert(call.answered.get::<Carried>()?.to_neighbour()?);
+        }
+        None
+    }
+
     fn options(&self) -> &'static [&'static str] {
         &["unisono.authz.v1.to_call", "unisono.authz.v1.to_see"]
     }
@@ -492,6 +607,11 @@ impl Extension for Authz {
             }
             (None, _) => {}
         }
+        if let Some(call) = call.as_ref().filter(|call| call.on.is_unset())
+            && let Some(permission) = call.permission()
+        {
+            lock(&self.decides.needs).push((permission.to_owned(), method.clone()));
+        }
         self.beside_others(method, call.is_some() || see.is_some())
     }
 
@@ -511,31 +631,31 @@ impl Extension for Authz {
                 permissions.push(permission);
             }
         }
-        let has = match asking.get::<Caller>() {
-            Some(caller) if !permissions.is_empty() => {
-                let questions = permissions.iter().map(|permission| Question {
-                    to_see: true,
-                    ..Question::new(caller.clone(), permission)
-                });
-                let said = self.ask(questions.collect(), asking).await;
-                let said = said.map_err(|why| {
-                    let told = "Nobody can say now what whoever asks may see. Try again later.";
-                    nobody_says(&permissions.join(" "), &why, told)
-                })?;
-                let said = permissions.into_iter().zip(said);
-                said.filter_map(|(permission, said)| {
-                    // Else nobody could find out why an agent lacks a tool.
-                    if !said.is_yes && !said.why.is_empty() {
-                        info!(permission, why = said.why, "not shown");
-                    }
-                    said.is_yes.then_some(permission)
-                })
-                .collect()
+        let mut has = HashMap::new();
+        if let Some(caller) = asking.get::<Caller>().filter(|_| !permissions.is_empty()) {
+            let question = Question {
+                within: (self.within)(asking),
+                to_see: true,
+                ..Question::new(caller.clone(), permissions)
+            };
+            let names = &question.permissions;
+            has = self.decides.ask(&question, names, asking.get()).await;
+            // One without an answer is not shown, and the others are.
+            if !has.values().any(Decision::is_one) {
+                let why = has.values().find_map(Decision::why).unwrap_or_default();
+                let told = "Nobody can say now what whoever asks may see. Try again later.";
+                return Err(nobody_says(caller, &names.join(" "), why, told));
             }
-            _ => Vec::new(),
-        };
+            for (permission, said) in &has {
+                // Else nobody could find out why an agent lacks a tool.
+                if let Some(why) = said.why().filter(|why| !why.is_empty()) {
+                    info!(permission, caller.id, caller.client, why, "not shown");
+                }
+            }
+        }
         methods.retain(|method| {
-            permission_to_see(method).is_none_or(|permission| has.contains(&permission))
+            permission_to_see(method)
+                .is_none_or(|permission| matches!(has.get(&permission), Some(Decision::Yes)))
         });
         Ok(methods)
     }

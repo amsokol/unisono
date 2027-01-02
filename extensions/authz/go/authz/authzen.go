@@ -7,10 +7,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unicode"
 
 	"go.opentelemetry.io/otel/trace"
@@ -39,6 +42,8 @@ type service struct {
 	address    string
 	everything Thing
 	own        *auth.OwnToken
+	// oneByOne is until when it is asked for one permission at a time, by the clock.
+	oneByOne atomic.Int64
 }
 
 func newService(settings Settings) (*service, error) {
@@ -102,12 +107,12 @@ type (
 	}
 )
 
-func (s *service) evaluationOf(asked *Question) evaluation {
+func (s *service) evaluationOf(asked *Question, permission string) evaluation {
 	who := &subject{Type: "user", ID: asked.Caller.ID}
 	if asked.Caller.Client != "" {
 		who.Properties = &subjectProperties{Client: asked.Caller.Client}
 	}
-	what := &action{Name: asked.Permission, Properties: actionProperties{To: "call"}}
+	what := &action{Name: permission, Properties: actionProperties{To: "call"}}
 	if asked.IsToSee {
 		what.Properties.To = "see"
 	}
@@ -115,82 +120,103 @@ func (s *service) evaluationOf(asked *Question) evaluation {
 	return evaluation{Subject: who, Action: what, Resource: &resource{Type: on.Type, ID: on.ID}}
 }
 
-// errNotKnown tells that whoever decides answers one question at a time.
-var errNotKnown = errors.New("it knows no list of questions")
+// A notTaken is an answer that says nothing but that the question was wrong. Of a list it may be that there are no lists,
+// that it is too long, or that one permission in it is not known.
+type notTaken struct{ error }
 
-func (s *service) decide(ctx context.Context, questions []Question) ([]decision, error) {
-	if len(questions) > 1 {
-		said, err := s.askAtOnce(ctx, questions)
-		if !errors.Is(err, errNotKnown) {
-			return said, err
-		}
+// aWhile is for how long a program asks for one permission at a time when its list was not taken.
+const aWhile = time.Minute
+
+// decide asks for all permissions in one message. Whoever does not take that is asked for those that are needed now, each by
+// itself.
+func (s *service) decide(ctx context.Context, asked *Question, needed []string) (map[string]decision, error) {
+	if len(asked.Permissions) == 1 || time.Now().UnixNano() < s.oneByOne.Load() {
+		return s.askEach(ctx, asked, needed)
 	}
-	return s.askEach(ctx, questions)
+	said, err := s.askAtOnce(ctx, asked)
+	if why, is := errors.AsType[notTaken](err); is {
+		s.oneByOne.Store(time.Now().Add(aWhile).UnixNano())
+		slog.WarnContext(ctx, "whoever decides does not take all permissions in one question, and is asked for one at a time",
+			"part", part, "permissions", len(asked.Permissions), "why", why)
+		return s.askEach(ctx, asked, needed)
+	}
+	return said, err
 }
 
-// askAtOnce asks in one message. The questions are of one caller and about everything, so only what they want
-// differs.
-func (s *service) askAtOnce(ctx context.Context, questions []Question) ([]decision, error) {
-	all := evaluations{evaluation: s.evaluationOf(&questions[0])}
+// askAtOnce asks in one message.
+func (s *service) askAtOnce(ctx context.Context, asked *Question) (map[string]decision, error) {
+	all := evaluations{evaluation: s.evaluationOf(asked, "")}
 	all.Action = nil
-	for _, one := range questions {
-		all.Evaluations = append(all.Evaluations, evaluation{Action: s.evaluationOf(&one).Action})
+	for _, one := range asked.Permissions {
+		all.Evaluations = append(all.Evaluations, evaluation{Action: s.evaluationOf(asked, one).Action})
 	}
-	var said answers
-	if err := s.ask(ctx, "/access/v1/evaluations", all, &said); err != nil {
+	var come answers
+	if err := s.ask(ctx, "/access/v1/evaluations", all, &come); err != nil {
 		return nil, err
 	}
-	decisions := make([]decision, 0, len(said.Evaluations))
-	for _, one := range said.Evaluations {
-		decided, err := one.decision()
-		if err != nil {
-			return nil, err
-		}
-		decisions = append(decisions, decided)
+	if len(come.Evaluations) != len(asked.Permissions) {
+		return nil, fmt.Errorf("to %d questions came %d answers", len(asked.Permissions), len(come.Evaluations))
 	}
-	return decisions, nil
+	said := make(map[string]decision, len(asked.Permissions))
+	for place, one := range asked.Permissions {
+		said[one] = come.Evaluations[place].decision()
+	}
+	return said, nil
 }
 
 // atOnce is how many questions go to whoever takes only one in a message, side by side.
 const atOnce = 8
 
-func (s *service) askEach(ctx context.Context, questions []Question) ([]decision, error) {
+func (s *service) askEach(ctx context.Context, asked *Question, needed []string) (map[string]decision, error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	decisions, places := make([]decision, len(questions)), make(chan struct{}, atOnce)
+	decisions, places := make([]decision, len(needed)), make(chan struct{}, atOnce)
 	var all sync.WaitGroup
-	for place, one := range questions {
+	for place, one := range needed {
 		places <- struct{}{}
 		all.Go(func() {
 			defer func() { <-places }()
-			var (
-				said answer
-				err  = s.ask(ctx, "/access/v1/evaluation", s.evaluationOf(&one), &said)
-			)
-			if err == nil {
-				decisions[place], err = said.decision()
+			var come answer
+			err := s.ask(ctx, "/access/v1/evaluation", s.evaluationOf(asked, one), &come)
+			if why, is := errors.AsType[notTaken](err); is {
+				decisions[place] = decision{isNone: true, why: why.Error()}
+				return
 			}
 			if err != nil {
-				// Without this one there is no list, so the others need not be asked. The first error is kept.
+				// Whoever does not answer this one answers none, so the others need not be asked. The first error is kept.
 				stop(err)
+				return
 			}
+			decisions[place] = come.decision()
 		})
 	}
 	all.Wait()
-	return decisions, context.Cause(ctx)
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
+	said := make(map[string]decision, len(needed))
+	for place, one := range needed {
+		said[one] = decisions[place]
+	}
+	return said, nil
 }
 
-func (a answer) decision() (decision, error) {
+func (a answer) decision() decision {
 	if a.Decision == nil {
-		return decision{}, errors.New("an answer has no `decision`")
+		return decision{isNone: true, why: "an answer has no `decision`"}
 	}
 	if len(a.Context) == 0 || a.Context.Kind() == jsontext.KindNull {
-		return decision{isYes: *a.Decision}, nil
+		return decision{isYes: *a.Decision}
 	}
 	if err := a.Context.Compact(); err != nil {
-		return decision{}, err
+		return decision{isNone: true, why: err.Error()}
 	}
-	return decision{isYes: *a.Decision, why: shortened(string(a.Context))}, nil
+	var has struct {
+		Error *jsontext.Value `json:"error"`
+	}
+	// So the standard has it when one question of a list cannot be answered.
+	isNone := json.Unmarshal(a.Context, &has) == nil && has.Error != nil
+	return decision{isYes: *a.Decision && !isNone, isNone: isNone, why: shortened(string(a.Context))}
 }
 
 // ask sends one message, and reads what comes back into said.
@@ -220,18 +246,22 @@ func (s *service) ask(ctx context.Context, path string, asked, said any) error {
 			// What they say comes into the log.
 			return fmt.Errorf("%s answered %d and sent back the token of the program", place, status)
 		}
-		switch status {
-		case http.StatusOK:
+		if status == http.StatusOK {
 			if json.Unmarshal(come, said) != nil {
 				return fmt.Errorf("the answer of %s is none of AuthZEN, where `decision` is true or false", place)
 			}
 			return nil
-		case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
-			if _, isList := said.(*answers); isList {
-				return errNotKnown
-			}
 		}
-		return errors.New(strings.TrimRight(fmt.Sprintf("%s answered %d: %s", place, status, shortened(string(come))), ": "))
+		err := errors.New(strings.TrimRight(fmt.Sprintf("%s answered %d: %s", place, status, shortened(string(come))), ": "))
+		switch status {
+		case http.StatusUnauthorized, http.StatusRequestTimeout, http.StatusTooManyRequests:
+			// It says nothing of the question.
+			return err
+		}
+		if status/100 == 4 || status == http.StatusNotImplemented {
+			return notTaken{err}
+		}
+		return err
 	})
 }
 

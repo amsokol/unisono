@@ -15,8 +15,8 @@ use connectrpc::{
 };
 use connectrpc_mcp::McpTransport;
 use http::{
-    HeaderName, HeaderValue, Request, Response, StatusCode, Uri, header::ACCEPT_ENCODING,
-    uri::Scheme,
+    Extensions, HeaderName, HeaderValue, Request, Response, StatusCode, Uri,
+    header::ACCEPT_ENCODING, uri::Scheme,
 };
 use http_body::Frame;
 use http_body_util::{BodyExt as _, Full};
@@ -348,16 +348,19 @@ impl ClientTransport for Neighbour {
             }
         }
         let address = (!is_here).then(|| self.config.base_uri());
+        let mut nearby = is_here.then(Extensions::new);
         let (followers, span) = Followers::begin(&self.extensions, |extension| {
             extension.follow_out(&mut Outgoing {
                 answered: &answered,
                 method: &method,
                 address,
                 headers: request.headers_mut(),
+                nearby: nearby.as_mut(),
             })
         });
         let followers = followers.until(until);
-        if is_here {
+        if let Some(handed) = nearby {
+            request.extensions_mut().extend(handed);
             // It belongs to the call that needs it. That of a task of its own has none.
             let at = answered.get::<places::Place>().cloned();
             let at = at.unwrap_or_else(|| self.places.beside());

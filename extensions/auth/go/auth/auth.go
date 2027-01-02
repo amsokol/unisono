@@ -47,6 +47,14 @@ type Caller struct {
 	// Claims is everything that the token says, as encoding/json reads it. All who ask get the same map, so
 	// nobody may change it.
 	Claims map[string]any
+
+	token Token
+}
+
+// IsSame tells whether both have come with the same token, and so are the same in all that it says. The same person with
+// another token is not.
+func (c *Caller) IsSame(other *Caller) bool {
+	return c.token.Header() != "" && c.token.Header() == other.token.Header()
 }
 
 // String leaves out what the token says besides: it may be what no log may hold.
@@ -70,9 +78,6 @@ func CallerOf(ctx context.Context) (*Caller, error) {
 	}
 	return nil, connect.NewError(connect.CodeInternal, "The method does not know who calls.")
 }
-
-// broughtKey is where the [Token] stands with which they have come, for the calls that are made in their name.
-type broughtKey struct{}
 
 // Auth is the extension.
 type Auth struct {
@@ -148,9 +153,9 @@ func letsStrangersIn(method *unisono.Method) bool {
 
 // InterceptHead checks the token, and puts into the context who calls.
 func (a *Auth) InterceptHead(ctx context.Context, call *unisono.Call) (context.Context, error) {
-	caller, brought, err := a.tokens.check(ctx, call.Header.Values("Authorization"))
+	caller, err := a.tokens.check(ctx, call.Header.Values("Authorization"))
 	if err == nil {
-		return context.WithValue(context.WithValue(ctx, callerKey{}, caller), broughtKey{}, newToken(brought)), nil
+		return context.WithValue(ctx, callerKey{}, caller), nil
 	}
 	// When a program has nothing for strangers, they do not learn either what tools there are, and an agent
 	// signs in at the beginning.
@@ -196,8 +201,8 @@ func (*Auth) Send(ctx context.Context, header *connect.Header) error {
 			return err
 		}
 		header.Set("Authorization", token.Header())
-	} else if brought, has := ctx.Value(broughtKey{}).(Token); has {
-		header.Set("Authorization", brought.Header())
+	} else if caller, known := ctx.Value(callerKey{}).(*Caller); known {
+		header.Set("Authorization", caller.token.Header())
 	}
 	return nil
 }

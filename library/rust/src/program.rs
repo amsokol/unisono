@@ -298,9 +298,9 @@ impl Program {
     /// When the program was not given the contract of a service.
     pub fn component(&self, services: Router) -> Result<Component, StartError> {
         for path in services.methods() {
-            if !self.methods.contains_key(&format!("/{path}")) {
-                return Err(StartError::UnknownMethod(path.to_owned()));
-            }
+            let method = self.methods.get(&format!("/{path}"));
+            let method = method.ok_or_else(|| StartError::UnknownMethod(path.to_owned()))?;
+            method.comes_here();
         }
         let extensions = self.extensions.iter();
         let mut around: Vec<Arc<dyn Interceptor>> = extensions

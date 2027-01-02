@@ -106,6 +106,25 @@ type Outgoing struct {
 	Address string
 	// Header goes along with it.
 	Header *connect.Header
+
+	handed []handed
+}
+
+type handed struct{ key, value any }
+
+type handedKey struct{}
+
+// HandOver gives the extension itself this value at a neighbour in this program: it stands there in the context, under the
+// same key, from the first step on. To a neighbour in another program nothing goes, and what comes from outside never has
+// it. So it is for what the extension finds out there in another way, such as by asking once more: to the component the
+// result has to be the same. With a key of a type that only the extension knows, no logic sees the value. Two programs
+// in one process share their memory: what holds for one of them alone has to say for which.
+//
+// It is for [Extension.FollowOut], and does nothing after it.
+func (o *Outgoing) HandOver(key, value any) {
+	if o.Address == "" {
+		o.handed = append(o.handed, handed{key, value})
+	}
 }
 
 // A Delivery is one message of a stream, for one who has subscribed to it.

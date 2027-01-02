@@ -2,7 +2,10 @@
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
 
 use buffa::{
@@ -32,7 +35,7 @@ pub struct Contract {
 
 /// A method of a contract. An interceptor finds that of its call in the extensions of the call:
 /// `extensions().get::<Arc<Method>>()`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Method {
     /// `/library.books.v1.BooksService/GetBook`
     pub path: String,
@@ -40,6 +43,8 @@ pub struct Method {
     /// Those of its input that hold one text or one whole number, by their names.
     fields: HashMap<String, InputField>,
     streams: bool,
+    /// The same of every copy.
+    here: Arc<AtomicBool>,
     pub(crate) limits: Limits,
 }
 
@@ -48,6 +53,18 @@ impl Method {
     #[must_use]
     pub const fn streams(&self) -> bool {
         self.streams
+    }
+
+    /// Whether a component of this program answers it. The program knows the contracts of its neighbours
+    /// elsewhere too. The components come after [`Extension::check`](crate::Extension::check), so ask when
+    /// there is a call.
+    #[must_use]
+    pub fn is_here(&self) -> bool {
+        self.here.load(Relaxed)
+    }
+
+    pub(crate) fn comes_here(&self) {
+        self.here.store(true, Relaxed);
     }
 
     /// What the contract says with this option.
@@ -109,6 +126,7 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
                 options: method.options().cloned().unwrap_or_default(),
                 fields: fields(pool.message(method.input()), limits),
                 streams: method.is_server_streaming(),
+                here: Arc::default(),
                 limits: *limits,
             };
             if method.option(&TOOL) == Some(true) {

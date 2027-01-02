@@ -73,8 +73,8 @@ impl Settings {
     }
 }
 
-/// Who calls, as a valid token says it.
-#[derive(Clone)]
+/// Who calls, as a valid token says it. Two are equal when their tokens say the same of everything.
+#[derive(Clone, Eq, PartialEq)]
 pub struct Caller {
     /// By what the issuer knows them: `sub`.
     pub id: String,

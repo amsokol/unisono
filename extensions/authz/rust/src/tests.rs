@@ -39,6 +39,8 @@ use unisono_auth::{
     test_support::{Issuer, Key},
 };
 
+mod pass;
+
 use super::*;
 use crate::{
     generated::Thing as On,
@@ -241,6 +243,8 @@ impl Running {
     fn token(&self, person: &str) -> String {
         let mut claims = self.issuer.claims();
         claims["sub"] = person.into();
+        // What no log may hold.
+        claims["email"] = format!("{person}@library.test").into();
         KEY.sign(&claims)
     }
 
@@ -685,9 +689,10 @@ async fn no_answer_is_a_refusal() {
     assert_eq!(running.worked(), 0);
     rights.answer_with(with(200, YES));
     assert_eq!(running.lend("anna", "dracula").await, "ok", "the control");
+    // After a refusal of the question those of the list are asked for one at a time.
     rights.answer_with(with(
         200,
-        r#"{"evaluations":[{"decision":true},{"decision":true}]}"#,
+        r#"{"decision":true,"evaluations":[{"decision":true},{"decision":true}]}"#,
     ));
     let (_, list) = running.asks(&anna, "tools/list", json!({})).await;
     assert!(list.to_string().contains("LendBook"), "the control: {list}");
@@ -760,11 +765,13 @@ async fn the_application_decides_itself() {
             let is_it =
                 question.to_see || question.on.as_ref().is_some_and(|on| on.id == "dracula");
             let person = question.caller.id.clone();
+            let permissions = question.permissions.clone();
             writes.lock().unwrap().push(question);
             match &*person {
                 "nobody knows" => Err("the directory is not there"),
                 "breaks" => panic!("the directory is broken"),
-                person => Ok(person == "anna" && is_it),
+                "anna" if is_it => Ok(permissions),
+                _ => Ok(Vec::new()),
             }
         }
     });
@@ -781,7 +788,7 @@ async fn the_application_decides_itself() {
         let first: &Question = &heard[0];
         assert_eq!(first.caller.id, "anna");
         assert_eq!(first.caller.client.as_deref(), Some("an-agent"));
-        assert_eq!(first.permission, "loans.lend");
+        assert_eq!(first.permissions, ["loans.lend"]);
         assert_eq!((&first.on, first.to_see), (&Some(dracula()), false));
     }
     heard.lock().unwrap().clear();
@@ -791,7 +798,7 @@ async fn the_application_decides_itself() {
     assert_eq!(running.finds(&boris).await, "ListLoans +words");
     let heard = heard.lock().unwrap();
     assert_eq!(heard[0].caller.id, "anna");
-    assert_eq!(heard[0].permission, "loans.see");
+    assert_eq!(heard[0].permissions, ["loans.see"]);
     assert_eq!((&heard[0].on, heard[0].to_see), (&None, true));
 }
 
@@ -804,7 +811,7 @@ async fn a_function_that_is_late_has_not_answered() {
                 pending::<()>().await;
             }
             tokio::time::sleep(Duration::from_secs(4)).await;
-            Ok::<_, &str>(true)
+            Ok::<_, &str>(question.permissions)
         })
     };
     let for_everything = Running::start(asks(), |lend, _| {
@@ -1252,14 +1259,14 @@ async fn the_log_says_why() {
             200,
             r#"{"decision":false,"context":{ "reason_admin": {"403":"no reader"} }}"#,
             "INFO",
-            r#"refused permission="the.log" why="{\"reason_admin\":{\"403\":\"no reader\"}}""#
+            r#"refused permission="the.log" caller.id="anna" caller.client="an-agent" why="{\"reason_admin\":{\"403\":\"no reader\"}}""#
                 .to_owned(),
         ),
         (
             200,
             r#"{"decision":false}"#,
             "INFO",
-            r#"refused permission="the.log" why="""#.to_owned(),
+            r#"refused permission="the.log" caller.id="anna" caller.client="an-agent" why="""#.to_owned(),
         ),
         (
             500,
@@ -1267,6 +1274,7 @@ async fn the_log_says_why() {
             "WARN",
             format!(
                 "nobody can say who may do this permission=\"the.log\" \
+                 caller.id=\"anna\" caller.client=\"an-agent\" \
                  why=\"{}/access/v1/evaluation answered 500: the rights are away\"",
                 rights.url
             ),
@@ -1288,7 +1296,7 @@ async fn the_log_says_why() {
                 line.contains(level) && line.contains("unisono_authz"),
                 "{line}"
             );
-            assert!(!line.contains("anna"), "{line}");
+            assert!(!line.contains('@'), "{line}");
         }
     }
     // Else nobody could find out why an agent lacks a tool. One without a reason has no line.
@@ -1304,7 +1312,15 @@ async fn the_log_says_why() {
     for line in lines {
         let expected = r#" INFO call{method="/mcp"#;
         assert!(line.contains(expected), "{line}");
-        let expected = r#"not shown permission="the.sight" why="{\"error\":{\"message\":\"no such permission\"}}""#;
+        let expected = r#"not shown permission="the.sight" caller.id="anna" caller.client="an-agent" why="{\"error\":{\"message\":\"no such permission\"}}""#;
         assert!(line.ends_with(expected), "{line}");
     }
+    rights.answer_with(with(500, ""));
+    let _ = kept.take();
+    let anna = running.token("anna");
+    let (status, _) = running.asks(&anna, "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let said = kept.take();
+    let expected = r#"nobody can say who may do this permission="the.sight the.other.sight" caller.id="anna" caller.client="an-agent" why="#;
+    assert!(said.contains(expected) && !said.contains('@'), "{said}");
 }

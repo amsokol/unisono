@@ -36,7 +36,10 @@ async fn loans(
         Arc::new(InputCheck),
         // Everybody but Carl may lend a book.
         Arc::new(Authz::by(async |asked| {
-            Ok::<_, &str>(asked.caller.id != "carl")
+            Ok::<_, &str>(match &*asked.caller.id {
+                "carl" => Vec::new(),
+                _ => asked.permissions,
+            })
         })),
     ];
     let contracts = [books_api::CONTRACT, loans_api::CONTRACT];

@@ -21,7 +21,8 @@ import (
 )
 
 // Nearby is the way to a component of this program: through memory. What it is asked is copied and never
-// packed, and it passes the same as a call over the network does.
+// packed, and it passes the same as a call over the network does. Of the context of whoever calls it learns nothing but
+// what an extension has given to itself: [Outgoing.HandOver].
 //
 // A client that connect-go has generated takes it: `booksv1.NewCopiesServiceClient(program.Nearby(copies))`.
 func (p *Program) Nearby(component *Component) *connect.Client {
@@ -33,6 +34,10 @@ func (p *Program) Nearby(component *Component) *connect.Client {
 			inside, end = context.WithTimeout(inside, component.program.bounds.atMost)
 		}
 		defer end()
+		handed, _ := ctx.Value(handedKey{}).([]handed)
+		for _, one := range handed {
+			inside = context.WithValue(inside, one.key, one.value)
+		}
 		if heard, _ := ctx.Value(hearsKey{}).(*hearing); heard != nil {
 			inside = context.WithValue(inside, arrivalKey{}, &arrival{heard: heard})
 		} else if held, belongs := ctx.Value(placeKey{}).(*place); belongs {

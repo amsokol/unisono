@@ -144,16 +144,19 @@ func allSee() *authzv1.ToSee { return authzv1.ToSee_builder{NeedsNothing: new(tr
 
 func needs(name string) *authzv1.ToCall { return authzv1.ToCall_builder{Needs: &name}.Build() }
 
-func (o *open) program(t *testing.T, contract unisono.Contract, rights *authz.Authz) (*unisono.Program, error) {
+// program makes one with the sign-in and these rights. What stands between the two is told after them.
+func (o *open) program(t *testing.T, rights *authz.Authz, contracts []unisono.Contract, between ...unisono.Extension) (*unisono.Program, error) {
 	t.Helper()
-	o.issuer = authtest.Start(t, "library", "an-agent")
-	o.issuer.Publish(key().Published())
+	if o.issuer == nil {
+		o.issuer = authtest.Start(t, "library", "an-agent")
+		o.issuer.Publish(key().Published())
+	}
 	signIn, err := auth.New(auth.Settings{Issuer: o.issuer.URL, Audience: "library", MCPAddress: "https://library.test/mcp"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return unisono.NewProgram("library", "0.0.0", []unisono.Contract{contract},
-		[]unisono.Extension{unisono.LogCalls(), signIn, keeps{}, unisono.InputCheck(), rights})
+	extensions := append([]unisono.Extension{unisono.LogCalls(), signIn, keeps{}, unisono.InputCheck()}, between...)
+	return unisono.NewProgram("library", "0.0.0", contracts, append(extensions, rights))
 }
 
 // opened starts a program in which this one says who may do what.
@@ -168,7 +171,7 @@ func opened(t *testing.T, rights *authz.Authz, change func(lend, list *descripto
 
 func (o *open) start(t *testing.T, contract unisono.Contract, rights *authz.Authz, services func(*connect.Server)) {
 	t.Helper()
-	program, err := o.program(t, contract, rights)
+	program, err := o.program(t, rights, []unisono.Contract{contract})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,8 +179,14 @@ func (o *open) start(t *testing.T, contract unisono.Contract, rights *authz.Auth
 	if err != nil {
 		t.Fatal(err)
 	}
+	o.opens(t, program, component)
+}
+
+// opens lets everybody reach this component, and others beside it.
+func (o *open) opens(t *testing.T, program *unisono.Program, component *unisono.Component, others ...*unisono.Component) {
+	t.Helper()
 	o.nearby, o.library = program.Nearby(component), program
-	routes, err := program.Open(component)
+	routes, err := program.Open(append(others, component)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +213,8 @@ func asked(t *testing.T) (*authz.Authz, *authztest.Rights) {
 func (o *open) token(person string) string {
 	claims := o.issuer.Claims()
 	claims["sub"] = person
+	// What no log may hold.
+	claims["email"] = person + "@library.test"
 	return "Bearer " + key().Sign(claims)
 }
 
@@ -577,7 +588,8 @@ func TestNoAnswerIsARefusal(t *testing.T) {
 			_, _ = io.WriteString(writer, body)
 		}
 	}
-	const yes, many = `{"decision":true}`, `{"evaluations":[{"decision":true},{"decision":true}]}`
+	// After a refusal of the question those of the list are asked for one at a time.
+	const yes, many = `{"decision":true}`, `{"decision":true,"evaluations":[{"decision":true},{"decision":true}]}`
 	for what, instead := range map[string]http.HandlerFunc{
 		"an error":                  with(http.StatusInternalServerError, yes),
 		"a refusal of the question": with(http.StatusForbidden, yes),
@@ -685,17 +697,22 @@ func TestTheApplicationDecidesItself(t *testing.T) {
 		mu    sync.Mutex
 		heard []authz.Question
 	)
-	extension := authz.By(func(ctx context.Context, question *authz.Question) (bool, error) {
+	extension := authz.By(authz.CallerAlone, func(ctx context.Context, asked *authz.Question) ([]string, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		heard = append(heard, *question)
-		switch question.Caller.ID {
+		heard = append(heard, *asked)
+		switch asked.Caller.ID {
 		case "nobody knows":
-			return true, errors.New("the directory is not there")
+			return asked.Permissions, errors.New("the directory is not there")
 		case "breaks":
 			panic("the directory is broken")
+		case "anna":
+			if asked.IsToSee || asked.On.ID == "dracula" {
+				return asked.Permissions, ctx.Err()
+			}
 		}
-		return question.Caller.ID == "anna" && (question.IsToSee || question.On.ID == "dracula"), ctx.Err()
+		// It was not asked for this one.
+		return []string{"loans.lend.all"}, ctx.Err()
 	})
 	open := opened(t, extension, nil)
 	for way, client := range open.ways() {
@@ -716,10 +733,10 @@ func TestTheApplicationDecidesItself(t *testing.T) {
 		t.Errorf("boris finds %s", finds)
 	}
 	first, second := heard[0], heard[1]
-	if first.Caller.Client != "an-agent" || first.Permission != "loans.lend" || first.On != dracula || first.IsToSee {
+	if first.Caller.Client != "an-agent" || !slices.Equal(first.Permissions, []string{"loans.lend"}) || first.On != dracula || first.IsToSee {
 		t.Errorf("to call it heard %+v", first)
 	}
-	if second.Caller.ID != "anna" || second.Permission != "loans.see" || second.On != (authz.Thing{}) || !second.IsToSee {
+	if second.Caller.ID != "anna" || !slices.Equal(second.Permissions, []string{"loans.see"}) || second.On != (authz.Thing{}) || !second.IsToSee {
 		t.Errorf("to see it heard %+v", second)
 	}
 }
@@ -728,14 +745,14 @@ func TestTheApplicationDecidesItself(t *testing.T) {
 func TestAFunctionThatIsLateHasNotAnswered(t *testing.T) {
 	t.Parallel()
 	extension := func() *authz.Authz {
-		return authz.By(func(ctx context.Context, question *authz.Question) (bool, error) {
-			if question.Caller.ID == "waits" {
+		return authz.By(authz.CallerAlone, func(ctx context.Context, asked *authz.Question) ([]string, error) {
+			if asked.Caller.ID == "waits" {
 				<-ctx.Done()
-				return false, ctx.Err()
+				return nil, ctx.Err()
 			}
 			// It does not look at its context.
 			time.Sleep(4 * time.Second)
-			return true, nil
+			return asked.Permissions, nil
 		})
 	}
 	for name, open := range map[string]*open{
@@ -901,10 +918,10 @@ func TestConnectionsAreUsedAgain(t *testing.T) {
 func TestWhoeverHasHungUpIsNotRefused(t *testing.T) {
 	t.Parallel()
 	came := make(chan struct{})
-	extension := authz.By(func(ctx context.Context, _ *authz.Question) (bool, error) {
+	extension := authz.By(authz.CallerAlone, func(ctx context.Context, _ *authz.Question) ([]string, error) {
 		close(came)
 		<-ctx.Done()
-		return false, ctx.Err()
+		return nil, ctx.Err()
 	})
 	open := opened(t, extension, func(lend, _ *descriptorpb.MethodOptions) {
 		proto.SetExtension(lend, authzv1.E_ToCall, needs("loans.lend"))
@@ -961,7 +978,7 @@ func TestWhatAContractMayNotSay(t *testing.T) {
 	} {
 		open := &open{}
 		extension, _ := asked(t)
-		if _, err := open.program(t, contract(t, change), extension); err == nil || err.Error() != expected {
+		if _, err := open.program(t, extension, []unisono.Contract{contract(t, change)}); err == nil || err.Error() != expected {
 			t.Errorf("it says %q and not %q", says(err), expected)
 		}
 	}
@@ -983,7 +1000,7 @@ func TestWhatAContractMayNotSay(t *testing.T) {
 		list + "it says what whoever calls needs, and /library.loans.v1.LoansService/LendBook does not: (unisono.authz.v1.to_call)":                       begun,
 	} {
 		extension, _ := asked(t)
-		if _, err := (&open{}).program(t, contract, extension); err == nil || err.Error() != expected {
+		if _, err := (&open{}).program(t, extension, []unisono.Contract{contract}); err == nil || err.Error() != expected {
 			t.Errorf("it says %q and not %q", says(err), expected)
 		}
 	}
@@ -1103,11 +1120,11 @@ func TestTheLogSaysWhy(t *testing.T) {
 	extension, rights := asked(t)
 	open := opened(t, extension, nil)
 	for expected, instead := range map[string]http.HandlerFunc{
-		`level=INFO msg=refused part=unisono/authz method=/library.loans.v1.LoansService/LendBook permission=loans.lend why="{\"reason_admin\":{\"403\":\"no reader\"}}"`: func(writer http.ResponseWriter, _ *http.Request) {
+		`level=INFO msg=refused part=unisono/authz method=/library.loans.v1.LoansService/LendBook permission=loans.lend caller.id=anna caller.client=an-agent why="{\"reason_admin\":{\"403\":\"no reader\"}}"`: func(writer http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(writer, `{"decision":false,"context":{ "reason_admin": {"403":"no reader"} }}`)
 		},
-		`level=INFO msg=refused part=unisono/authz method=/library.loans.v1.LoansService/LendBook permission=loans.lend why=""`: nil,
-		`level=WARN msg="nobody can say who may do this" part=unisono/authz method=/library.loans.v1.LoansService/LendBook permission=loans.lend why="` + rights.URL + `/access/v1/evaluation answered 500: the rights are away"`: func(writer http.ResponseWriter, _ *http.Request) {
+		`level=INFO msg=refused part=unisono/authz method=/library.loans.v1.LoansService/LendBook permission=loans.lend caller.id=anna caller.client=an-agent why=""`: nil,
+		`level=WARN msg="nobody can say who may do this" part=unisono/authz method=/library.loans.v1.LoansService/LendBook permission=loans.lend caller.id=anna caller.client=an-agent why="` + rights.URL + `/access/v1/evaluation answered 500: the rights are away"`: func(writer http.ResponseWriter, _ *http.Request) {
 			http.Error(writer, "the rights are away", http.StatusInternalServerError)
 		},
 	} {
@@ -1116,7 +1133,7 @@ func TestTheLogSaysWhy(t *testing.T) {
 		if open.lend(t, open.nearby, "anna", "a-book-of-hers") == nil {
 			t.Error("she got it")
 		}
-		if said := text.take(); !strings.Contains(said, expected) || strings.Contains(said, "a-book-of-hers") || strings.Contains(said, "anna") {
+		if said := text.take(); !strings.Contains(said, expected) || strings.Contains(said, "a-book-of-hers") || strings.Contains(said, "@") {
 			t.Errorf("the log says\n%s\nand not\n%s", said, expected)
 		}
 	}
@@ -1137,8 +1154,14 @@ func TestTheLogSaysWhyAToolIsNotShown(t *testing.T) {
 	})
 	text.take()
 	asksMCP(t, open.address, open.token("anna"), "tools/list", "{}")
-	const expected = `level=INFO msg="not shown" part=unisono/authz permission=loans.see why="{\"error\":{\"message\":\"no such permission\"}}"`
-	if said := text.take(); !strings.Contains(said, expected) || strings.Contains(said, "loans.list") {
+	const expected = `level=INFO msg="not shown" part=unisono/authz permission=loans.see caller.id=anna caller.client=an-agent why="{\"error\":{\"message\":\"no such permission\"}}"`
+	if said := text.take(); !strings.Contains(said, expected) || strings.Contains(said, "loans.list") || strings.Contains(said, "@") {
+		t.Errorf("the log says\n%s", said)
+	}
+	rights.AnswerWith(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusInternalServerError) })
+	asksMCP(t, open.address, open.token("anna"), "tools/list", "{}")
+	const nobody = `msg="nobody can say who may do this" part=unisono/authz permission="loans.see loans.list" caller.id=anna caller.client=an-agent why=`
+	if said := text.take(); !strings.Contains(said, nobody) || strings.Contains(said, "@") {
 		t.Errorf("the log says\n%s", said)
 	}
 }

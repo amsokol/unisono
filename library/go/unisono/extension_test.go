@@ -254,6 +254,85 @@ func TestWhatFollowsACallOutCanSendAlong(t *testing.T) {
 	}
 }
 
+// hands gives itself a word at a neighbour, and notes where it has come.
+type hands struct {
+	unisono.BaseExtension
+
+	*seen
+}
+
+type wordKey struct{}
+
+func wordIn(ctx context.Context) string {
+	word, _ := ctx.Value(wordKey{}).(string)
+	return word
+}
+
+func (hands) FollowOut(ctx context.Context, call *unisono.Outgoing) (context.Context, func(unisono.End)) {
+	call.HandOver(wordKey{}, wordIn(ctx)+"first")
+	call.HandOver(wordKey{}, wordIn(ctx)+"word")
+	return ctx, nil
+}
+
+func (h hands) Follow(ctx context.Context, call *unisono.Call) (context.Context, func(unisono.End)) {
+	// A message of MCP is no call of a method yet.
+	if call.Method != nil {
+		h.note("follows " + wordIn(ctx))
+	}
+	return ctx, nil
+}
+
+func (h hands) InterceptUnary(ctx context.Context, _ *unisono.Call, request proto.Message, next unisono.Next) (proto.Message, error) {
+	h.note("stands around " + wordIn(ctx))
+	return next(ctx, request)
+}
+
+func TestAnExtensionHandsOverToItselfInThisProgramOnly(t *testing.T) {
+	t.Parallel()
+	noted := &seen{}
+	program := around(t, hands{seen: noted})
+	books := component(t, program, logic{}.books)
+	for way, client := range everyWay(t, program, books) {
+		asking := booksv1.NewBooksServiceClient(program.Nearby(component(t, program, asks{books: booksv1.NewBooksServiceClient(client)}.component)))
+		// What whoever calls has in its context does not get there, and what is handed over goes one step at a time.
+		if _, err := asking.GetBook(context.WithValue(t.Context(), wordKey{}, "a "), wanted("good")); err != nil {
+			t.Fatal(err)
+		}
+		expected := []string{"follows a word", "stands around a word", "follows ", "stands around "}
+		if way == "through memory" {
+			expected[2], expected[3] = "follows a wordword", "stands around a wordword"
+		}
+		noted.expect(t, way, expected...)
+	}
+}
+
+// knows has the methods of all contracts that the program knows.
+type knows struct {
+	unisono.BaseExtension
+
+	all map[string]*unisono.Method
+}
+
+func (k knows) Check(method *unisono.Method) error {
+	k.all[method.Path] = method
+	return nil
+}
+
+func TestAnExtensionKnowsWhichMethodsAreHere(t *testing.T) {
+	t.Parallel()
+	known := knows{all: map[string]*unisono.Method{}}
+	program := around(t, known)
+	const takeCopy = "/library.books.v1.CopiesService/TakeCopy"
+	if known.all[getBook].IsHere() || known.all[takeCopy].IsHere() {
+		t.Error("a method is here before its component")
+	}
+	component(t, program, logic{}.books)
+	copied := *known.all[getBook]
+	if !copied.IsHere() || known.all[takeCopy].IsHere() {
+		t.Errorf("GetBook is here: %t, and TakeCopy: %t", copied.IsHere(), known.all[takeCopy].IsHere())
+	}
+}
+
 // comes notes by which protocol each call has come.
 type comes struct {
 	unisono.BaseExtension

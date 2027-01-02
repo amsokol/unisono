@@ -53,11 +53,11 @@ func newTokens(settings Settings) *tokens {
 	)}
 }
 
-// check gives whoever has this token, and the header in which it came.
-func (t *tokens) check(ctx context.Context, headers []string) (*Caller, string, error) {
+// check gives whoever has this token.
+func (t *tokens) check(ctx context.Context, headers []string) (*Caller, error) {
 	token, err := bearerToken(headers)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	read, err := t.parser.ParseWithClaims(token, jwt.MapClaims{}, func(token *jwt.Token) (any, error) {
 		// Such a token wants more than this program knows of, and RFC 7515 has it refused.
@@ -71,18 +71,18 @@ func (t *tokens) check(ctx context.Context, headers []string) (*Caller, string, 
 		return t.keys.find(ctx, id)
 	})
 	if err != nil {
-		return nil, "", whyNot(err)
+		return nil, whyNot(err)
 	}
 	claims, _ := read.Claims.(jwt.MapClaims)
 	said := func(name string) string { text, _ := claims[name].(string); return text }
-	caller := &Caller{ID: said("sub"), Client: said("azp"), Claims: claims}
+	caller := &Caller{ID: said("sub"), Client: said("azp"), Claims: claims, token: newToken(headers[0])}
 	if caller.ID == "" {
-		return nil, "", notValid("it names nobody")
+		return nil, notValid("it names nobody")
 	}
 	if caller.Client == "" {
 		caller.Client = said("client_id")
 	}
-	return caller, headers[0], nil
+	return caller, nil
 }
 
 func whyNot(err error) error {

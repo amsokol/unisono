@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"buf.build/go/protovalidate"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -34,6 +35,8 @@ type Method struct {
 	input   protoreflect.MessageType
 	output  protoreflect.MessageType
 	streams bool
+	// here is the same of every copy.
+	here *atomic.Bool
 }
 
 // Options are what the contract says of it: `proto.GetExtension(method.Options(), authv1.E_Callers)`.
@@ -45,6 +48,10 @@ func (m *Method) Input() protoreflect.MessageDescriptor { return m.input.Descrip
 
 // Streams tells whether the method answers with a stream of messages, for an extension that cannot stand around one.
 func (m *Method) Streams() bool { return m.streams }
+
+// IsHere tells whether a component of this program answers it. The program knows the contracts of its neighbours elsewhere
+// too. The components come after [Extension.Check], so ask when there is a call.
+func (m *Method) IsHere() bool { return m.here.Load() }
 
 // methods are those of all contracts of a program, by their paths.
 type methods map[string]*Method
@@ -187,7 +194,7 @@ func (r *reader) methods() ([]*Method, error) {
 
 func (r *reader) method(described protoreflect.MethodDescriptor) (*Method, error) {
 	service := described.Parent().FullName()
-	method := &Method{Path: fmt.Sprintf("/%s/%s", service, described.Name()), service: service}
+	method := &Method{Path: fmt.Sprintf("/%s/%s", service, described.Name()), service: service, here: &atomic.Bool{}}
 	method.input, method.output = typeOf(described.Input()), typeOf(described.Output())
 	method.streams = described.IsStreamingServer()
 	if err := r.at(method.Path, described); err != nil {

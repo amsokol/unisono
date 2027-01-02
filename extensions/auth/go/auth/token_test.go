@@ -45,9 +45,9 @@ func TestWhatIsWrongWithATokenIsSaidWithoutItsWords(t *testing.T) {
 		"a changed one":   {key.Sign(claims("sub", odd))[:100] + key.Sign(claims("sub", odd))[101:], "it "},
 		"nobody":          {key.Sign(claims("sub", 7)), "it names nobody"},
 	} {
-		caller, brought, err := tokens.check(t.Context(), []string{"Bearer " + one.header})
+		caller, err := tokens.check(t.Context(), []string{"Bearer " + one.header})
 		if err == nil {
-			t.Errorf("%s: %v, %q", what, caller, brought)
+			t.Errorf("%s: %v", what, caller)
 			continue
 		}
 		if said := err.Error(); !strings.HasPrefix(said, "the token is not valid: "+one.why) || strings.Contains(said, "writes") {
@@ -58,7 +58,7 @@ func TestWhatIsWrongWithATokenIsSaidWithoutItsWords(t *testing.T) {
 	if asked := issuer.times(); asked != 1 {
 		t.Errorf("the issuer was asked %d times", asked)
 	}
-	if _, _, err := tokens.check(t.Context(), []string{"Bearer a", "Bearer b"}); err == nil || err.Error() != "the token is not valid: there are 2 of them" {
+	if _, err := tokens.check(t.Context(), []string{"Bearer a", "Bearer b"}); err == nil || err.Error() != "the token is not valid: there are 2 of them" {
 		t.Error(err)
 	}
 }
@@ -75,10 +75,34 @@ func TestATokenSaysWhoCallsAndWithWhat(t *testing.T) {
 		// The name of the scheme is written in any way, and the token goes on as it came.
 		for _, scheme := range []string{"Bearer ", "bearer ", "BEARER  "} {
 			header := scheme + key.Sign(more)
-			caller, brought, err := tokens.check(t.Context(), []string{header})
-			if err != nil || caller.String() != expected || brought != header || caller.Claims["sub"] != "anna" {
-				t.Errorf("%s: %v, %q, %v", expected, caller, brought, err)
+			caller, err := tokens.check(t.Context(), []string{header})
+			if err != nil || caller.String() != expected || caller.token.Header() != header || caller.Claims["sub"] != "anna" {
+				t.Errorf("%s: %v, %v", expected, caller, err)
 			}
 		}
+	}
+}
+
+func TestTwoCallersAreTheSameWithTheSameTokenOnly(t *testing.T) {
+	t.Parallel()
+	key := current()
+	tokens := newTokens(Settings{Issuer: "http://issuer.test", Audience: "library", Keys: "http://issuer.test/keys"})
+	tokens.keys.issuer.Transport = &publishes{keys: []*authtest.Key{key}}
+	comes := func(more map[string]any) *Caller {
+		more["iss"], more["aud"], more["exp"], more["sub"] = "http://issuer.test", "library", time.Now().Unix()+60, "anna"
+		token := "Bearer " + key.Sign(more)
+		caller, err := tokens.check(t.Context(), []string{token})
+		again, wrong := tokens.check(t.Context(), []string{token})
+		if err != nil || wrong != nil || !caller.IsSame(again) {
+			t.Errorf("with the same token %v is another one than %v: %v, %v", caller, again, err, wrong)
+		}
+		return caller
+	}
+	// Of her it is known what each token says, and only that.
+	if comes(map[string]any{"scope": "to read"}).IsSame(comes(map[string]any{"scope": "to lend"})) {
+		t.Error("with another token she is the same")
+	}
+	if (&Caller{ID: "anna"}).IsSame(&Caller{ID: "anna"}) {
+		t.Error("two callers without a token are the same")
 	}
 }

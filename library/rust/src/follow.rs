@@ -97,6 +97,13 @@ pub struct Outgoing<'call> {
     pub address: Option<&'call Uri>,
     /// What goes along with it.
     pub headers: &'call mut HeaderMap,
+    /// What an extension hands over to itself at a neighbour in this program: it stands there among the
+    /// extensions of the call, from the first step on. For a neighbour in another program there is none,
+    /// and what comes from outside never has it. So it is for what the extension finds out there in another
+    /// way, such as by asking once more: to the component the result has to be the same. Of a type that
+    /// only the extension knows, no logic sees it. Two programs in one process share their memory: what
+    /// holds for one of them alone has to say for which.
+    pub nearby: Option<&'call mut Extensions>,
 }
 
 /// One message of a stream, for one who has subscribed to it: [`Subscriber`](crate::Subscriber).

@@ -14,6 +14,10 @@ What comes next, and in which order. How the framework works is in [ARCHITECTURE
 
 ## The list
 
+### 11. Whoever decides is asked once for a call
+
+- [x] **A call from outside asks once which permissions whoever calls has,** and its answer, the pass, goes along with it from component to component inside of the program. [How it works](ARCHITECTURE.md#who-may-do-what).
+
 ### 1. A stop loses no answer
 
 - [ ] _Decide:_ **over HTTP/2 the caller closes the connection, and not the program.** A program that stops sends its last answer, says with GOAWAY that it was the last, and closes at once. What is still on its way can be lost then, and the caller has the status 200 with a part of the answer. Whoever says how far they have read meets a closed connection, and the system throws the rest away: a slow caller without a proxy got 1.6 of 3 MB. And a proxy drops what it still holds back: behind Envoy 1.40.2, with 100 calls at once and answers of 40 KB, each stop cut off 25 to 84 of them.
@@ -106,6 +110,12 @@ Tasks 2 and 3, a mark of events apart from MCP and a listener that asks its neig
 
   **Done when** an agent gets the same events in all three ways, and a foreign program the same data as a component of ours, with breaks and refusals in the middle. With two copies of the program a subscription that is renewed at one and ended at the other brings each event once, and none after its end. And an inner address is refused, also one whose name points inside only after the subscription, and one that has not confirmed gets nothing.
 
+### 12. In Rust a function that decides asks a neighbour as in Go
+
+- [ ] **The function of `Authz::by` asks a component of its program in the name of whoever calls,** wherever the call comes from. In Go it does. In Rust it does so only when a component has called: for a call from outside it asks in nobody's name and hears `unauthenticated`, unless it asks in that of the program, `own.during(…)`. And when several neighbours wait for the same answer, it has the time of the first one who needed it, and all hear `unavailable` when that one was in a hurry. Found on 2027-01-02. The cause: what the work of a call knows of it is there only when its logic begins, and the function is asked before.
+
+  **Done when** the same test passes in both languages: a function that asks a neighbour, for a call from outside, over the memory and from two neighbours at once of which the first has little time.
+
 ## Agents side by side
 
 It is [what the framework is made for](README.md#why-it-is-made), and nobody knows yet whether it succeeds. What helps them is built: names of errors that the compiler knows, stand-ins for neighbours that are not written yet, a check for changes that break callers, skills. The rest can only be seen in an application, so it is not on the list.
@@ -132,7 +142,7 @@ Nothing here is begun before its case is there, or the owner asks for it.
 | Sign-in takes other algorithms than RS256 | an issuer that needs one |
 | A program says how long it waits for an answer of the issuer, or of whoever decides about the rights. Now it is 3 seconds for each, a number in the code | one that needs longer, or calls that cannot wait so long |
 | Whoever decides about the rights hears more than who asks, by which program and for what: the groups that stand in the token, or in the `context` of AuthZEN the time or the address | one that decides by it and does not know it itself |
-| _Show first:_ a function of the application that decides about the rights, `Authz::by`, gets all questions for a list at once. Now it is called once for each permission in the list, one after the other | an application whose function asks somebody over the network, who could answer them together |
+| Whoever decides about the rights is asked first only for the permission of the method that is called, and for the others when a neighbour needs one. Refused on 2027-01-02: a call with neighbours would be two questions, also to a function of the application | a program with about 50 permissions that asks a service such as OpenFGA under load |
 | _Show first:_ the issuer, and whoever decides about the rights, get `traceparent` with each question, so that their own steps stand in the chain of the call. Now the issuer hears of no chain, and the other gets its number as `X-Request-ID`. This needs a new function of the library: the extensions do not know the number of their own step, only `unisono-telemetry` does | an application where one of them sends its steps to the same collector |
 | _Show first:_ a program says for whom its [own token](ARCHITECTURE.md#an-extension) is meant and what it may do with it, `resource` of [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) and `scope`. Now the issuer decides both by the client | an issuer that gives no token that the neighbours take unless it is told |
 | The numbers of our options are registered with proto. Now they are from the range for private use. A contract names an option and not its number, so whoever takes the new version only writes the files again | options that others put beside theirs |
