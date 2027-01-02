@@ -70,6 +70,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - ROADMAP.md says why a subscription to another component is a method that streams its answers.
 - The tests that hold how long a call may take are as strict again as they were, and still say the same on a busy machine: what is too late each time fails.
 - Go: a call to a component of the same program is a little faster, 3 percent with a short answer and 14 percent with a list of 50. Whether the answer is written in UTF-8 was looked at twice.
+- Rules for the work here: before a release the dependencies are brought up to date.
 
 ## 0.9.2 - 2026-12-31
 

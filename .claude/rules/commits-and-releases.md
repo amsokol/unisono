@@ -29,9 +29,10 @@ It writes a file into `.changes/unreleased/` and rebuilds `CHANGELOG.md` with [c
 
 A release and its tag are the owner's decision: never make one unasked. The whole repository has one version, and the tag is all that gives it: Go writes it into the plugins, and Rust and Go take the code by it.
 
-1. `mise run release -- <version>` makes the changelog and the number in `Cargo.toml`. Without a number the kinds of the records raise the last one. Commit it, and bring it to `main`. What stands under `ignore_only` in `buf.yaml` was meant for this release: the first commit after it takes that out.
-2. `gh workflow run release.yml` checks it on every system. When all of it is green, and only then, it sets the tag, `v<version>`, and publishes. Never set the tag by hand: Go keeps a version for ever, also one that was not good. Fetch it afterwards, `git fetch --tags`: `lint:breaking` holds the contracts against the last release that it finds.
-3. GitHub gives up on a system when it has no runner for 15 minutes, which happens with macOS. `gh run rerun <run> --failed` asks again for that one only.
-4. If something is red, there is no tag, and the number is still free: `git revert` the commit of the release, mend, and begin again.
+1. Take the newest versions that the [quarantine](dependency-quarantine.md) lets pass, without being asked: of the crates, with `cargo update`, which leaves `Cargo.toml` as it is, because it says the least that an application needs; of the modules in `go.mod`; of the tools; of the actions of GitHub. They have a commit of their own before that of the release. Its message names what could not be taken, and why.
+2. `mise run release -- <version>` makes the changelog and the number in `Cargo.toml`. Without a number the kinds of the records raise the last one. Commit it, and bring it to `main`. What stands under `ignore_only` in `buf.yaml` was meant for this release: the first commit after it takes that out.
+3. `gh workflow run release.yml` checks it on every system. When all of it is green, and only then, it sets the tag, `v<version>`, and publishes. Never set the tag by hand: Go keeps a version for ever, also one that was not good. Fetch it afterwards, `git fetch --tags`: `lint:breaking` holds the contracts against the last release that it finds.
+4. GitHub gives up on a system when it has no runner for 15 minutes, which happens with macOS. `gh run rerun <run> --failed` asks again for that one only.
+5. If something is red, there is no tag, and the number is still free: `git revert` the commit of the release, mend, and begin again.
 
 A release that is out cannot be changed: what is wrong with it is mended by the next one.
