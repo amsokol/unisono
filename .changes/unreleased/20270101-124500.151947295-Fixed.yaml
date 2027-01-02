@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'MCP for Rust: the client says the `content-type` of a call once. It said it twice, which a strict server or a proxy may refuse.'
-time: 2027-01-01T12:45:00.151947295+01:00

@@ -1,3 +1,0 @@
-kind: Added
-body: '`UNISONO_BREAKING`, the rule for `buf breaking`, names a package that has lost all its messages. buf 1.76 compares them only when the package still has one.'
-time: 2027-01-01T21:22:03.011635937+01:00

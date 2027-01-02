@@ -1,3 +1,0 @@
-kind: Added
-body: '`program.finish().await` in Rust and `program.Finish(ctx)` in Go end the subscriptions and the streams of a program when all is done that was published: for a test, and for a server of the application''s own. `serve` does it by itself.'
-time: 2027-01-02T00:39:23.008933155+01:00

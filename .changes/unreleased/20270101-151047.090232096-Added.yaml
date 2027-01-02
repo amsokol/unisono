@@ -1,3 +1,0 @@
-kind: Added
-body: 'The skills say how a component tells others what happens in it and how another one subscribes to that, in Rust and in Go, and what a contract says of a method that streams.'
-time: 2027-01-01T15:10:47.090232096+01:00

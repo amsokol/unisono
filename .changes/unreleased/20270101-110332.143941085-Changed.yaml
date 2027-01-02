@@ -1,3 +1,0 @@
-kind: Changed
-body: 'A program no longer asks its neighbours to compress their answers, in Rust and in Go: most networks between two programs are faster than gzip. Browsers and other callers that ask for it get it as before. Where the way to a neighbour is slow, a program asks for it: in Rust with `with_compressed_answers()`, in Go with `unisono.CompressedAnswers()`.'
-time: 2027-01-01T11:03:32.143941085+01:00
