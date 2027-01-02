@@ -78,6 +78,7 @@ Every change of unisono, newest first. The whole repository has one version: the
 - The newest versions of crates, tools and mise for the workflows that are at least two days old.
 - The tests of a neighbour that goes and comes back keep its address for themselves meanwhile: another program could take it, and then they failed.
 - The tests hold on Windows again. What a stream of a contract gives to a foreign program is tested there too.
+- A test of the time that a call to a neighbour has is steady on a busy machine.
 
 ## 0.9.2 - 2026-12-31
 

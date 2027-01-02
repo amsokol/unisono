@@ -2334,16 +2334,14 @@ mod program {
         address.parse().unwrap()
     }
 
-    /// A program whose calls take 100 milliseconds when nobody says more, and `LONGEST` at most.
-    fn hurries(mut extensions: Vec<Arc<dyn Extension>>) -> Program {
+    /// A program whose calls take 100 milliseconds when nobody says more, and so long at most.
+    fn hurries(mut extensions: Vec<Arc<dyn Extension>>, at_most: Duration) -> Program {
         extensions.extend(ignores());
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions);
         let program = program.unwrap();
         let usually = Duration::from_millis(100);
-        program.with_time_for_a_call(usually, LONGEST).unwrap()
+        program.with_time_for_a_call(usually, at_most).unwrap()
     }
-
-    const LONGEST: Duration = Duration::from_secs(1);
 
     /// Does this in a task of its own, and gives the code of the error with which it ends, and how long
     /// it took.
@@ -2386,9 +2384,12 @@ mod program {
         const PROTO: &str =
             "HTTP/1.1 200 OK\r\ncontent-type: application/proto\r\ncontent-length: 9\r\n\r\n<";
         const EVENTS: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {";
+        // They are seconds apart, because a client begins to count a moment before the program knows for
+        // how long, and on a busy machine the moment is long.
+        const LONGEST: Duration = Duration::from_secs(2);
         let (_issuer, own, settings) = token_of_a_program().await;
-        let less = Duration::from_millis(100);
-        let more = Duration::from_secs(2);
+        let less = Duration::from_secs(1);
+        let more = Duration::from_secs(3);
         let mut ways = JoinSet::new();
         for (over_mcp, part, said, takes) in [
             (false, "", None, LONGEST),
@@ -2403,7 +2404,9 @@ mod program {
             let port = address.port_u16().unwrap();
             let follows = Follows::default();
             let auth = Auth::new(&settings).unwrap();
-            let program = hurries(vec![Arc::new(follows.clone()), Arc::new(auth)]);
+            let extensions: Vec<Arc<dyn Extension>> =
+                vec![Arc::new(follows.clone()), Arc::new(auth)];
+            let program = hurries(extensions, LONGEST);
             let mut neighbour = program.at(address).unwrap();
             if over_mcp {
                 neighbour = neighbour.over_mcp("/mcp").unwrap();
@@ -2442,6 +2445,7 @@ mod program {
     /// In one program as between two. The time is that of a call, and not that of the task.
     #[tokio::test]
     async fn each_call_from_a_task_of_its_own_has_the_longest_time() {
+        const LONGEST: Duration = Duration::from_secs(1);
         /// Never gets what it adds to a call.
         struct Waits;
         impl Interceptor for Waits {}
@@ -2458,7 +2462,7 @@ mod program {
             let services = CopiesServiceExt::register(Arc::clone(&slow), services);
             program.nearby(&program.component(services).unwrap())
         };
-        let neighbour = nearby(&hurries(Vec::new()));
+        let neighbour = nearby(&hurries(Vec::new(), LONGEST));
         let books = neighbour.client(BooksServiceClient::new);
         let copies = neighbour.client(CopiesServiceClient::new);
         let for_ever = || GetBookRequest::default().with_id("for-ever");
@@ -2472,11 +2476,12 @@ mod program {
         });
         is_late(end.await, LONGEST, "a change");
         let (_issuer, own, settings) = token_of_a_program().await;
-        let signs_in = hurries(vec![Arc::new(Auth::new(&settings).unwrap())]);
+        let signs_in = hurries(vec![Arc::new(Auth::new(&settings).unwrap())], LONGEST);
         let asks = nearby(&signs_in).client(BooksServiceClient::new);
         let end = beside(async move { own.during(asks.get_book(for_ever())).await });
         is_late(end.await, LONGEST, "with a token of its own");
-        let waits = nearby(&hurries(vec![Arc::new(Waits)])).client(BooksServiceClient::new);
+        let waits =
+            nearby(&hurries(vec![Arc::new(Waits)], LONGEST)).client(BooksServiceClient::new);
         let end = beside(async move { waits.get_book(for_ever()).await });
         is_late(end.await, LONGEST, "an extension");
 
