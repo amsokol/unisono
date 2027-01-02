@@ -1,3 +1,0 @@
-kind: Internal
-body: 'ROADMAP.md says what was decided about an agent that hears over a stream or is called back: the program asks the method in its place, and keeps a subscription only in memory, for a few minutes'
-time: 2027-01-02T08:30:58.607089202+01:00

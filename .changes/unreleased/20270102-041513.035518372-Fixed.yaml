@@ -1,3 +1,0 @@
-kind: Fixed
-body: In Rust the function of `Authz::by` asks a component of its program in the name of whoever calls, as in Go, also for a call from outside. Before, it heard `unauthenticated` there. When several neighbours wait for its answer, one who is in a hurry no longer spoils it for the others. The component hears that it has 3 seconds, as long as the function has.
-time: 2027-01-02T04:15:13.035518372+01:00
