@@ -31,7 +31,7 @@ A method that others subscribe to answers with one: `rpc WatchReturns(WatchRetur
 - **Its comment says what whoever listens has missed:** whether it begins with how things stand, or only tells what comes, and which method gives the rest.
 - **It only tells.** It ends in the middle of its work when whoever listens goes, so what changes something is a method of its own.
 - **It says when it ends by itself,** if it does, such as when the order is decided: then nobody asks again.
-- **Who may hear it is said as for any method,** and looked at only when it begins. What only some may know stands in a service of its own, which the program does not open when only its own components need it.
+- **Who may hear it is said as for any method,** and looked at once, when it is opened: the sign-in, the permission and the limits of the question, and none of them again while it lasts. So whoever opens one to people or to programs of others gives it an end at their proxy, [`max_stream_duration`](../../ARCHITECTURE.md#a-program): who comes again is looked at anew. What only some may know stands in a service of its own, which the program does not open when only its own components need it.
 - **Its message holds what the others need, and a number instead of what is large.** Each of them gets every message, and up to 10 000 wait for one that is slow.
 
 ## An event
