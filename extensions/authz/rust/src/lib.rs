@@ -35,9 +35,8 @@ use connectrpc::{
 };
 use futures_util::{FutureExt as _, future::BoxFuture};
 use http::Extensions;
-use tokio::time::timeout;
 use tracing::{error, info, warn};
-use unisono::{Extension, Follow, Method, Outgoing, knowing, log::Trace};
+use unisono::{Extension, Follow, Method, Outgoing, knowing, log::Trace, unhurried};
 use unisono_auth::{Caller, OwnToken};
 use unisono_question::{LONGEST, whole};
 
@@ -257,8 +256,8 @@ impl Authz {
     ///
     /// For a permission on one thing, and for a list of MCP, it is asked by itself. It may call a component of
     /// this program, and is asked then for the one permission that the method there needs: that one it has to
-    /// know without calling the same method. For a call from outside it calls in the name of the program, with
-    /// `own.during(…)` of an [`OwnToken`]: in nobody's name it would be refused.
+    /// know without calling the same method. It calls in the name of whoever calls, or in that of the program
+    /// with `own.during(…)` of an [`OwnToken`].
     pub fn by<Said, Why>(has: impl Fn(Question) -> Said + Send + Sync + 'static) -> Self
     where
         Said: Future<Output = Result<Vec<String>, Why>> + Send + 'static,
@@ -409,7 +408,8 @@ impl Decides {
                     service.decide(question, needed, chain).await
                 }
                 Who::Application(has) => {
-                    let names = timeout(LONGEST, has(question.clone())).await;
+                    // Others may wait for it longer than the call that it is asked in.
+                    let names = unhurried(LONGEST, has(question.clone())).await;
                     let late = |_| "the function of the application took too long".to_owned();
                     let names = names.map_err(late)??;
                     let all = question.permissions.iter().map(|one| {

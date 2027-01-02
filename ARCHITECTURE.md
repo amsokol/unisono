@@ -358,7 +358,7 @@ option (unisono.authz.v1.to_see).needs = "loans.see";
 
 - **A pass is a value in memory and has no form in bytes,** so nothing that comes over the network can be one. A neighbour in another program asks by itself, once for the call that comes to it. Who may do what, and the errors, are the same.
 - **It holds for one caller with one token,** in one program, and for that on which the answer depends besides. A call in the name of the program in the middle of that of a person is a question of its own.
-- **Whoever decides may ask a component of this program,** also one that needs a permission. While they are asked there is no pass, and each call on the way asks for the one permission that its method needs. A function has to know that one without calling the same method again, else it goes round without an end. In Rust it asks for a call from outside in the name of the program, `own.during(…)`, [until it can](ROADMAP.md#12-in-rust-a-function-that-decides-asks-a-neighbour-as-in-go) in that of whoever calls.
+- **Whoever decides may ask a component of this program,** also one that needs a permission. While they are asked there is no pass, and each call on the way asks for the one permission that its method needs. A function has to know that one without calling the same method again, else it goes round without an end. It asks in the name of whoever calls, or [in that of the program](#an-extension) with `own.during(…)`.
 - **It ends with the work of the call in which it was made,** so a permission that is taken away is gone with the next call. That of a stream ends when its answer begins, and what it calls later asks anew.
 - **A permission on one thing is asked for by itself,** each time: only the input says what it is about.
 

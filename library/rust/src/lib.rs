@@ -33,7 +33,7 @@ mod weight;
 mod work;
 
 pub use contract::{Contract, Method, Open};
-pub use current::knowing;
+pub use current::{knowing, unhurried};
 pub use extension::Extension;
 pub use follow::{Delivery, End, Follow, Outgoing};
 pub use input::InputField;

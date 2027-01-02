@@ -28,6 +28,10 @@ type Done = Result<(), ConnectError>;
 /// What a method does before it answers, with what is known of its call.
 type Does = Arc<dyn Fn(Extensions) -> BoxFuture<'static, Done> + Send + Sync>;
 
+/// How long the work of a method has.
+#[derive(Clone)]
+struct Until(Option<Instant>);
+
 /// The permissions of the three components, as whoever decides is asked for them: in this order, and no
 /// others.
 const OF_THE_CHAIN: [&str; 4] = ["books.hear", "books.read", "copies.take", "loans.lend"];
@@ -107,7 +111,9 @@ impl Steps {
             let answer = answer.clone();
             async move {
                 if let Some(does) = does {
-                    does(call.extensions().clone()).await?;
+                    let mut known = call.extensions().clone();
+                    known.insert(Until(call.deadline()));
+                    does(known).await?;
                 }
                 Answered::ok(answer)
             }
@@ -950,41 +956,117 @@ async fn whoever_decides_may_ask_a_neighbour() {
     assert!(is_one, "it was asked for many again, {} times", heard.len());
 }
 
-/// For a call from outside it asks the neighbour in the name of the program.
+/// It asks the neighbour in the name of whoever calls, wherever the call comes from, and in that of the
+/// program when it says so.
 #[tokio::test]
-async fn whoever_decides_asks_in_the_name_of_the_program() {
-    let (issuer, auth) = signs_in().await;
-    issuer.know("nightly", "secret", &KEY, Duration::from_hours(1));
-    let own = OwnToken::new(&issuer.url, "nightly", "secret").unwrap();
-    let (heard, steps) = (Arc::new(Mutex::new(Vec::new())), Arc::new(OnceLock::new()));
-    let (writes, way) = (Arc::clone(&heard), Arc::<OnceLock<Steps>>::clone(&steps));
-    let authz = Authz::by(move |question| {
-        let asked = (question.caller.id.clone(), question.permissions.join(" "));
-        writes.lock().unwrap().push(asked);
-        let (way, own) = (Arc::clone(&way), own.clone());
+async fn whoever_decides_asks_a_neighbour_in_the_name_of_whoever_calls() {
+    let all = OF_THE_CHAIN.join(" ");
+    for who in ["anna", "nightly"] {
+        let (issuer, auth) = signs_in().await;
+        issuer.know("nightly", "secret", &KEY, Duration::from_hours(1));
+        let own = OwnToken::new(&issuer.url, "nightly", "secret").unwrap();
+        let (heard, steps) = (Arc::new(Mutex::new(Vec::new())), Arc::new(OnceLock::new()));
+        let (writes, way) = (Arc::clone(&heard), Arc::<OnceLock<Steps>>::clone(&steps));
+        let authz = Authz::by(move |question| {
+            let asked = (question.caller.id.clone(), question.permissions.join(" "));
+            writes.lock().unwrap().push(asked);
+            let (way, own) = (Arc::clone(&way), own.clone());
+            async move {
+                if question.permissions.len() > 1 {
+                    let take: BoxFuture<'_, Done> = way.get().unwrap().ways().take().boxed();
+                    let taken = if who == "anna" {
+                        take.await
+                    } else {
+                        own.during(take).await
+                    };
+                    taken.map_err(|error| error.to_string())?;
+                }
+                Ok::<_, String>(question.permissions)
+            }
+        });
+        let chain = Chain::with(Arc::new(issuer), auth, authz, Vec::new(), None).await;
+        assert!(steps.set(chain.steps.clone()).is_ok());
+        chain
+            .steps
+            .on("list", async |steps: Steps, _| steps.ways().take().await);
+        let expected = [("anna", &*all), (who, "copies.take"), (who, "books.read")];
+        let asked = |how| {
+            let heard = std::mem::take(&mut *heard.lock().unwrap());
+            let heard = heard.iter().map(|(who, what)| (&**who, &**what));
+            assert_eq!(heard.collect::<Vec<_>>(), expected, "{how}");
+        };
+        let memory = ("memory", chain.desk.clone());
+        for (how, way) in chain.ways().into_iter().chain([memory]) {
+            assert_eq!(chain.lend(&way, chain.by("anna")).await, "ok", "{how}");
+            asked(how);
+        }
+        assert_eq!(chain.lists("anna").await, "ok");
+        asked("a component");
+    }
+}
+
+/// Two neighbours wait for the same answer, and the first has little time. That is its own trouble.
+#[tokio::test]
+async fn one_who_is_in_a_hurry_does_not_hurry_the_others() {
+    let steps = Arc::new(OnceLock::new());
+    let way = Arc::<OnceLock<Steps>>::clone(&steps);
+    let authz = Authz::by(move |question: Question| {
+        let way = Arc::clone(&way);
         async move {
-            if question.caller.id == "anna" {
+            if question.permissions.len() > 1 {
                 let take: BoxFuture<'_, Done> = way.get().unwrap().ways().take().boxed();
-                let taken = own.during(take).await;
-                taken.map_err(|error| error.to_string())?;
+                take.await.map_err(|error| error.to_string())?;
             }
             Ok::<_, String>(question.permissions)
         }
     });
-    let chain = Chain::with(Arc::new(issuer), auth, authz, Vec::new(), None).await;
+    let chain = Chain::start(authz).await;
     assert!(steps.set(chain.steps.clone()).is_ok());
-    let all = OF_THE_CHAIN.join(" ");
-    let memory = ("memory", chain.desk.clone());
-    for (how, way) in chain.ways().into_iter().chain([memory]) {
+    chain.steps.on("take", async |_, _| {
+        sleep(Duration::from_millis(1000)).await;
+        Ok(())
+    });
+    chain.steps.on("list", async |steps: Steps, _| {
+        let hurries = CallOptions::default().with_timeout(Duration::from_millis(200));
+        let asked = GetBookRequest::default().with_id("dracula");
+        let first = steps.ways().books.get_book_with_options(asked, hurries);
+        let (first, second) = tokio::join!(first, steps.ways().read());
+        let first = words_of(first.map(drop));
+        assert!(first.starts_with("deadline_exceeded: "), "{first}");
+        second
+    });
+    assert_eq!(chain.lists("anna").await, "ok");
+}
+
+/// Nobody waits longer for them, so the neighbour would work for an answer that no one hears.
+#[tokio::test]
+async fn a_neighbour_that_whoever_decides_asks_has_no_longer_than_they() {
+    let steps = Arc::new(OnceLock::new());
+    let way = Arc::<OnceLock<Steps>>::clone(&steps);
+    let authz = Authz::by(move |question: Question| {
+        let way = Arc::clone(&way);
+        async move {
+            if question.permissions.len() > 1 {
+                let read: BoxFuture<'_, Done> = way.get().unwrap().ways().read().boxed();
+                read.await.map_err(|error| error.to_string())?;
+            }
+            Ok::<_, String>(question.permissions)
+        }
+    });
+    let chain = Chain::start(authz).await;
+    assert!(steps.set(chain.steps.clone()).is_ok());
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let writes = Arc::clone(&heard);
+    chain.steps.on("read", move |_, known| {
+        let until = known.get::<Until>().unwrap().0.unwrap();
+        let has = until.saturating_duration_since(Instant::now());
+        writes.lock().unwrap().push(has);
+        ready(Ok(()))
+    });
+    for (how, way) in chain.ways() {
         assert_eq!(chain.lend(&way, chain.by("anna")).await, "ok", "{how}");
         let heard = std::mem::take(&mut *heard.lock().unwrap());
-        let heard = heard.iter().map(|(who, what)| (&**who, &**what));
-        let expected = [
-            ("anna", &*all),
-            ("nightly", "copies.take"),
-            ("nightly", "books.read"),
-        ];
-        assert_eq!(heard.collect::<Vec<_>>(), expected, "{how}");
+        assert!(heard[0] <= Duration::from_secs(3), "{how}: {heard:?}");
     }
 }
 

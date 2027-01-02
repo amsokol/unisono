@@ -257,7 +257,10 @@ mod program {
         ) -> ServiceResult<TakeCopyResponse> {
             let asked = GetBookRequest::default().with_id(request.id.unwrap_or_default());
             self.0.get_book(asked).await?;
-            Response::ok(TakeCopyResponse::default())
+            Response::ok(TakeCopyResponse {
+                book: some_book().into(),
+                ..TakeCopyResponse::default()
+            })
         }
 
         async fn return_copy(
@@ -2751,40 +2754,205 @@ mod program {
         }
     }
 
-    /// Asks a neighbour whether it lets a call in.
-    struct AsksInHead(BooksServiceClient<Neighbour>);
+    /// Asks a neighbour before it lets a call in, or when the call goes no further.
+    struct AsksAbout(BooksServiceClient<Neighbour>, When);
 
-    impl Extension for AsksInHead {}
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum When {
+        Comes,
+        IsRefused,
+    }
 
-    #[async_trait]
-    impl Interceptor for AsksInHead {
-        async fn intercept_head(&self, _: &mut RequestHead<'_>) -> Result<(), ConnectError> {
-            let asked = GetBookRequest::default().with_id("good");
-            self.0.get_book(asked).await.map(|_| ())
+    impl AsksAbout {
+        async fn asks(&self, now: When) -> Result<(), ConnectError> {
+            if self.1 == now {
+                let asked = GetBookRequest::default().with_id("good");
+                self.0.get_book(asked).await?;
+            }
+            Ok(())
         }
     }
 
-    /// Or the neighbour would work on for somebody who has gone.
+    #[async_trait]
+    impl Interceptor for AsksAbout {
+        async fn intercept_head(&self, _: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+            self.asks(When::Comes).await
+        }
+    }
+
+    #[async_trait]
+    impl Extension for AsksAbout {
+        async fn refused(&self, _: &RequestHead<'_>, _: &ConnectError) {
+            self.asks(When::IsRefused).await.unwrap();
+        }
+    }
+
+    /// Lets nobody in.
+    struct Closed;
+
+    impl Extension for Closed {}
+
+    #[async_trait]
+    impl Interceptor for Closed {
+        async fn intercept_head(&self, _: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+            Err(ConnectError::permission_denied("It is closed."))
+        }
+    }
+
+    /// Or the neighbour would work on for somebody who has gone, and whoever is refused would wait for it.
     #[tokio::test]
     async fn a_neighbour_that_an_extension_asks_has_no_longer_than_whoever_calls() {
-        let slow = Slow::default();
-        let inside = slow.start().await;
-        let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
-        let there = format!("http://{}", inside.address).parse().unwrap();
-        let there = program.at(there).unwrap();
-        for (_, over_it) in ELSEWHERE {
-            let neighbour = over_it(there.clone()).unwrap();
-            let asks = AsksInHead(neighbour.client(BooksServiceClient::new));
-            let running = Running::start_with(vec![Arc::new(asks)]).await;
+        let asked = async |way: &'static str, over_it: Says, when| {
+            let slow = Slow::default();
+            let inside = slow.start().await;
+            let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], ignores()).unwrap();
+            let there = format!("http://{}", inside.address).parse().unwrap();
+            let neighbour = over_it(program.at(there).unwrap()).unwrap();
+            let asks = AsksAbout(neighbour.client(BooksServiceClient::new), when);
+            let mut extensions: Vec<Arc<dyn Extension>> = vec![Arc::new(asks)];
+            let status = match when {
+                When::Comes => 200,
+                When::IsRefused => {
+                    extensions.push(Arc::new(Closed));
+                    403
+                }
+            };
+            let running = Running::start_with(extensions).await;
             for over in [Over::Connect, MCP] {
                 let call = running.ask(over, GET_BOOK, "good");
                 let answer = call.header("connect-timeout-ms", "20000").send().await;
-                assert_eq!(answer.unwrap().status(), 200, "{over:?}");
+                assert_eq!(
+                    answer.unwrap().status(),
+                    status,
+                    "{way}, {over:?}, {when:?}"
+                );
                 // The time began when the call came. Reckoned from here, no busy machine makes it longer.
                 let until = slow.0.until.lock().unwrap().take().unwrap();
                 let has = until.saturating_duration_since(Instant::now());
-                assert!(has <= Duration::from_secs(20), "{over:?}: {has:?}");
+                let is_so = has <= Duration::from_secs(20);
+                assert!(is_so, "{way}, {over:?}, {when:?}: {has:?}");
             }
+        };
+        let mut ways = JoinSet::new();
+        for (way, over_it) in ELSEWHERE {
+            for when in [When::Comes, When::IsRefused] {
+                ways.spawn(asked(way, over_it, when));
+            }
+        }
+        ways.join_all().await;
+    }
+
+    /// What an extension asks a neighbour before the work has begun, or when the call goes no further, is asked
+    /// for this call. It is not asked for the one that has made it from inside of the program, nor for none.
+    #[tokio::test]
+    async fn an_extension_asks_a_neighbour_for_the_call_that_it_sees() {
+        /// Whose call it is, as the call says it.
+        #[derive(Clone)]
+        struct Whose(String);
+
+        /// Writes down what goes out, and for whom.
+        #[derive(Clone, Default)]
+        struct Knows(Arc<Mutex<Vec<String>>>);
+
+        #[async_trait]
+        impl Interceptor for Knows {
+            async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+                let whose = head.headers().get("whose").cloned();
+                if let Some(whose) = whose {
+                    let whose = Whose(whose.to_str().unwrap().to_owned());
+                    head.extensions_mut().insert(whose);
+                }
+                Ok(())
+            }
+        }
+
+        impl Extension for Knows {
+            fn follow_out(&self, call: &mut Outgoing<'_>) -> Option<Box<dyn Follow>> {
+                let whose = call.answered.get::<Whose>().map(|whose| &*whose.0);
+                let (_, method) = call.method.rsplit_once('/').unwrap();
+                let said = format!("{method} for {}", whose.unwrap_or("nobody"));
+                self.0.lock().unwrap().push(said);
+                None
+            }
+        }
+
+        /// Asks the books before somebody takes a copy, and again when nobody may.
+        struct Asks(Arc<OnceLock<BooksServiceClient<Neighbour>>>);
+
+        impl Asks {
+            async fn asks(&self, head: &RequestHead<'_>) -> Result<(), ConnectError> {
+                if head.path() == TAKE_COPY {
+                    let asked = FindBooksRequest::default();
+                    self.0.get().unwrap().find_books(asked).await?;
+                }
+                Ok(())
+            }
+        }
+
+        #[async_trait]
+        impl Interceptor for Asks {
+            async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+                self.asks(head).await
+            }
+        }
+
+        #[async_trait]
+        impl Extension for Asks {
+            async fn refused(&self, head: &RequestHead<'_>, _: &ConnectError) {
+                self.asks(head).await.unwrap();
+            }
+        }
+
+        /// Refuses a copy to some.
+        struct Closes;
+        impl Extension for Closes {}
+        #[async_trait]
+        impl Interceptor for Closes {
+            async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+                let whose = head.extensions().get::<Whose>();
+                let is_open =
+                    head.path() != TAKE_COPY || whose.is_none_or(|whose| whose.0 != "ben");
+                is_open
+                    .then_some(())
+                    .ok_or_else(|| ConnectError::permission_denied("It is closed."))
+            }
+        }
+
+        let (knows, books, copies) = (Knows::default(), Arc::default(), OnceLock::new());
+        let asks = Asks(Arc::clone(&books));
+        let extensions: Vec<Arc<dyn Extension>> =
+            vec![Arc::new(knows.clone()), Arc::new(asks), Arc::new(Closes)];
+        let running = Running::start_as(extensions, |program| {
+            let shelf = program.component(Arc::new(Logic).register(Router::new()))?;
+            let shelf = program.nearby(&shelf).client(BooksServiceClient::new);
+            assert!(books.set(shelf.clone()).is_ok());
+            let desk = CopiesServiceExt::register(Arc::new(Looks(shelf)), Router::new());
+            let desk = program.component(desk)?;
+            let way = program.nearby(&desk).client(CopiesServiceClient::new);
+            assert!(copies.set(way).is_ok());
+            Ok(desk)
+        });
+        let running = running.await;
+        for (whose, expected) in [
+            ("anna", &["FindBooks for anna", "GetBook for anna"][..]),
+            ("ben", &["FindBooks for ben", "FindBooks for ben"]),
+        ] {
+            for over in [Over::Connect, MCP] {
+                let call = running
+                    .ask(over, TAKE_COPY, "a-book")
+                    .header("whose", whose);
+                call.send().await.unwrap();
+                let seen = std::mem::take(&mut *knows.0.lock().unwrap());
+                assert_eq!(seen, expected, "{over:?}");
+            }
+            let asked = TakeCopyRequest::default().with_id("a-book");
+            let by = CallOptions::default().with_header("whose", whose);
+            let call = copies.get().unwrap().take_copy_with_options(asked, by);
+            let called = unisono::knowing(Whose("clara".to_owned()), call).await;
+            assert_eq!(called.is_ok(), whose == "anna");
+            let seen = std::mem::take(&mut *knows.0.lock().unwrap());
+            assert_eq!(seen[0], "TakeCopy for clara");
+            assert_eq!(seen[1..], *expected, "from inside");
         }
     }
 

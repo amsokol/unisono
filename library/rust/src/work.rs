@@ -150,7 +150,9 @@ impl Work {
         let at = call.path().unwrap_or_default();
         let head = RequestHead::new(at, call.headers(), &mut known);
         let head = head.with_spec(call.spec());
-        refused(self.extensions.iter(), &head, &error).await;
+        let until = call.deadline();
+        let until = until.unwrap_or_else(|| Instant::now() + self.usually);
+        refused(self.extensions.iter(), &head, until, &error).await;
         followers.ended(End::Failed(&error));
         error
     }

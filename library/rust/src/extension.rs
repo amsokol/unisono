@@ -14,7 +14,8 @@ use crate::{Delivery, Follow, Method, Outgoing};
 /// [follows](Extension::follow) the call.
 ///
 /// What `intercept_head` waits for is a part of the time of the call. When that is over it is dropped
-/// at an `await`, and whoever calls hears `deadline_exceeded`.
+/// at an `await`, and whoever calls hears `deadline_exceeded`. A neighbour that it asks is asked for this
+/// call, with what the extensions further outside have found out about it, such as who calls.
 ///
 /// Of a method that streams `intercept_unary` stands around the beginning. There `next` comes back, with an
 /// empty answer, when the method begins its own, and the one that is given in its place means nothing. What
@@ -90,7 +91,7 @@ pub trait Extension: Interceptor {
     /// Hears that a call which this one has let pass goes no further: an extension further inside has
     /// refused it in its `intercept_head` or took longer than whoever calls waits, there was no place
     /// for it, or its many small parts would take too much of the memory. Such a call comes to no
-    /// `intercept_unary`.
+    /// `intercept_unary`. A neighbour that it asks has only the time that is left of this call.
     async fn refused(&self, head: &RequestHead<'_>, error: &ConnectError) {
         let _ = (head, error);
     }

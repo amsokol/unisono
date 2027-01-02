@@ -1,8 +1,12 @@
 //! The call that is being answered now, for the calls to neighbours that its answer needs.
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use http::Extensions;
+use tokio::time::{error::Elapsed, timeout};
 
 tokio::task_local! {
     static CURRENT: Arc<Call>;
@@ -43,8 +47,59 @@ where
     during(call, work).await
 }
 
+/// Does this work for the call that it is begun in, but with so much time of its own. So an answer that
+/// other calls wait for too, which an extension asks for once and gives to all of them, does not depend on
+/// how long the first of them waits. All else that is known of the call stays, also when a task of its own
+/// does the work.
+///
+/// Only the extensions of this repository need it until now, so it is no part of the interface.
+///
+/// # Errors
+///
+/// When the time is over. The work is dropped then, and a neighbour that it asks knows how long it has.
+#[doc(hidden)]
+pub fn unhurried<Work: Future>(
+    time: Duration,
+    work: Work,
+) -> impl Future<Output = Result<Work::Output, Elapsed>> {
+    let call = current();
+    async move {
+        let until = Some(Instant::now() + time);
+        timeout(time, during(Call { until, ..call }, work)).await
+    }
+}
+
 pub(crate) fn current() -> Call {
     CURRENT
         .try_with(|call| Call::clone(call))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use http::Extensions;
+
+    use super::{Call, current, during, unhurried};
+
+    /// One answer for several calls is asked for in a task of its own, or ends with the first of them.
+    #[tokio::test]
+    async fn a_task_works_in_a_time_of_its_own_for_the_call_that_began_it() {
+        const ITS_OWN: Duration = Duration::from_secs(60);
+        let mut known = Extensions::new();
+        known.insert("anna");
+        let call = Call {
+            known,
+            until: Some(Instant::now()),
+        };
+        let works = async {
+            let whose = || async { (current().known.get().copied(), current().until) };
+            tokio::spawn(unhurried(ITS_OWN, whose())).await
+        };
+        let (whose, until) = during(call, works).await.unwrap().unwrap();
+        assert_eq!(whose, Some("anna"));
+        let has = until.unwrap().saturating_duration_since(Instant::now());
+        assert!(has > ITS_OWN / 2 && has <= ITS_OWN, "{has:?}");
+    }
 }

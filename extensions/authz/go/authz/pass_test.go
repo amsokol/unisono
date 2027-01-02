@@ -842,6 +842,115 @@ func TestWhoeverDecidesMayAskANeighbour(t *testing.T) {
 	}
 }
 
+// It asks the neighbour in the name of whoever calls, wherever the call comes from, and in that of the program when it says
+// so.
+func TestWhoeverDecidesAsksANeighbourInTheNameOfWhoeverCalls(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"anna", "nightly"} {
+		var (
+			open  *chain
+			own   *auth.OwnToken
+			mu    sync.Mutex
+			heard []string
+		)
+		extension := authz.By(authz.CallerAlone, func(ctx context.Context, asked *authz.Question) ([]string, error) {
+			mu.Lock()
+			heard = append(heard, asked.Caller.ID+": "+strings.Join(asked.Permissions, " "))
+			mu.Unlock()
+			if len(asked.Permissions) == 1 {
+				return asked.Permissions, nil
+			}
+			if who == "nightly" {
+				ctx = own.During(ctx)
+			}
+			return asked.Permissions, open.take(ctx)
+		})
+		open = chained(t, extension)
+		open.issuer.Know("nightly", "secret", key(), time.Hour)
+		own = auth.NewOwnToken(open.issuer.URL, "nightly", "secret")
+		open.lends = does
+		asked := func(how string, more ...string) {
+			mu.Lock()
+			defer mu.Unlock()
+			all := strings.Join(append(slices.Clone(ofTheChain), more...), " ")
+			expected := []string{"anna: " + all, who + ": copies.take", who + ": books.read"}
+			if !slices.Equal(heard, expected) {
+				t.Errorf("%s: it was asked %q", how, heard)
+			}
+			heard = nil
+		}
+		for way, client := range open.ways() {
+			expect(t, way, open.lend(t, client, "anna", "dracula"), "ok")
+			asked(way)
+		}
+		lists := open.listing(t, open.take)
+		expect(t, "a component", lists(open.by(t, "anna")), "ok")
+		// Its contract is here too.
+		asked("a component", "orders.decide")
+	}
+}
+
+// Two neighbours wait for the same answer, and the first has little time. That is its own trouble.
+func TestOneWhoIsInAHurryDoesNotHurryTheOthers(t *testing.T) {
+	t.Parallel()
+	var open *chain
+	open = chained(t, authz.By(authz.CallerAlone, func(ctx context.Context, asked *authz.Question) ([]string, error) {
+		if len(asked.Permissions) == 1 {
+			return asked.Permissions, nil
+		}
+		return asked.Permissions, open.take(ctx)
+	}))
+	came := make(chan struct{}, 2)
+	open.takes = func(ctx context.Context) error {
+		came <- struct{}{}
+		select {
+		case <-time.After(time.Second):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	lists := open.listing(t, func(ctx context.Context) error {
+		var all sync.WaitGroup
+		defer all.Wait()
+		all.Go(func() {
+			hurries, end := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer end()
+			if err := open.read(hurries); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+				t.Errorf("whoever is in a hurry hears %v", err)
+			}
+		})
+		<-came
+		return open.read(ctx)
+	})
+	expect(t, "whoever has time", lists(open.by(t, "anna")), "ok")
+}
+
+// Nobody waits longer for them, so the neighbour would work for an answer that no one hears.
+func TestANeighbourThatWhoeverDecidesAsksHasNoLongerThanThey(t *testing.T) {
+	t.Parallel()
+	var open *chain
+	open = chained(t, authz.By(authz.CallerAlone, func(ctx context.Context, asked *authz.Question) ([]string, error) {
+		if len(asked.Permissions) == 1 {
+			return asked.Permissions, nil
+		}
+		return asked.Permissions, open.read(ctx)
+	}))
+	open.lends = does
+	heard := make(chan time.Duration, 10)
+	open.reads = func(ctx context.Context) error {
+		until, _ := ctx.Deadline()
+		heard <- time.Until(until)
+		return nil
+	}
+	for how, way := range open.ways() {
+		expect(t, how, open.lend(t, way, "anna", "dracula"), "ok")
+		if has := <-heard; has > 3*time.Second {
+			t.Errorf("%s: the neighbour has %v", how, has)
+		}
+	}
+}
+
 // saysOf answers a list, and each question of it with these words, and by itself with a yes.
 func saysOf(words func(permission string) string) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {

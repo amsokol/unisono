@@ -27,6 +27,11 @@ Every change of unisono, newest first. The whole repository has one version: the
 
 ## Unreleased
 
+### Fixed
+
+- In Rust the function of `Authz::by` asks a component of its program in the name of whoever calls, as in Go, also for a call from outside. Before, it heard `unauthenticated` there. When several neighbours wait for its answer, one who is in a hurry no longer spoils it for the others. The component hears that it has 3 seconds, as long as the function has.
+- In Rust an extension that asks a neighbour in `intercept_head` or `refused` asks it for the call that it sees and for no longer, with what the extensions further outside know of it. So one that asks in the name of whoever calls stands inside of the sign-in. Before, it asked in nobody's name, and inside of a program in that of the call before.
+
 ### Internal
 
 - The contracts are held against 0.10.0 without the exception that the events needed, and the roadmap no longer asks for another word for a neighbour: it stays.

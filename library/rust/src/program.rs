@@ -501,7 +501,7 @@ async fn pass(
     let place = match program.places.take(until).await {
         Ok(place) => place,
         Err(error) => {
-            refused(program.extensions.iter(), head, &error).await;
+            refused(program.extensions.iter(), head, until, &error).await;
             return Err(error);
         }
     };
@@ -552,8 +552,8 @@ fn told(error: ConnectError) -> Response {
 }
 
 /// Shows the head of a call to the extensions, the first of them first. When one refuses it, or takes
-/// longer than whoever calls waits, those that have let it pass hear of it. A neighbour that one asks
-/// has no longer either.
+/// longer than whoever calls waits, those that have let it pass hear of it. A neighbour that one asks is
+/// asked for this call: in the name of whoever calls, as far as it is known by then, and for no longer.
 pub(crate) async fn enter(
     extensions: &[Arc<dyn Extension>],
     head: &mut RequestHead<'_>,
@@ -561,29 +561,38 @@ pub(crate) async fn enter(
 ) -> Result<(), ConnectError> {
     for (inside, extension) in extensions.iter().enumerate() {
         let call = Call {
+            known: head.extensions().clone(),
             until: Some(until),
-            ..current::current()
         };
         let entered = current::during(call, extension.intercept_head(head));
         let entered = timeout_at(until.into(), entered).await;
         let entered = entered.unwrap_or_else(|_| Err(too_late()));
         if let Err(error) = entered.map_err(of_an_extension) {
-            refused(extensions.iter().take(inside), head, &error).await;
+            refused(extensions.iter().take(inside), head, until, &error).await;
             return Err(error);
         }
     }
     Ok(())
 }
 
-/// Tells these extensions, the last of them first, that the call goes no further.
+/// Tells these extensions, the last of them first, that the call goes no further. A neighbour that one asks
+/// then is asked for this call too, and has no longer.
 pub(crate) async fn refused(
     passed: impl DoubleEndedIterator<Item = &Arc<dyn Extension>>,
     head: &RequestHead<'_>,
+    until: Instant,
     error: &ConnectError,
 ) {
-    for outside in passed.rev() {
-        outside.refused(head, error).await;
-    }
+    let call = Call {
+        known: head.extensions().clone(),
+        until: Some(until),
+    };
+    let tells = async {
+        for outside in passed.rev() {
+            outside.refused(head, error).await;
+        }
+    };
+    current::during(call, tells).await;
 }
 
 #[cfg(test)]

@@ -76,9 +76,23 @@ Each task is for Go and Rust, and ends with a commit of its own. The skills chan
 
 ### 12. In Rust a function that decides asks a neighbour as in Go
 
-- [ ] **The function of `Authz::by` asks a component of its program in the name of whoever calls,** wherever the call comes from. In Go it does. In Rust it does so only when a component has called: for a call from outside it asks in nobody's name and hears `unauthenticated`, unless it asks in that of the program, `own.during(…)`. And when several neighbours wait for the same answer, it has the time of the first one who needed it, and all hear `unavailable` when that one was in a hurry. Found on 2027-01-02. The cause: what the work of a call knows of it is there only when its logic begins, and the function is asked before.
+- [x] **The function of `Authz::by` asks a component of its program in the name of whoever calls,** wherever the call comes from. In Go it does. In Rust it does so only when a component has called: for a call from outside it asks in nobody's name and hears `unauthenticated`, unless it asks in that of the program, `own.during(…)`. And when several neighbours wait for the same answer, it has the time of the first one who needed it, and all hear `unavailable` when that one was in a hurry. Found on 2027-01-02. The cause: what the work of a call knows of it is there only when its logic begins, and the function is asked before.
 
   **Done when** the same test passes in both languages: a function that asks a neighbour, for a call from outside, over the memory and from two neighbours at once of which the first has little time.
+
+### 13. In Rust a neighbour hears what an extension finds out around the work
+
+- [ ] **What an extension puts into the call in `intercept_unary`, the calls to neighbours do not know.** The logic finds it in its `RequestContext`, and in Go the neighbours do too. But in Rust `send` and `follow_out` of the extensions get only what was there before, although the description of `send` says otherwise. Found on 2027-01-02. The cause: what is known of a call is written down before the extensions stand around its work. Until then `unisono::knowing(…, next.run(request))` does it.
+
+  **Done when** the same test passes in both languages: an extension finds out around the work whose call it is, and a neighbour is asked in that name.
+
+### 14. The gate sees what breaks on Windows alone
+
+- [ ] **The code is checked for Windows on every machine.** A test that only Unix has left names behind that nobody uses on Windows, and there that is an error. It stopped the releases 0.3.0 and 0.10.0. Found on 2027-01-02.
+  - **Proposed:** `cargo check --all-targets` for `x86_64-pc-windows-msvc`, and `GOOS=windows go vet ./...`, in the gate. Nothing is linked, so it needs no Windows. One crate wants a compiler of C all the same, and a script in Python that writes empty files is enough for it. Tried on the code of 0.10.0: it finds that error.
+  - **It sees no test that fails on Windows,** only code that does not compile. Those the release still finds.
+
+  **Done when** the gate is red for a test that leaves an unused name on Windows, and takes no more than a minute longer.
 
 ## Agents side by side
 

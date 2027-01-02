@@ -107,9 +107,10 @@ func New(settings Settings) (*Authz, error) {
 //
 // For a permission on one thing, and for a list of MCP, it is asked by itself. It may call a component of this program, and
 // is asked then for the one permission that the method there needs: that one it has to know without calling the same method.
+// With its context it calls in the name of whoever calls, or in that of the program with own.During of an [auth.OwnToken].
 //
-// After 3 seconds its context ends, and
-// whatever it says then is no answer. Go stops no goroutine, so it has to look at that context, or the call waits for it.
+// After 3 seconds its context ends, and whatever it says then is no answer. Go stops no goroutine, so it has to look at that
+// context, or the call waits for it.
 func By(within func(ctx context.Context) string, has func(ctx context.Context, asked *Question) ([]string, error)) *Authz {
 	return newAuthz(within, func(ctx context.Context, asked *Question, _ []string) (map[string]decision, error) {
 		own := *asked
