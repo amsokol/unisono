@@ -114,6 +114,9 @@ func Tools(c *contract.Contract) ([]byte, error) {
 		if options.Number(method, options.Tool) == 0 {
 			continue
 		}
+		if method.IsStreamingServer() {
+			return nil, fmt.Errorf("%s is a tool and answers with a stream: an agent gets one answer", method.FullName())
+		}
 		name := string(method.Name())
 		if other, taken := seen[name]; taken {
 			return nil, fmt.Errorf("%s and %s would be one tool of MCP: %s", other, method.FullName(), name)

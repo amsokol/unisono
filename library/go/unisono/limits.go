@@ -15,10 +15,13 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// answers holds every answer against the limits of the contract. It stands next to the logic, so nobody gets
-// one that breaks them, and the work can still be undone.
+// answers holds every answer against the limits of the contract, but those of a stream. It stands next to the logic, so
+// nobody gets one that breaks them, and the work can still be undone.
 func (p *Program) answers(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		if p.methods[spec.Procedure].streams {
+			return next(ctx, spec, stream)
+		}
 		return next(ctx, spec, &answer{stream, ctx, spec.Procedure})
 	}
 }

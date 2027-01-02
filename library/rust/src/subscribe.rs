@@ -1,114 +1,62 @@
-//! One component publishes data, and another one in the same program has subscribed to them.
+//! Hears what a method of a neighbour streams, for as long as the program runs.
 
 use std::{
-    any::{Any, TypeId, type_name},
-    collections::{HashMap, VecDeque},
+    any::type_name,
+    collections::HashMap,
     error::Error,
-    fmt,
+    io,
+    net::SocketAddr,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicUsize, Ordering::AcqRel, Ordering::Relaxed},
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use buffa::{Message, MessageName};
-use connectrpc::{ConnectError, ErrorCode};
-use futures_util::{FutureExt as _, future::BoxFuture, future::join_all};
-use http::Extensions;
-use tokio::{
-    runtime::Handle,
-    sync::{OwnedSemaphorePermit, Semaphore},
-    task::{JoinHandle, yield_now},
-    time::{Instant, sleep, timeout},
+use buffa::{DecodeOptions, HasMessageView, Message, MessageName};
+use connectrpc::{
+    ConnectError, ErrorCode, SpecOrigin, StreamType,
+    client::{
+        BoxFuture, CallOptions, ClientBody, ClientConfig, ClientTransport, ServerStream,
+        call_server_stream,
+    },
 };
-use tokio_util::task::{TaskTracker, task_tracker::TaskTrackerToken};
-use tracing::{Instrument as _, error, warn};
+use futures_util::{FutureExt as _, future::pending};
+use http::{Extensions, Request, Response};
+use serde::{Serialize, de::DeserializeOwned};
+use tokio::{
+    net::lookup_host,
+    task::coop::consume_budget,
+    time::{self, sleep, timeout},
+};
+use tokio_util::sync::{CancellationToken, DropGuard};
+use tracing::{Instrument as _, error, info, warn};
+use uuid::Uuid;
 
 use crate::{
-    Delivery, Extension, Neighbour, Program, StartError,
-    connections::unreached,
+    Delivery, Neighbour, Program, Rpc,
+    connections::{Body, unreached},
     current::{self, Call},
     follow::{End, Followers},
-    log::Trace,
-    places::Places,
+    places::Place,
     problem,
+    stream::{Heard, Own},
 };
 
-/// How many messages a subscriber may have before it, beside the one that it is at.
-const TO_DO: usize = 1000;
+/// How often a subscription looks for new copies of the neighbour.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
 
-/// How long whoever publishes waits for a place among them. They may have a place of the program
-/// meanwhile, and somebody who waits for the answer.
-const FOR_A_PLACE: Duration = Duration::from_secs(1);
+/// How long a stream has to last until the log takes it for one that is heard again.
+const GOES_WELL: Duration = Duration::from_secs(10);
 
-/// How long the log hears no more of the same of one subscriber.
-const A_LINE: Duration = Duration::from_secs(1);
-
-/// Gives data to whoever has subscribed to them in the same program. The program makes it with
-/// [`Program::publisher`], and the component gets it when it is made. The default one reaches nobody:
-/// take it for a test of the component alone.
-pub struct Publisher<Data>(Option<Arc<Publication<Data>>>);
-
-impl<Data> Clone for Publisher<Data> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<Data> Default for Publisher<Data> {
-    fn default() -> Self {
-        Self(None)
-    }
-}
-
-impl<Data: MessageName> fmt::Debug for Publisher<Data> {
-    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
-        to.debug_tuple("Publisher").field(&Data::FULL_NAME).finish()
-    }
-}
-
-impl<Data: Message + MessageName + 'static> Publisher<Data> {
-    /// Gives these data to each subscriber, and does not wait until any of them has done anything with
-    /// them:
-    ///
-    /// ```ignore
-    /// transaction.commit().await?;
-    /// self.returned.publish(returned).await;
-    /// ```
-    ///
-    /// What one task publishes comes in its order. A subscriber may have 1000 messages before it. When
-    /// one has as many, this waits for a place, for a second at most and no longer than the call lasts
-    /// that publishes. All the others have the data before that. Without a place they are lost for that
-    /// one, and the log says so. When the second has brought none, nobody waits for that subscriber again
-    /// until it has a place. That nobody waits for the call any more loses nothing alone.
-    ///
-    /// Nothing is kept: a program that is killed loses what was not done yet. What must not be lost
-    /// belongs into a database of the application.
-    ///
-    /// # Panics
-    ///
-    /// Outside of a runtime of Tokio.
-    pub async fn publish(&self, data: Data) {
-        let Some(publication) = &self.0 else { return };
-        let (data, trace) = (Arc::new(data), current::current().known.get().cloned());
-        let waits: Vec<_> = publication
-            .subscribers()
-            .into_iter()
-            .filter_map(|queue| queue.take(Arc::clone(&data), trace.clone()))
-            .collect();
-        join_all(waits.into_iter().map(Waiting::for_a_place)).await;
-    }
-}
-
-/// Gets what a neighbour in the same program publishes: [`Program::subscribe`].
+/// Gets what a method of a neighbour streams: [`Program::subscribe`].
 ///
 /// ```ignore
-/// impl unisono::Subscriber<ReturnedBook> for Letters {
+/// impl unisono::Subscriber<WatchReturnsResponse> for Letters {
 ///     type Error = LettersError;
 ///
-///     async fn receive(&self, returned: &ReturnedBook) -> Result<(), LettersError> { … }
+///     async fn receive(&self, news: &WatchReturnsResponse) -> Result<(), LettersError> { … }
 /// }
 /// ```
 pub trait Subscriber<Data>: Send + Sync + 'static {
@@ -134,485 +82,448 @@ impl<Data: Sync, Shared: Subscriber<Data>> Subscriber<Data> for Arc<Shared> {
 }
 
 impl Program {
-    /// What a component of this program publishes these messages with. It is given before anybody can
-    /// subscribe to them: `Shelf::new(program.publisher::<ReturnedBook>()?)`.
+    /// Asks a neighbour what one of its methods streams, and lets the subscriber get each message, for as
+    /// long as the program runs. Whether the neighbour lives in this program or in another one, only the
+    /// way to it says:
+    ///
+    /// ```ignore
+    /// let to_books = program.nearby(&books); // or program.at(address)?
+    /// program.subscribe::<WatchReturns>(&to_books, WatchReturnsRequest::default(), letters).await?;
+    /// ```
+    ///
+    /// To a neighbour in this program it comes back when it listens, or with the error when the method
+    /// refuses. It does not wait for one in another program. Every address that the name of that one has is
+    /// heard, each over a connection of its own, and looked for every 5 seconds: give a name whose addresses
+    /// are the copies themselves, such as that of a headless service of Kubernetes. Behind one address for
+    /// all of them it hears one.
+    ///
+    /// A stream that ends with an error is asked for again after about a second, and what was published
+    /// meanwhile is missing. One that the method ends by itself is over. What [`crate::knowing`] has told of
+    /// whoever subscribes goes along with the question, as the token of the program does.
+    /// [`Self::serve`] and [`Self::finish`] end all of it, when what was published in this program is done.
     ///
     /// # Errors
     ///
-    /// When it was given already: a message has one publisher in a program.
-    pub fn publisher<Data>(&self) -> Result<Publisher<Data>, StartError>
-    where
-        Data: Message + MessageName + 'static,
-    {
-        let publication = Arc::new(Publication(Mutex::default()));
-        let all = &mut *locked(&self.subscriptions.published);
-        if all.contains_key(&TypeId::of::<Data>()) {
-            return Err(StartError::TwoPublishers(Data::FULL_NAME));
-        }
-        all.insert(TypeId::of::<Data>(), Arc::clone(&publication) as _);
-        Ok(Publisher(Some(publication)))
-    }
-
-    /// Lets the subscriber get what a neighbour in this program publishes from now on. The neighbour is
-    /// named by the way to it: `program.subscribe::<ReturnedBook>(&to_books, letters)?`, and
-    /// [`Self::nearby`] gives `to_books`. It keeps the times that the program has now, so set them before.
-    /// [`Self::serve`] ends when the subscriber has done all that was published.
+    /// That of the method when the neighbour is in this program, but for `unavailable`, which may pass, and
+    /// `unimplemented` when the way to the neighbour goes over MCP.
     ///
-    /// Whether that neighbour is the one that publishes them nobody checks: name the right one, for it
-    /// will matter when the two live in two programs.
+    /// # Panics
     ///
-    /// # Errors
-    ///
-    /// When the neighbour is not in this program, which is not built yet, or when nobody publishes this
-    /// message.
-    pub fn subscribe<Data>(
+    /// Outside of a runtime of Tokio.
+    pub async fn subscribe<Method>(
         &self,
-        publishes: &Neighbour,
-        subscriber: impl Subscriber<Data>,
-    ) -> Result<(), StartError>
+        to: &Neighbour,
+        question: Method::Input,
+        subscriber: impl Subscriber<Method::Answer>,
+    ) -> Result<(), ConnectError>
     where
-        Data: Message + MessageName + 'static,
+        Method: Rpc<
+                Input: Message + Serialize + Clone,
+                Answer: HasMessageView + MessageName + DeserializeOwned,
+            >,
     {
-        if !publishes.is_in(self) {
-            return Err(StartError::SubscribesElsewhere(Data::FULL_NAME));
+        const {
+            let streams = matches!(Method::SPEC.stream_type, StreamType::ServerStream);
+            assert!(streams, "whoever subscribes needs a method that streams");
         }
-        let publication = locked(&self.subscriptions.published)
-            .get(&TypeId::of::<Data>())
-            .and_then(|one| Arc::clone(one).downcast::<Publication<Data>>().ok());
-        let publication = publication.ok_or(StartError::NobodyPublishes(Data::FULL_NAME))?;
-        let queue = Arc::new(Queue::new(self, subscriber));
-        locked(&self.subscriptions.full).push(Arc::clone(&queue.full));
-        locked(&publication.0).push(queue);
+        let elsewhere = to.elsewhere()?;
+        // The call in which it subscribes ends before it does.
+        let mut known = current::current().known;
+        known.remove::<Place>();
+        let its = Arc::new(Subscription::<Method, _> {
+            program: self.clone(),
+            to: to.clone(),
+            question,
+            known,
+            subscriber,
+        });
+        if let Some((name, port)) = elsewhere {
+            let of = name.clone();
+            let finds = move || {
+                let found = lookup_host((of.clone(), port));
+                found.map(|found| Ok(of_one_kind(found?.collect())))
+            };
+            tokio::spawn(its.looks(name, finds));
+            return Ok(());
+        }
+        let here = Hearing::new(to, None, self.ends.publishing.child_token())?;
+        let asked = match its.asks(&here).await {
+            // What may pass is tried again, as it is when the neighbour lives elsewhere.
+            Err(why) if why.code != ErrorCode::Unavailable => return Err(why),
+            asked => asked,
+        };
+        tokio::spawn(its.hears(here, asked));
         Ok(())
     }
+}
 
-    /// Waits until the subscribers of this program have done all that was published, also by one of them
-    /// meanwhile. [`Self::serve`] does it by itself. It is for a test, and for a server of the
-    /// application's own, when its calls have ended.
-    pub async fn delivered(&self) {
-        self.subscriptions.undone.wait().await;
-        self.subscriptions.tells_the_rest();
+/// One of the program to one method.
+struct Subscription<Method: Rpc, Receives> {
+    program: Program,
+    to: Neighbour,
+    question: Method::Input,
+    /// What goes along with the question.
+    known: Extensions,
+    subscriber: Receives,
+}
+
+/// What a subscription has of its neighbour: of the one in this program, or of one copy of it at an
+/// address.
+struct Hearing {
+    at: Option<SocketAddr>,
+    way: Neighbour,
+    config: ClientConfig,
+    /// It is so while the stream lasts.
+    is_heard: Arc<AtomicBool>,
+    until: CancellationToken,
+}
+
+impl Hearing {
+    fn new(
+        of: &Neighbour,
+        at: Option<SocketAddr>,
+        until: CancellationToken,
+    ) -> Result<Self, ConnectError> {
+        let (way, config) = of.to_subscribe(at)?;
+        let is_heard = Arc::default();
+        Ok(Self {
+            at,
+            way,
+            config,
+            is_heard,
+            until,
+        })
     }
 }
 
-/// All subscriptions of a program.
-pub(crate) struct Subscriptions {
-    /// A [`Publication`] for each message that somebody publishes, by the type of the message.
-    published: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
-    /// What was published and is not done yet, for each subscriber.
-    undone: TaskTracker,
-    /// What the log hears of each subscriber.
-    full: Mutex<Vec<Arc<Full>>>,
-    /// At how many addresses the program answers.
-    serving: AtomicUsize,
+/// A copy of the neighbour that is heard, for as long as this is there.
+struct Copy {
+    is_heard: Arc<AtomicBool>,
+    _ends: DropGuard,
 }
 
-impl Default for Subscriptions {
-    fn default() -> Self {
-        let undone = TaskTracker::new();
-        // Whoever waits for it waits until it is empty.
-        undone.close();
-        Self {
-            published: Mutex::default(),
-            undone,
-            full: Mutex::default(),
-            serving: AtomicUsize::new(0),
-        }
-    }
-}
+impl<Method, Receives> Subscription<Method, Receives>
+where
+    Method: Rpc<
+            Input: Message + Serialize + Clone,
+            Answer: HasMessageView + MessageName + DeserializeOwned,
+        >,
+    Receives: Subscriber<Method::Answer>,
+{
+    const DATA: &'static str = <Method::Answer as MessageName>::FULL_NAME;
 
-impl Subscriptions {
-    pub(crate) fn undone(&self) -> usize {
-        self.undone.len()
-    }
-
-    /// The program ends, or somebody looks: the log hears now of what it would hear in a while.
-    pub(crate) fn tells_the_rest(&self) {
-        for one in &*locked(&self.full) {
-            let rest = locked(&one.said).rest();
-            if let Some(lost) = rest {
-                one.has_lost(lost);
-            }
-        }
-    }
-
-    /// The program begins to answer at one more address.
-    pub(crate) fn serves(self: &Arc<Self>) -> Serving {
-        self.serving.fetch_add(1, AcqRel);
-        Serving(Some(Arc::clone(self)))
-    }
-}
-
-/// One address at which the program answers.
-pub(crate) struct Serving(Option<Arc<Subscriptions>>);
-
-impl Serving {
-    /// It ends there, and tells whether that was the last address. Only the first time counts.
-    pub(crate) fn ends(&mut self) -> bool {
-        let all = self.0.take();
-        all.is_some_and(|all| all.serving.fetch_sub(1, AcqRel) == 1)
-    }
-}
-
-impl Drop for Serving {
-    fn drop(&mut self) {
-        self.ends();
-    }
-}
-
-/// One message of a program, and who has subscribed to it.
-struct Publication<Data>(Mutex<Vec<Arc<Queue<Data>>>>);
-
-impl<Data> Publication<Data> {
-    fn subscribers(&self) -> Vec<Arc<Queue<Data>>> {
-        locked(&self.0).clone()
-    }
-}
-
-/// What a subscriber does with one message.
-type Receive<Data> =
-    Box<dyn Fn(Arc<Data>) -> BoxFuture<'static, Result<(), Failure>> + Send + Sync>;
-
-/// What one subscriber has before it. It has a task only while there is something.
-struct Queue<Data> {
-    receive: Receive<Data>,
-    extensions: Arc<[Arc<dyn Extension>]>,
-    places: Places,
-    /// Not all the subscriptions: they hold the queue, and nobody would ever let go of both.
-    undone: TaskTracker,
-    at_most: Duration,
-    /// The places that are free in it. Whoever waits for one gets it in turn.
-    free: Arc<Semaphore>,
-    /// From when somebody has waited for a place in vain until there is one again.
-    is_stuck: AtomicBool,
-    line: Mutex<Line<Data>>,
-    full: Arc<Full>,
-}
-
-struct Line<Data> {
-    waiting: VecDeque<Published<Data>>,
-    /// The task that does them. One that has ended by itself left nothing here, and one that went with
-    /// its runtime may have.
-    work: Option<JoinHandle<()>>,
-}
-
-/// What the log hears of one subscriber when its queue is full.
-struct Full {
-    data: &'static str,
-    subscriber: &'static str,
-    said: Mutex<Said>,
-}
-
-#[derive(Default)]
-struct Said {
-    /// When the log was told last that somebody waits for a place.
-    waits: Option<Instant>,
-    /// How many messages had no place, and of how many of them it knows.
-    lost: u64,
-    told: u64,
-    /// The task that tells of the next ones in a while.
-    tells: Option<JoinHandle<()>>,
-}
-
-impl Said {
-    /// How many were lost, when the log does not know it yet.
-    fn rest(&mut self) -> Option<u64> {
-        let is_more = self.lost > self.told;
-        self.told = self.lost;
-        is_more.then_some(self.lost)
-    }
-}
-
-impl Full {
-    /// Says, and not more often than the log wants to hear it, that somebody waits.
-    fn warns(&self) {
-        {
-            let (now, mut said) = (Instant::now(), locked(&self.said));
-            if said.waits.is_some_and(|last| now - last < A_LINE) {
-                return;
-            }
-            said.waits = Some(now);
-        }
-        let Self {
-            data, subscriber, ..
-        } = self;
-        warn!(
-            data,
-            subscriber, "the queue of a subscriber is full, and whoever publishes waits"
-        );
-    }
-
-    /// Counts one more. The log hears of the first at once, and then of all together that come within a
-    /// while.
-    fn loses(self: &Arc<Self>, runtime: &Handle) {
-        let rest = {
-            let mut said = locked(&self.said);
-            said.lost += 1;
-            if goes_on(said.tells.as_ref()) {
-                return;
-            }
-            said.tells = Some(runtime.spawn(Arc::clone(self).tells()));
-            said.rest()
-        };
-        if let Some(lost) = rest {
-            self.has_lost(lost);
-        }
-    }
-
-    async fn tells(self: Arc<Self>) {
+    /// Hears each copy of a neighbour that its name gives the address of.
+    async fn looks<Finds>(self: Arc<Self>, name: String, finds: impl Fn() -> Finds)
+    where
+        Finds: Future<Output = io::Result<Vec<SocketAddr>>>,
+    {
+        let (data, subscriber) = (Self::DATA, name_of::<Receives>());
+        let hearing = &self.program.ends.hearing;
+        let (mut copies, mut known) = (HashMap::new(), None);
         loop {
-            sleep(A_LINE).await;
-            let rest = {
-                let mut said = locked(&self.said);
-                let rest = said.rest();
-                if rest.is_none() {
-                    said.tells = None;
-                }
-                rest
+            let Some(found) = hearing.run_until_cancelled(finds()).await else {
+                return;
             };
-            let Some(lost) = rest else { return };
-            self.has_lost(lost);
+            let why = found.as_ref().err().map(ToString::to_string);
+            if why.is_some() && why != known {
+                warn!(
+                    data,
+                    subscriber, name, why, "a neighbour is not found, and is looked for again"
+                );
+            }
+            known = why;
+            let found = found.unwrap_or_default();
+            for &at in &found {
+                if copies.contains_key(&at) {
+                    continue;
+                }
+                info!(data, subscriber, name, address = %at.ip(), "a neighbour is asked");
+                let until = hearing.child_token();
+                match Hearing::new(&self.to, Some(at), until.clone()) {
+                    Ok(one) => {
+                        let is_heard = Arc::clone(&one.is_heard);
+                        copies.insert(
+                            at,
+                            Copy {
+                                is_heard,
+                                _ends: until.drop_guard(),
+                            },
+                        );
+                        let its = Arc::clone(&self);
+                        tokio::spawn(async move {
+                            let asked = its.asks(&one).await;
+                            its.hears(one, asked).await;
+                        });
+                    }
+                    Err(why) => Self::misses(Some(at), &Said::from(&why)),
+                }
+            }
+            // One that is heard may still have something to say when its name is gone.
+            copies.retain(|at, one| found.contains(at) || one.is_heard.load(Relaxed));
+            if hearing
+                .run_until_cancelled(sleep(LOOK_EVERY))
+                .await
+                .is_none()
+            {
+                return;
+            }
         }
     }
 
-    fn has_lost(&self, lost: u64) {
-        let Self {
-            data, subscriber, ..
-        } = self;
-        error!(
-            data,
-            subscriber, lost, "a subscriber has lost data: its queue is full"
-        );
-    }
-}
-
-/// Whether it goes on. It may have gone with its runtime.
-fn goes_on(task: Option<&JoinHandle<()>>) -> bool {
-    task.is_some_and(|task| !task.is_finished())
-}
-
-/// One message in the queue of one subscriber.
-struct Published<Data> {
-    data: Arc<Data>,
-    /// The place of whoever has published it in the chain of calls.
-    trace: Option<Trace>,
-    left: Left,
-    /// Its place in the queue, until the subscriber begins with it.
-    place: Option<OwnedSemaphorePermit>,
-}
-
-/// As long as it is there, the program waits for the message when it stops.
-struct Left {
-    _undone: TaskTrackerToken,
-    _at_work: TaskTrackerToken,
-}
-
-impl<Data: Message + MessageName + 'static> Queue<Data> {
-    fn new(program: &Program, subscriber: impl Subscriber<Data>) -> Self {
-        let subscriber = Arc::new(subscriber);
-        let full = Full {
-            data: Data::FULL_NAME,
-            subscriber: name_of(&subscriber),
-            said: Mutex::default(),
-        };
-        Self {
-            full: Arc::new(full),
-            receive: Box::new(move |data| {
-                let subscriber = Arc::clone(&subscriber);
-                let receives = async move { subscriber.receive(&data).await.map_err(Failure::of) };
-                receives.boxed()
-            }),
-            extensions: Arc::clone(&program.extensions),
-            places: program.places.clone(),
-            undone: program.subscriptions.undone.clone(),
-            at_most: program.bounds.at_most,
-            free: Arc::new(Semaphore::new(TO_DO)),
-            is_stuck: AtomicBool::new(false),
-            line: Mutex::new(Line {
-                waiting: VecDeque::new(),
-                work: None,
-            }),
+    /// Hears the neighbour, and asks it again and again, until the program ends or the method ends its
+    /// stream by itself.
+    async fn hears(
+        self: Arc<Self>,
+        one: Hearing,
+        mut asked: Result<Answers<Method::Answer>, ConnectError>,
+    ) {
+        let mut known = None;
+        loop {
+            let (begun, is_first) = (time::Instant::now(), known.is_none());
+            let goes_well = async {
+                if is_first {
+                    // Nobody has missed it yet.
+                    pending::<()>().await;
+                }
+                sleep(GOES_WELL).await;
+                let (data, subscriber) = (Self::DATA, name_of::<Receives>());
+                let address = one.at.map(|at| at.ip().to_string());
+                info!(data, subscriber, address, "the neighbour is heard again");
+                pending().await
+            };
+            let why = match asked {
+                Ok(answers) => tokio::select! {
+                    why = self.takes(&one, answers) => why,
+                    never = goes_well => never,
+                },
+                Err(why) => Some(why),
+            };
+            one.is_heard.store(false, Relaxed);
+            let Some(why) = why.as_ref().map(Said::from) else {
+                return;
+            };
+            if one.until.is_cancelled() {
+                return;
+            }
+            if known.as_ref() != Some(&why) || begun.elapsed() > GOES_WELL {
+                Self::misses(one.at, &why);
+                known = Some(why);
+            }
+            // Not all of them at the same moment, when a neighbour comes back.
+            let random = Uuid::now_v7().as_u128() % 1000;
+            let a_while = Duration::from_millis(500 + random as u64);
+            let asks = async {
+                sleep(a_while).await;
+                self.asks(&one).await
+            };
+            let Some(again) = one.until.run_until_cancelled(asks).await else {
+                return;
+            };
+            asked = again;
         }
     }
 
-    /// Puts it into the queue when there is a place, and else gives back what waits for one.
-    fn take(self: Arc<Self>, data: Arc<Data>, trace: Option<Trace>) -> Option<Waiting<Data>> {
-        let published = Published {
-            data,
-            trace,
-            left: Left {
-                // Somebody who waits for all to be done sees at no moment that nothing is left.
-                _at_work: self.places.message(),
-                _undone: self.undone.token(),
-            },
-            place: None,
+    async fn asks(&self, one: &Hearing) -> Result<Answers<Method::Answer>, ConnectError> {
+        let heard = Arc::default();
+        let way = Way(one.way.clone(), Arc::clone(&heard));
+        let spec = Method::SPEC.with_origin(SpecOrigin::Client);
+        let question = self.question.clone();
+        let asks = call_server_stream(&way, &one.config, spec, question, CallOptions::default());
+        // It is large, and a subscription would keep the room for it while it listens.
+        let asks = Box::pin(asks);
+        let call = Call {
+            known: self.known.clone(),
+            until: None,
         };
-        let waiting = Waiting {
-            runtime: Handle::current(),
-            queue: self,
-            published: Some(published),
-        };
-        waiting.take()
-    }
-
-    /// Lets a task begin when none is at work.
-    fn put(self: &Arc<Self>, runtime: &Handle, published: Published<Data>) {
-        let mut line = locked(&self.line);
-        line.waiting.push_back(published);
-        self.begins(runtime, &mut line);
-        self.is_stuck.store(false, Relaxed);
-    }
-
-    /// Gives whether a task has begun, because none was at work.
-    fn begins(self: &Arc<Self>, runtime: &Handle, line: &mut Line<Data>) -> bool {
-        let is_needed = !line.waiting.is_empty() && !goes_on(line.work.as_ref());
-        if is_needed {
-            line.work = Some(runtime.spawn(Arc::clone(self).work()));
+        let bounds = &self.program.bounds;
+        let asked = timeout(bounds.at_most, current::during(call, asks)).await;
+        let late = |_| ConnectError::deadline_exceeded("The neighbour does not begin its answer.");
+        let mut answers = asked.map_err(late)??;
+        let own = heard.take();
+        if one.at.is_none() && own.is_none() {
+            // The method has refused it.
+            answers.message::<Method::Answer>().await?;
         }
-        is_needed
+        let reads = DecodeOptions::new()
+            .with_max_message_size(bounds.message)
+            .with_element_memory_limit(bounds.parts());
+        Ok(Answers {
+            own,
+            from_network: answers,
+            reads,
+        })
     }
 
-    async fn work(self: Arc<Self>) {
-        while let Some(one) = self.next() {
-            self.does(one).await;
+    /// Does one message after the other, and gives why no more of them come, when that is not as it
+    /// should be.
+    async fn takes(
+        &self,
+        one: &Hearing,
+        mut answers: Answers<Method::Answer>,
+    ) -> Option<ConnectError> {
+        one.is_heard.store(true, Relaxed);
+        loop {
             // A subscriber that waits for nothing would keep the thread from all others.
-            yield_now().await;
+            consume_budget().await;
+            match one.until.run_until_cancelled(answers.next()).await? {
+                Ok(data) => self.does(&one.until, &data?).await,
+                Err(why) => return Some(why),
+            }
         }
     }
 
-    fn next(&self) -> Option<Published<Data>> {
-        let mut line = locked(&self.line);
-        let next = line.waiting.pop_front();
-        if next.is_none() {
-            line.work = None;
+    /// Lets the subscriber do one, in nobody's name.
+    async fn does(&self, until: &CancellationToken, data: &Method::Answer) {
+        // The program waits for it when it stops, or it is not begun any more.
+        let _at_work = self.program.places.message();
+        if until.is_cancelled() {
+            return;
         }
-        next
-    }
-
-    /// Lets the subscriber do one, in nobody's name. Only the place in the chain of calls is that of
-    /// whoever has published it.
-    async fn does(&self, one: Published<Data>) {
-        let Published {
-            data,
-            trace,
-            left,
-            place,
-        } = one;
-        drop(place);
         let mut known = Extensions::new();
-        if let Some(trace) = trace {
-            known.insert(trace);
-        }
-        let (followers, span) = Followers::begin(&self.extensions, |extension| {
+        let (followers, span) = Followers::begin(&self.program.extensions, |extension| {
             // Nobody tries it again, so one that breaks keeps nothing from the subscriber.
             let follows = || {
                 extension.follow_delivery(&mut Delivery {
-                    data: Data::FULL_NAME,
-                    subscriber: self.full.subscriber,
+                    data: Self::DATA,
+                    subscriber: name_of::<Receives>(),
                     known: &mut known,
                 })
             };
             catch_unwind(AssertUnwindSafe(follows)).unwrap_or_default()
         });
-        let until = Some(std::time::Instant::now() + self.at_most);
+        let at_most = self.program.bounds.at_most;
         let receives = async {
             // What is dropped when the time is over may break too.
-            let received = async { timeout(self.at_most, (self.receive)(data)).await };
+            let received = async { timeout(at_most, self.subscriber.receive(data)).await };
             // Nobody touches again what a panic has left half done.
             let received = AssertUnwindSafe(received).catch_unwind().await;
             let received = match received {
-                Ok(Ok(received)) => received,
-                Ok(Err(_)) => Err(Failure::from(ConnectError::deadline_exceeded(
-                    "It took too long.",
-                ))),
-                Err(_) => Err(Failure::from(ConnectError::internal(
-                    "The subscriber broke.",
-                ))),
+                Ok(Ok(received)) => received.map_err(Failure::of),
+                Ok(Err(_)) => Err(ConnectError::deadline_exceeded("It took too long.").into()),
+                Err(_) => Err(ConnectError::internal("The subscriber broke.").into()),
             };
             if let Err(failure) = &received {
-                self.says(failure);
+                Self::says(failure);
             }
             let tells = || followers.ended(End::from(&received.map_err(|one| one.error)));
             let _ = catch_unwind(AssertUnwindSafe(tells));
         };
-        current::during(Call { known, until }, receives)
-            .instrument(span)
-            .await;
-        drop(left);
+        let until = Some(Instant::now() + at_most);
+        let receives = current::during(Call { known, until }, receives);
+        receives.instrument(span).await;
     }
 
-    fn says(&self, failure: &Failure) {
-        let (data, subscriber) = (Data::FULL_NAME, self.full.subscriber);
+    fn says(failure: &Failure) {
+        let (data, subscriber) = (Self::DATA, name_of::<Receives>());
         if let Some(types) = failure.of {
             error!(data, subscriber, types, "a subscriber did not do its work");
             return;
         }
-        let error = &failure.error;
-        let (code, name) = (error.code.as_str(), problem::name(error));
-        let (at, why) = unreached(error).unzip();
+        let Said {
+            code,
+            name,
+            at,
+            why,
+        } = Said::from(&failure.error);
         error!(
             data,
             subscriber, code, name, at, why, "a subscriber did not do its work"
         );
     }
-}
 
-/// One message that has no place yet.
-struct Waiting<Data: Message + MessageName + 'static> {
-    runtime: Handle,
-    queue: Arc<Queue<Data>>,
-    published: Option<Published<Data>>,
-}
-
-impl<Data: Message + MessageName + 'static> Waiting<Data> {
-    /// Takes a place when there is one, and asks nothing else: whoever has published may have gone.
-    fn take(mut self) -> Option<Self> {
-        if let Ok(place) = Arc::clone(&self.queue.free).try_acquire_owned() {
-            self.goes_on(place);
-            return None;
-        }
-        // When the runtime of the last task has ended, nobody else makes a place any more.
-        let queue = &self.queue;
-        if queue.begins(&self.runtime, &mut locked(&queue.line)) {
-            queue.is_stuck.store(false, Relaxed);
-        }
-        Some(self)
-    }
-
-    fn goes_on(&mut self, place: OwnedSemaphorePermit) {
-        if let Some(mut published) = self.published.take() {
-            published.place = Some(place);
-            self.queue.put(&self.runtime, published);
-        }
-    }
-
-    /// Waits for one, in turn with all others who do.
-    async fn for_a_place(mut self) {
-        if self.queue.is_stuck.load(Relaxed) {
-            return;
-        }
-        self.queue.full.warns();
-        let place = Arc::clone(&self.queue.free).acquire_owned();
-        if let Ok(Ok(place)) = timeout(FOR_A_PLACE, place).await {
-            self.goes_on(place);
-        } else {
-            self.queue.is_stuck.store(true, Relaxed);
-        }
+    fn misses(address: Option<SocketAddr>, said: &Said) {
+        let (data, subscriber) = (Self::DATA, name_of::<Receives>());
+        let address = address.map(|at| at.ip().to_string());
+        let Said {
+            code,
+            name,
+            at,
+            why,
+        } = said;
+        warn!(
+            data,
+            subscriber,
+            address,
+            code,
+            name,
+            at,
+            why,
+            "a neighbour is not heard, and is asked again"
+        );
     }
 }
 
-/// Nobody waits any more, or for too long. Without a place the message is lost for the one subscriber.
-impl<Data: Message + MessageName + 'static> Drop for Waiting<Data> {
-    fn drop(&mut self) {
-        if self.published.is_none() {
-            return;
+/// What the neighbour streams to one subscription.
+struct Answers<Data: HasMessageView> {
+    /// What a neighbour in this program does.
+    own: Option<Own>,
+    /// What another one does, and how the stream of both ends.
+    from_network: ServerStream<Body, Data::View<'static>>,
+    reads: DecodeOptions,
+}
+
+impl<Data: HasMessageView + DeserializeOwned> Answers<Data> {
+    async fn next(&mut self) -> Result<Option<Data>, ConnectError> {
+        if let Some(own) = &mut self.own
+            && let Some(one) = own.next().await
+        {
+            // The network would not bring it either.
+            let too_large = |_| ConnectError::resource_exhausted("The message is too large.");
+            return self
+                .reads
+                .decode_from_slice(&one)
+                .map(Some)
+                .map_err(too_large);
         }
-        // It may have come at the same moment.
-        if let Ok(place) = Arc::clone(&self.queue.free).try_acquire_owned() {
-            self.goes_on(place);
-            return;
+        let next = self.from_network.message::<Data>().await?;
+        Ok(next.map(|one| one.to_owned_message()))
+    }
+}
+
+/// The way to a neighbour, which takes along where one in this program puts its stream.
+#[derive(Clone)]
+struct Way(Neighbour, Arc<Heard>);
+
+impl ClientTransport for Way {
+    type ResponseBody = Body;
+    type Error = ConnectError;
+
+    fn send(
+        &self,
+        mut request: Request<ClientBody>,
+    ) -> BoxFuture<'static, Result<Response<Body>, ConnectError>> {
+        request.extensions_mut().insert(Arc::clone(&self.1));
+        self.0.send(request)
+    }
+}
+
+/// The addresses of one kind, those of IPv4 when there are any: a copy that has one of each would be
+/// heard twice.
+fn of_one_kind(mut found: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    if found.iter().any(SocketAddr::is_ipv4) {
+        found.retain(SocketAddr::is_ipv4);
+    }
+    found
+}
+
+/// What the log may say of an error, and never its words, which may quote the data.
+#[derive(Eq, PartialEq)]
+struct Said {
+    code: &'static str,
+    name: Option<String>,
+    at: Option<String>,
+    why: Option<String>,
+}
+
+impl From<&ConnectError> for Said {
+    fn from(error: &ConnectError) -> Self {
+        let (at, why) = unreached(error).unzip();
+        Self {
+            code: error.code.as_str(),
+            name: problem::name(error),
+            at: at.map(str::to_owned),
+            why,
         }
-        self.queue.full.loses(&self.runtime);
     }
 }
 
@@ -651,7 +562,7 @@ fn of_connect(error: &(dyn Error + 'static)) -> Option<ConnectError> {
 }
 
 /// Its type, so that the log can say who has subscribed.
-fn name_of<Named>(_: &Arc<Named>) -> &'static str {
+fn name_of<Named>() -> &'static str {
     let name = type_name::<Named>();
     let shared = name.strip_prefix("alloc::");
     shared
@@ -659,6 +570,217 @@ fn name_of<Named>(_: &Arc<Named>) -> &'static str {
         .unwrap_or(name)
 }
 
-fn locked<Held>(of: &Mutex<Held>) -> MutexGuard<'_, Held> {
-    of.lock().unwrap_or_else(PoisonError::into_inner)
+#[cfg(test)]
+mod tests {
+    use std::{
+        future::{IntoFuture as _, ready},
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering::SeqCst},
+        },
+    };
+
+    use buffa_types::google::protobuf::{Empty, StringValue};
+    use connectrpc::{RequestContext, Router, Spec, streaming_handler_fn};
+    use futures_util::stream;
+    use http::Uri;
+    use tokio::{net::TcpListener, sync::broadcast};
+
+    use super::*;
+    use crate::{StartError, problem::Problem};
+
+    /// A method that tells words.
+    #[derive(Clone, Copy)]
+    enum Watch {}
+
+    impl Problem for Watch {
+        const ALL: &'static [Self] = &[];
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl Rpc for Watch {
+        type Input = Empty;
+        type Answer = StringValue;
+        const SPEC: Spec = Spec::server("/test.v1.News/Watch", StreamType::ServerStream);
+    }
+
+    /// One copy of the neighbour that has it.
+    struct One {
+        at: SocketAddr,
+        /// Nothing ends the stream with an error.
+        tells: broadcast::Sender<Option<String>>,
+        asked: Arc<AtomicUsize>,
+        refuses: Arc<AtomicBool>,
+    }
+
+    impl One {
+        async fn start() -> Self {
+            let tells = broadcast::Sender::new(8);
+            let (asked, refuses) = (Arc::<AtomicUsize>::default(), Arc::<AtomicBool>::default());
+            let its = (tells.clone(), Arc::clone(&asked), Arc::clone(&refuses));
+            let watch = move |_: RequestContext, _: Empty| {
+                let (tells, asked, refuses) = &its;
+                asked.fetch_add(1, SeqCst);
+                if refuses.load(SeqCst) {
+                    return ready(Err(ConnectError::unavailable("It goes.")));
+                }
+                let told = stream::unfold(Some(tells.subscribe()), async |told| {
+                    let mut told = told?;
+                    Some(match told.recv().await.ok().flatten() {
+                        Some(word) => (Ok(StringValue::from(word)), Some(told)),
+                        None => (Err(ConnectError::unavailable("It goes.")), None),
+                    })
+                });
+                ready(connectrpc::Response::ok(
+                    Box::pin(told) as connectrpc::ServiceStream<_>
+                ))
+            };
+            let routes = Router::new()
+                .route_server_stream("test.v1.News", "Watch", streaming_handler_fn(watch))
+                .with_spec(Watch::SPEC);
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let at = listener.local_addr().unwrap();
+            let routes = axum::Router::new().fallback_service(routes.into_axum_service());
+            tokio::spawn(connectrpc::axum::serve(listener, routes).into_future());
+            Self {
+                at,
+                tells,
+                asked,
+                refuses,
+            }
+        }
+
+        async fn is_heard(&self) {
+            until(|| self.tells.receiver_count() == 1).await;
+        }
+    }
+
+    /// Keeps what it gets.
+    #[derive(Default)]
+    struct Kept(Mutex<Vec<String>>);
+
+    impl Subscriber<StringValue> for Kept {
+        type Error = StartError;
+
+        fn receive(
+            &self,
+            data: &StringValue,
+        ) -> impl Future<Output = Result<(), StartError>> + Send {
+            self.0.lock().unwrap().push(data.value.clone());
+            ready(Ok(()))
+        }
+    }
+
+    async fn until(is_so: impl Fn() -> bool) {
+        let comes = async {
+            while !is_so() {
+                sleep(Duration::from_millis(2)).await;
+            }
+        };
+        timeout(Duration::from_secs(10), comes)
+            .await
+            .expect("in time");
+    }
+
+    /// So much time passes that the name is looked up again.
+    async fn looked_up_again(times: &AtomicUsize) {
+        let before = times.load(SeqCst);
+        time::pause();
+        time::advance(LOOK_EVERY).await;
+        time::resume();
+        until(|| times.load(SeqCst) > before).await;
+        // What comes of it.
+        sleep(Duration::from_millis(50)).await;
+    }
+
+    #[tokio::test]
+    async fn every_copy_of_a_neighbour_is_heard() {
+        each_copy_is_heard(Ok).await;
+    }
+
+    #[tokio::test]
+    async fn every_copy_of_a_neighbour_is_heard_over_http2() {
+        each_copy_is_heard(Neighbour::over_http2).await;
+    }
+
+    #[tokio::test]
+    async fn every_copy_of_a_neighbour_is_heard_over_grpc() {
+        each_copy_is_heard(Neighbour::over_grpc).await;
+    }
+
+    /// No name of a test has several addresses.
+    async fn each_copy_is_heard(over: fn(Neighbour) -> Result<Neighbour, StartError>) {
+        let copies = [One::start().await, One::start().await, One::start().await];
+        let [first, second, third] = &copies;
+        let program = Program::new("test", "0.0.0", &[], Vec::new()).unwrap();
+        let kept = Arc::new(Kept::default());
+        let its = Arc::new(Subscription::<Watch, _> {
+            program: program.clone(),
+            to: over(program.at(Uri::from_static("http://copies.test")).unwrap()).unwrap(),
+            question: Empty::default(),
+            known: Extensions::new(),
+            subscriber: Arc::clone(&kept),
+        });
+        let known = Arc::new(Mutex::new(Some(vec![first.at, second.at])));
+        let are = |addresses: Option<&[SocketAddr]>| {
+            *known.lock().unwrap() = addresses.map(<[_]>::to_vec);
+        };
+        let times = Arc::<AtomicUsize>::default();
+        let finds = {
+            let (known, times) = (Arc::clone(&known), Arc::clone(&times));
+            move || {
+                times.fetch_add(1, SeqCst);
+                let found = known.lock().unwrap().clone();
+                ready(found.ok_or_else(|| io::Error::other("no such name")))
+            }
+        };
+        let looks = tokio::spawn(its.looks("copies.test".to_owned(), finds));
+        first.is_heard().await;
+        second.is_heard().await;
+        // One that comes later is heard too.
+        are(Some(&[first.at, second.at, third.at]));
+        looked_up_again(&times).await;
+        third.is_heard().await;
+        let has = async |expected: &[&str]| {
+            until(|| kept.0.lock().unwrap().len() >= expected.len()).await;
+            assert_eq!(*kept.0.lock().unwrap(), expected);
+        };
+        for (one, word) in copies.iter().zip(["a", "b", "c"]) {
+            one.tells.send(Some(word.to_owned())).unwrap();
+            sleep(Duration::from_millis(20)).await;
+        }
+        has(&["a", "b", "c"]).await;
+        // One that has lost its name still has something to say, also when nobody knows any name.
+        for known in [Some(&[first.at, third.at][..]), None] {
+            are(known);
+            looked_up_again(&times).await;
+        }
+        second.tells.send(Some("the last".to_owned())).unwrap();
+        has(&["a", "b", "c", "the last"]).await;
+        assert_eq!(copies.each_ref().map(|one| one.asked.load(SeqCst)), [1; 3]);
+        // When its stream has ended, it is asked again only when its name is back.
+        are(Some(&[first.at, third.at]));
+        second.refuses.store(true, SeqCst);
+        second.tells.send(None).unwrap();
+        until(|| second.tells.receiver_count() == 0).await;
+        looked_up_again(&times).await;
+        second.refuses.store(false, SeqCst);
+        let asked = second.asked.load(SeqCst);
+        looked_up_again(&times).await;
+        assert_eq!(second.asked.load(SeqCst), asked);
+        are(Some(&[first.at, second.at, third.at]));
+        looked_up_again(&times).await;
+        second.is_heard().await;
+        assert_eq!(second.asked.load(SeqCst), asked + 1);
+        // All of it ends with the program.
+        program.finish().await;
+        looks.await.unwrap();
+        for one in &copies {
+            until(|| one.tells.receiver_count() == 0).await;
+        }
+        assert_eq!([first, third].map(|one| one.asked.load(SeqCst)), [1; 2]);
+    }
 }

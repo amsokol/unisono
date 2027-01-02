@@ -13,7 +13,9 @@ use std::{
     time::Duration,
 };
 
-use books_api::{Book, BooksServiceClient, GetBookRequest, ReturnedBook, books_service::GetBook};
+use books_api::{
+    Book, BooksServiceClient, GetBookRequest, WatchReturnsResponse, books_service::GetBook,
+};
 use buffa_types::google::protobuf;
 use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
 use jiff::Timestamp;
@@ -21,7 +23,7 @@ use letters_api::{
     Letter, LettersService, LettersServiceExt, ListLettersRequest, ListLettersResponse, Subject,
     WaitForBookRequest, WaitForBookResponse, letters_service::WaitForBook,
 };
-use loans_api::NewLoan;
+use loans_api::WatchLoansResponse;
 use tokio::time::sleep;
 use unisono::{Neighbour, Subscriber, problem::Problem as _};
 use unisono_auth::Caller;
@@ -54,22 +56,23 @@ struct Wish {
 }
 
 /// Writes to everybody who waits for the book that has come back.
-impl Subscriber<ReturnedBook> for Letters {
+impl Subscriber<WatchReturnsResponse> for Letters {
     type Error = Infallible;
 
-    async fn receive(&self, returned: &ReturnedBook) -> Result<(), Infallible> {
+    async fn receive(&self, one: &WatchReturnsResponse) -> Result<(), Infallible> {
         sleep(self.post_takes).await;
-        self.tell(&returned.book);
+        self.tell(&one.returned.book);
         Ok(())
     }
 }
 
 /// Writes to a reader until when they have the book that they have just got.
-impl Subscriber<NewLoan> for Letters {
+impl Subscriber<WatchLoansResponse> for Letters {
     type Error = Infallible;
 
-    async fn receive(&self, lent: &NewLoan) -> Result<(), Infallible> {
+    async fn receive(&self, one: &WatchLoansResponse) -> Result<(), Infallible> {
         sleep(self.post_takes).await;
+        let lent = &one.lent;
         let letter = Letter {
             subject: Some(Subject::SUBJECT_BOOK_IS_LENT.into()),
             book_id: lent.loan.book_id.clone(),

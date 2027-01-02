@@ -14,8 +14,8 @@ modules:
 lint:
   use:
     - STANDARD
-    # Methods do not stream: ROADMAP.md.
-    - UNARY_RPC
+    # What a method is asked is one message, and only its answers may be many.
+    - RPC_NO_CLIENT_STREAMING
     # An agent reads the comment of a method to know what it does.
     - COMMENT_RPC
     # And that of a service to know when to look for its tools.

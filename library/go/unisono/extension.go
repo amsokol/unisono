@@ -26,7 +26,8 @@ type Extension interface {
 
 	// Follow begins to follow a call that has come, before any InterceptHead. The function that it gives, or
 	// nil, hears of the end of the call once, whatever becomes of it: refused, broken off before its work, or
-	// broken by an extension. The first extension begins first and hears last. It is asked also for a message
+	// broken by an extension. One that streams its answers ends with the last of them, which may be days later. The
+	// first extension begins first and hears last. It is asked also for a message
 	// to the address of MCP, as InterceptHead is: such a [Call] has no method, and what they put into the
 	// context there does not come to the call of the tool, but for its place in the chain of calls.
 	Follow(ctx context.Context, call *Call) (context.Context, func(End))
@@ -34,8 +35,8 @@ type Extension interface {
 	FollowOut(ctx context.Context, call *Outgoing) (context.Context, func(End))
 	// FollowDelivery begins to follow what one subscriber does with a message that was published: [Program.Subscribe].
 	// Nobody has called, so there is nothing to refuse, and the other steps hear nothing of it but of the calls that the
-	// subscriber makes. The context has the place of whoever has published in the chain of calls, and nothing else of
-	// them. An extension that breaks here keeps the message from nobody.
+	// subscriber makes. The context has nothing of whoever has published: each message begins a chain of calls of its own.
+	// An extension that breaks here keeps the message from nobody.
 	FollowDelivery(ctx context.Context, delivery *Delivery) (context.Context, func(End))
 
 	// InterceptHead sees a call before it is read, and may refuse it.
@@ -43,6 +44,10 @@ type Extension interface {
 	// InterceptUnary stands around the work. The call has arrived and is read, and has its place. The answer that
 	// next gives is the one of the logic, which may have kept it: nobody may change it, only give another one in its
 	// place. The context of a change does not end when nobody waits any more: [HungUp].
+	//
+	// Of a method that streams it stands around the beginning. There next comes back, with an empty answer, when the method
+	// begins its own, and the one that is given in its place means nothing. The method goes on with the context that next
+	// got: what ends with this step, such as a transaction, is over in there.
 	InterceptUnary(ctx context.Context, call *Call, request proto.Message, next Next) (proto.Message, error)
 	// Refused hears that a call which this one has let pass goes no further: an extension further inside has
 	// refused it in its InterceptHead, it has not arrived, it is too large or cannot be read, there was no place for
@@ -103,16 +108,16 @@ type Outgoing struct {
 	Header *connect.Header
 }
 
-// A Delivery is one message that was published, for one who has subscribed.
+// A Delivery is one message of a stream, for one who has subscribed to it.
 type Delivery struct {
-	// Data is the name of the message, `library.books.v1.ReturnedBook`.
+	// Data is the name of the message, `library.books.v1.WatchReturnsResponse`.
 	Data string
 	// Subscriber is the name of the function that gets it, as the code has it.
 	Subscriber string
 }
 
-// End is how a call has ended, or the work of a subscriber. That of a change is told when its work has ended, which may be long after whoever called
-// has gone.
+// End is how a call has ended, or the work of a subscriber. That of a change is told when its work has ended, which may be
+// long after whoever called has gone.
 type End struct {
 	// Err is nil for an answer. It is a type of its own, so look at it itself: put into a variable of type error,
 	// the nil of an answer is an error like any other.

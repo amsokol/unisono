@@ -1,12 +1,15 @@
-//! The letters alone. Stand-ins publish the books and the loans, and answer for the books.
+//! The letters alone. They get what the books and the loans would tell them, and a stand-in answers for the
+//! books.
 
 #![allow(clippy::unwrap_used, reason = "a test fails by them")]
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use books_api::{Book, Genre, GetBookResponse, ReturnedBook, books_service::GetBook};
+use books_api::{
+    Book, Genre, GetBookResponse, ReturnedBook, WatchReturnsResponse, books_service::GetBook,
+};
 use buffa_types::google::protobuf::Timestamp;
-use connectrpc::{ConnectError, ErrorCode, Router, client::CallOptions};
+use connectrpc::{ConnectError, ErrorCode, client::CallOptions};
 use http::Uri;
 use journal::Journal;
 use letters::Letters;
@@ -14,9 +17,9 @@ use letters_api::{
     Letter, LettersServiceClient, ListLettersRequest, ListLettersResponse, Subject,
     WaitForBookRequest, letters_service::WaitForBook,
 };
-use loans_api::{Loan, NewLoan};
+use loans_api::{Loan, NewLoan, WatchLoansResponse};
 use unisono::{
-    Extension, InputCheck, Neighbour, Program, Publisher, problem::Problem as _,
+    Extension, InputCheck, Neighbour, Program, Subscriber as _, problem::Problem as _,
     test_support::stand_in,
 };
 use unisono_auth::{
@@ -24,11 +27,9 @@ use unisono_auth::{
     test_support::{Issuer, Key},
 };
 
-/// The letters in a program, and what publishes for them.
+/// The letters in a program, and the way to them.
 struct Post {
-    program: Program,
-    returned: Publisher<ReturnedBook>,
-    lent: Publisher<NewLoan>,
+    writes: Arc<Letters>,
     letters: LettersServiceClient<Neighbour>,
     issuer: Issuer,
     key: Key,
@@ -61,21 +62,12 @@ impl Post {
                 ..GetBookResponse::default()
             }),
         });
-        let (returned, lent) = (program.publisher().unwrap(), program.publisher().unwrap());
         let books = program.nearby(&program.component(books).unwrap());
-        let letters = Letters::new(&books, Duration::ZERO);
-        let service = program.component(letters.letters()).unwrap();
-        program
-            .subscribe::<ReturnedBook>(&books, Arc::clone(&letters))
-            .unwrap();
-        // Nobody asks the loans anything here: only the way to them is needed.
-        let loans = program.nearby(&program.component(Router::new()).unwrap());
-        program.subscribe::<NewLoan>(&loans, letters).unwrap();
+        let writes = Letters::new(&books, Duration::ZERO);
+        let service = program.component(writes.letters()).unwrap();
         let letters = program.nearby(&service).client(LettersServiceClient::new);
         Self {
-            program,
-            returned,
-            lent,
+            writes,
             letters,
             issuer,
             key,
@@ -97,14 +89,16 @@ impl Post {
         noted.await.map(drop)
     }
 
-    /// Publishes a book as the shelf does, and lets the letters do their work.
     async fn comes_back(&self, id: &str) {
         let returned = ReturnedBook {
             book: book(id, 1).into(),
             ..ReturnedBook::default()
         };
-        self.returned.publish(returned).await;
-        self.program.delivered().await;
+        let one = WatchReturnsResponse {
+            returned: returned.into(),
+            ..WatchReturnsResponse::default()
+        };
+        self.writes.receive(&one).await.unwrap();
     }
 
     /// The letters to a reader since this mark, and without one the mark of now.
@@ -194,9 +188,12 @@ async fn a_new_loan_is_a_letter_to_whoever_has_the_book() {
             .into(),
             ..NewLoan::default()
         };
-        post.lent.publish(lent).await;
+        let one = WatchLoansResponse {
+            lent: lent.into(),
+            ..WatchLoansResponse::default()
+        };
+        post.writes.receive(&one).await.unwrap();
     }
-    post.program.delivered().await;
     let to_ben = post.since("ben", Some(&mark)).await.unwrap();
     let expected = [(LENT, "dracula", "A title"), (LENT, "emma", "A title")];
     assert_eq!(about(&to_ben.events), expected);

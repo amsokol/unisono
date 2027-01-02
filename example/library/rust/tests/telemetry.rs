@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod telemetry {
     use std::{
-        future::pending,
+        future::{pending, ready},
         slice,
         sync::{Arc, LazyLock, mpsc},
         thread,
@@ -15,12 +15,14 @@ mod telemetry {
         Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceClient, CopiesServiceExt,
         FindBooksRequest, FindBooksResponse, Genre, GetBookRequest, GetBookResponse,
         ListReturnedBooksRequest, ListReturnedBooksResponse, ReturnCopyRequest, ReturnCopyResponse,
-        ReturnedBook, TakeCopyRequest, TakeCopyResponse,
+        ReturnedBook, TakeCopyRequest, TakeCopyResponse, WatchReturnsRequest, WatchReturnsResponse,
+        books_service::WatchReturns,
     };
     use connectrpc::{
         ConnectError, Interceptor, RequestContext, RequestHead, Response, Router, ServiceRequest,
-        ServiceResult,
+        ServiceResult, ServiceStream, streaming_handler_fn,
     };
+    use futures_util::StreamExt as _;
     use http::HeaderMap;
     use serde_json::json;
     use tokio::{
@@ -30,7 +32,7 @@ mod telemetry {
     };
     use tracing::{Instrument as _, Span, debug, error, error_span, info, info_span};
     use unisono::{
-        End, Extension, Follow, InputCheck, Neighbour, Program, Publisher, Subscriber,
+        End, Extension, Follow, InputCheck, Neighbour, Program, Publisher, Rpc as _, Subscriber,
         log::{self, LevelFilter, Log},
     };
     use unisono_auth::{
@@ -79,6 +81,14 @@ mod telemetry {
         reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Logic {
+        async fn watch_returns(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, WatchReturnsRequest>,
+        ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+            Err(ConnectError::unimplemented("Nobody listens here."))
+        }
+
         async fn find_books(
             &self,
             _: RequestContext,
@@ -376,7 +386,7 @@ mod telemetry {
         assert_eq!(SENT.0.chain(&of_the_gateway), ["test server POST /mcp"]);
     }
 
-    /// Publishes in each call, but for one that its subscriber makes.
+    /// Publishes each copy that is returned.
     struct Publishes(Publisher<ReturnedBook>);
 
     #[expect(
@@ -390,7 +400,10 @@ mod telemetry {
             _: RequestContext,
             _: ServiceRequest<'_, TakeCopyRequest>,
         ) -> ServiceResult<TakeCopyResponse> {
-            Response::ok(TakeCopyResponse::default())
+            Response::ok(TakeCopyResponse {
+                book: book().with_title("A title").into(),
+                ..TakeCopyResponse::default()
+            })
         }
 
         async fn return_copy(
@@ -399,10 +412,8 @@ mod telemetry {
             request: ServiceRequest<'_, ReturnCopyRequest>,
         ) -> ServiceResult<ReturnCopyResponse> {
             let number = request.id.unwrap_or_default();
-            if number != "again" {
-                let returned = ReturnedBook::default().with_event_id(number);
-                self.0.publish(returned).await;
-            }
+            self.0
+                .publish(ReturnedBook::default().with_event_id(number));
             Response::ok(ReturnCopyResponse {
                 book: book().with_title("A title").into(),
                 ..ReturnCopyResponse::default()
@@ -410,29 +421,29 @@ mod telemetry {
         }
     }
 
-    /// Calls whoever has published, or breaks.
-    struct CallsAgain(CopiesServiceClient<Neighbour>);
+    /// Calls a neighbour, or breaks.
+    struct Calls(CopiesServiceClient<Neighbour>);
 
-    impl Subscriber<ReturnedBook> for CallsAgain {
+    impl Subscriber<WatchReturnsResponse> for Calls {
         type Error = ConnectError;
 
-        async fn receive(&self, returned: &ReturnedBook) -> Result<(), ConnectError> {
-            let number = returned.event_id.as_deref().unwrap_or_default();
+        async fn receive(&self, one: &WatchReturnsResponse) -> Result<(), ConnectError> {
+            let number = one.returned.event_id.as_deref().unwrap_or_default();
             error!("at {number}");
             if number == "error" {
                 return Err(ConnectError::data_loss(PRIVATE));
             }
-            let again = ReturnCopyRequest::default().with_id("again");
-            self.0.return_copy(again).await?;
+            let wanted = TakeCopyRequest::default().with_id(number);
+            self.0.take_copy(wanted).await?;
             Ok(())
         }
     }
 
-    /// It belongs to the call in which it was published, and to the chain of that one.
+    /// A message comes over a stream that lasts for days, so what a subscriber does with it belongs to none
+    /// of its steps.
     #[tokio::test]
-    async fn what_a_subscriber_does_is_a_step_in_the_chain_of_whoever_has_published() {
-        const RETURN_COPY: &str = "library.books.v1.CopiesService/ReturnCopy";
-        const DATA: &str = "library.books.v1.ReturnedBook";
+    async fn what_a_subscriber_does_begins_a_chain() {
+        const DATA: &str = "library.books.v1.WatchReturnsResponse";
         LazyLock::force(&SENT);
         let extensions: Vec<Arc<dyn Extension>> = vec![
             Arc::new(SENT.1.calls()),
@@ -441,28 +452,37 @@ mod telemetry {
             Arc::new(InputCheck),
         ];
         let program = Program::new("test", "0.0.0", &[books_api::CONTRACT], extensions).unwrap();
-        let publishes = Arc::new(Publishes(program.publisher().unwrap()));
-        let shelf = CopiesServiceExt::register(publishes, Router::new());
+        let publisher = program.publisher();
+        let returns = Arc::new(Publishes(publisher.clone()));
+        let watches = streaming_handler_fn(move |_: RequestContext, _: WatchReturnsRequest| {
+            let all = publisher.all().map(|returned| {
+                Ok(WatchReturnsResponse {
+                    returned: returned.into(),
+                    ..WatchReturnsResponse::default()
+                })
+            });
+            ready(Response::stream_ok(all))
+        });
+        let shelf = CopiesServiceExt::register(returns, Router::new())
+            .route_server_stream("library.books.v1.BooksService", "WatchReturns", watches)
+            .with_spec(WatchReturns::SPEC);
         let shelf = program.nearby(&program.component(shelf).unwrap());
         let copies = shelf.client(CopiesServiceClient::new);
-        let again = CallsAgain(copies.clone());
-        program.subscribe(&shelf, again).unwrap();
-        let calls = [
-            format!("test client {RETURN_COPY}"),
-            format!("  test server {RETURN_COPY}"),
+        let asked = WatchReturnsRequest::default();
+        let subscriber = Calls(copies.clone());
+        let begun = program.subscribe::<WatchReturns>(&shelf, asked, subscriber);
+        begun.await.unwrap();
+        let does = format!("test consumer process {DATA}");
+        let inside = [
+            format!("  test client {TAKE_COPY}"),
+            format!("    test server {TAKE_COPY}"),
         ];
-        let does = format!("    test consumer process {DATA}");
-        let inside = calls.clone().map(|step| format!("      {step}"));
         for (number, expected) in [
-            (
-                "well",
-                [&calls[..], slice::from_ref(&does), &inside].concat(),
-            ),
-            ("error", [&calls[..], &[does + "!"]].concat()),
+            ("well", [slice::from_ref(&does), &inside].concat()),
+            ("error", vec![does + "!"]),
         ] {
             let request = ReturnCopyRequest::default().with_id(number);
             copies.return_copy(request).await.unwrap();
-            program.delivered().await;
             let text = format!("at {number}");
             let find = |collector: &Collector| {
                 let mut lines = collector.lines().into_iter();
@@ -480,7 +500,7 @@ mod telemetry {
                 ("messaging.operation.name", "process"),
                 ("messaging.operation.type", "process"),
                 ("messaging.destination.name", DATA),
-                ("code.function.name", "telemetry::telemetry::CallsAgain"),
+                ("code.function.name", "telemetry::telemetry::Calls"),
             ] {
                 assert_eq!(does.attributes[name], value);
             }
@@ -502,6 +522,14 @@ mod telemetry {
         reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for InItsOwnName {
+        async fn watch_returns(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, WatchReturnsRequest>,
+        ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+            Err(ConnectError::unimplemented("Nobody listens here."))
+        }
+
         async fn find_books(
             &self,
             _: RequestContext,

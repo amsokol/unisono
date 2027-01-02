@@ -158,8 +158,8 @@ impl Extension for Calls {
         Some(Box::new(step))
     }
 
-    /// The step of what one subscriber does with a message, in that of whoever has published it. It is
-    /// named like those of messages:
+    /// The step of what one subscriber does with a message: the first of a chain of its own. It is named
+    /// like those of messages:
     /// <https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/>.
     fn follow_delivery(&self, delivery: &mut Delivery<'_>) -> Option<Box<dyn Follow>> {
         const DOES: &str = "process";
@@ -174,9 +174,9 @@ impl Extension for Calls {
             { IS } = delivery.data,
             code.function.name = delivery.subscriber,
         );
-        let belongs = delivery.known.get().map_or_else(Context::new, step);
+        let name = Name(KeyValue::new(IS, delivery.data));
         // It fails only when nobody takes the steps, and then `of` says so.
-        let _ = span.set_parent(belongs.with_value(Name(KeyValue::new(IS, delivery.data))));
+        let _ = span.set_parent(Context::new().with_value(name));
         let (step, place) = Step::of(span, Is::Delivery)?;
         delivery.known.insert(place);
         Some(Box::new(step))

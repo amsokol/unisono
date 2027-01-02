@@ -27,6 +27,9 @@ var usual = bounds{
 // WithCallsAtOnce answers at most so many calls at once instead of 100. Others wait, as long as [WithTimeToWait] has
 // it, and are then told to try again later. A call has its place from when it has arrived as a whole until its work has
 // ended, also when nobody waits for it any more. One of a neighbour in the same program needs none.
+//
+// A stream to another program takes none of them. Of those there may be 1000 at once, and one more is refused,
+// `unavailable`.
 func WithCallsAtOnce(most int) Option {
 	return func(program *Program) error {
 		if most < 1 {
@@ -46,6 +49,9 @@ func WithCallsAtOnce(most int) Option {
 //
 // A call to a neighbour from outside of any call, such as a job of the night, has atMost too, unless its context has
 // another end. A longer one helps only when the neighbour allows it: its program has such a longest time too.
+//
+// A method that streams has the first of the two to begin its answers, and whoever listens atMost to take one of them. The
+// stream itself has no end.
 func WithTimeForACall(usually, atMost time.Duration) Option {
 	return func(program *Program) error {
 		if usually <= 0 || usually > atMost {
@@ -69,11 +75,11 @@ func WithTimeToWait(most time.Duration) Option {
 	}
 }
 
-// WithTimeToFinish gives the calls that have begun, and then the subscribers, so much time to finish when [Program.Serve]
-// is told to stop, instead of 20 seconds. Then they are broken off. Whoever sends only a part of a call, does not take the
-// answer or has gone from HTTP/2 without a word holds up the end for up to so long, when no proxy keeps them off. What runs
-// the program, such as Kubernetes or systemd, waits for its end for some time too and then kills it: tell it a longer one
-// than this.
+// WithTimeToFinish gives the calls that have begun, the subscribers and the streams so much time to finish when
+// [Program.Serve] is told to stop, instead of 20 seconds. Then they are broken off. Whoever sends only a part of a call,
+// does not take the answer or has gone from HTTP/2 without a word holds up the end for up to so long, when no proxy keeps
+// them off. What runs the program, such as Kubernetes or systemd, waits for its end for some time too and then kills it:
+// tell it a longer one than this.
 func WithTimeToFinish(most time.Duration) Option {
 	return func(program *Program) error {
 		if most < 0 {

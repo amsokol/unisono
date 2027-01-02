@@ -23,6 +23,7 @@ mod program {
         CopiesServiceClient, CopiesServiceExt, FindBooksRequest, FindBooksResponse, Genre,
         GetBookRequest, GetBookResponse, ListReturnedBooksRequest, ListReturnedBooksResponse,
         ReturnCopyRequest, ReturnCopyResponse, TakeCopyRequest, TakeCopyResponse,
+        WatchReturnsRequest, WatchReturnsResponse,
         books_service::{FindBooks, GetBook, ListReturnedBooks},
         copies_service::{ReturnCopy, TakeCopy},
         orders_service::{DecideOrder, GetOrder, ListOrderDecisions, OrderBook},
@@ -30,8 +31,8 @@ mod program {
     use buffa::{Message as _, MessageName as _};
     use connectrpc::{
         CompressionRegistry, ConnectError, ErrorCode, ErrorDetail, Interceptor, Next, Protocol,
-        RequestContext, RequestHead, Response, Router, ServiceRequest, ServiceResult, Spec,
-        async_trait,
+        RequestContext, RequestHead, Response, Router, ServiceRequest, ServiceResult,
+        ServiceStream, Spec, async_trait,
         client::{CallOptions, ClientConfig, HttpClient},
         interceptor::{UnaryRequest, UnaryResponse},
     };
@@ -83,6 +84,14 @@ mod program {
         reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Logic {
+        async fn watch_returns(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, WatchReturnsRequest>,
+        ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+            Err(ConnectError::unimplemented("Nobody listens here."))
+        }
+
         async fn find_books(
             &self,
             _: RequestContext,
@@ -172,6 +181,14 @@ mod program {
         reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Asks {
+        async fn watch_returns(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, WatchReturnsRequest>,
+        ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+            Err(ConnectError::unimplemented("Nobody listens here."))
+        }
+
         async fn find_books(
             &self,
             _: RequestContext,
@@ -418,6 +435,14 @@ mod program {
         reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for Slow {
+        async fn watch_returns(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, WatchReturnsRequest>,
+        ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+            Err(ConnectError::unimplemented("Nobody listens here."))
+        }
+
         async fn find_books(
             &self,
             _: RequestContext,
@@ -3412,6 +3437,14 @@ mod program {
         reason = "the answers borrow nothing, and some of them wait for nothing"
     )]
     impl BooksService for AsksBeside {
+        async fn watch_returns(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, WatchReturnsRequest>,
+        ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+            Err(ConnectError::unimplemented("Nobody listens here."))
+        }
+
         async fn find_books(
             &self,
             _: RequestContext,

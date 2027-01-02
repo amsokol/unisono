@@ -105,7 +105,12 @@ func (b bounds) hold(message proto.Message) error {
 	if err != nil {
 		return err
 	}
-	if weight.ProtoExceeds(data, message.ProtoReflect().Descriptor(), b.parts()) {
+	return b.holds(data, message)
+}
+
+// holds refuses it by what it is when it is packed.
+func (b bounds) holds(data []byte, message proto.Message) error {
+	if len(data) > b.message || len(data) > light && weight.ProtoExceeds(data, message.ProtoReflect().Descriptor(), b.parts()) {
 		return errTooLarge
 	}
 	return nil

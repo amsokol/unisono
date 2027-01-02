@@ -78,6 +78,7 @@ type open struct {
 	worked  atomic.Int32
 	address string
 	nearby  *connect.Client
+	library *unisono.Program
 }
 
 // contract gives that of the loans, with another word on what its methods need: the one that lends a book, and the one
@@ -175,7 +176,7 @@ func (o *open) start(t *testing.T, contract unisono.Contract, rights *authz.Auth
 	if err != nil {
 		t.Fatal(err)
 	}
-	o.nearby = program.Nearby(component)
+	o.nearby, o.library = program.Nearby(component), program
 	routes, err := program.Open(component)
 	if err != nil {
 		t.Fatal(err)
@@ -801,6 +802,63 @@ func TestWhoeverMayNotHearOfAnEventDoesNotFindIt(t *testing.T) {
 			t.Errorf("%s finds the event %s\nhears %s\nand finds the tools %s", person, list, heard, tools)
 		}
 	}
+}
+
+// shelf says to whoever listens that one book has come back.
+type shelf struct {
+	booksv1.UnimplementedBooksServiceHandler
+}
+
+func (shelf) WatchReturns(ctx context.Context, _ *booksv1.WatchReturnsRequest, to booksv1.BooksServiceWatchReturnsServerStream) error {
+	if err := to.Send(&booksv1.WatchReturnsResponse{}); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A stream is refused before it begins, as a call is.
+func TestWhoeverMayNotHearOfABookHearsNothing(t *testing.T) {
+	t.Parallel()
+	extension, rights := asked(t)
+	rights.Give("anna", "books.hear", library)
+	rights.Give("letters", "books.hear", library)
+	contract := books(t, func(name string, options *descriptorpb.MethodOptions) {
+		said := authzv1.ToCall_builder{NeedsNothing: new(true)}.Build()
+		if name == "WatchReturns" {
+			proto.SetExtension(options, authv1.E_Callers, authv1.Callers_CALLERS_SIGNED_IN)
+			said = needs("books.hear")
+		}
+		proto.SetExtension(options, authzv1.E_ToCall, said)
+	})
+	open := &open{}
+	open.start(t, contract, extension, func(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, shelf{}) })
+	question := &booksv1.WatchReturnsRequest{}
+	hears := func(ctx context.Context, way *connect.Client) error {
+		heard, err := booksv1.NewBooksServiceClient(way).WatchReturns(ctx, question)
+		if err == nil {
+			_, err = heard.Receive()
+			_ = heard.Close()
+		}
+		return err
+	}
+	const nobody = "unauthenticated: The call needs a valid access token. Sign in and repeat it."
+	for name, way := range open.ways() {
+		if name == "MCP" {
+			continue
+		}
+		expect(t, name+", anna", hears(open.by(t, "anna"), way), "ok")
+		expect(t, name+", boris", hears(open.by(t, "boris"), way), mayNot)
+		expect(t, name+", nobody", hears(t.Context(), way), nobody)
+	}
+	// The program itself subscribes with a token of its own.
+	receive, heard := func(context.Context, *booksv1.WatchReturnsResponse) error { return nil }, booksv1.NewBooksServiceClient(open.nearby).WatchReturns
+	for name, expected := range map[string]string{"letters": "ok", "stranger": mayNot} {
+		open.issuer.Know(name, "secret", key(), time.Hour)
+		itself := auth.NewOwnToken(open.issuer.URL, name, "secret").During(t.Context())
+		expect(t, name, open.library.Subscribe(itself, heard, question, receive), expected)
+	}
+	expect(t, "without a token", open.library.Subscribe(t.Context(), heard, question, receive), nobody)
 }
 
 // There is a question for each call, so a connection for each would be many.

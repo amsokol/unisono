@@ -23,26 +23,26 @@ import (
 // Nearby is the way to a component of this program: through memory. What it is asked is copied and never
 // packed, and it passes the same as a call over the network does.
 //
-// A client that connect-go has generated takes it: `booksv1.NewCopiesServiceClient(program.Nearby(copies))`. And whoever
-// subscribes to what this component publishes names it so: [Program.Subscribe].
+// A client that connect-go has generated takes it: `booksv1.NewCopiesServiceClient(program.Nearby(copies))`.
 func (p *Program) Nearby(component *Component) *connect.Client {
 	entry := connect.NewServer()
 	entry.SetUnknownHandler(func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		// As soon as the answer is there the call is over, as it is over the network, where it has no more time either.
-		inside, end := context.WithTimeout(alone{ctx}, component.program.bounds.atMost)
+		inside, end := context.Context(alone{ctx}), func() {}
+		if method := component.program.methods[spec.Procedure]; method == nil || !method.streams {
+			// As soon as the answer is there the call is over, as it is over the network, where it has no more time either.
+			inside, end = context.WithTimeout(inside, component.program.bounds.atMost)
+		}
 		defer end()
-		if held, belongs := ctx.Value(placeKey{}).(*place); belongs {
+		if heard, _ := ctx.Value(hearsKey{}).(*hearing); heard != nil {
+			inside = context.WithValue(inside, arrivalKey{}, &arrival{heard: heard})
+		} else if held, belongs := ctx.Value(placeKey{}).(*place); belongs {
 			// Its work may go on when that of the call has ended, and is a part of it.
 			inside = context.WithValue(inside, arrivalKey{}, &arrival{held: held})
 		}
 		info, _ := connect.CallInfoForServerContext(ctx)
 		return component.call(inside, info, spec.Procedure, stream)
 	})
-	way := connect.NewClient(connectinprocess.New(entry), p.out("", p.bounds.hold))
-	if component.program == p {
-		p.subscriptions.nearby.add(way)
-	}
-	return way
+	return connect.NewClient(connectinprocess.New(entry), p.out("", p.bounds.hold))
 }
 
 // alone is the time and the end of a context, and nothing of what it holds. Else a neighbour in the same
@@ -209,11 +209,11 @@ func calling(speaks ...func(*http.Protocols, bool)) *http.Client {
 		agreed.VerifyConnection = speaksHTTP2
 	}
 	return &http.Client{
-		Transport: &http.Transport{
+		Transport: eachCopy{&http.Transport{
 			MaxIdleConnsPerHost: math.MaxInt, IdleConnTimeout: 90 * time.Second, DisableCompression: true, Protocols: &versions,
 			DialContext: reach, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &agreed,
 			HTTP2: &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second},
-		},
+		}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
@@ -227,9 +227,11 @@ func speaksHTTP2(agreed tls.ConnectionState) error {
 }
 
 // reach waits for 5 seconds until somebody answers at the address. Whoever calls waits for longer, and would else hear
-// only that their time is over.
+// only that their time is over. Over a connection that is silent the system asks whether anybody is there: after 25 seconds
+// without an answer it has broken, as one of HTTP/2 has. Of a stream nobody else would notice it.
 func reach(ctx context.Context, network, address string) (net.Conn, error) {
-	connection, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
+	asks := net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 2}
+	connection, err := (&net.Dialer{Timeout: 5 * time.Second, KeepAliveConfig: asks}).DialContext(ctx, network, address)
 	if err != nil && ctx.Err() == nil {
 		// To connect-go the time of the dialer would be that of the call.
 		err = noWay(err.Error())

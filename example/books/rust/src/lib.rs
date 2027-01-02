@@ -13,17 +13,23 @@
 mod news;
 mod orders;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{
+    future::ready,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
 
 use books_api::{
     Book, BooksService, BooksServiceExt, CopiesService, CopiesServiceExt, FindBooksRequest,
     FindBooksResponse, Genre, GetBookRequest, GetBookResponse, ListReturnedBooksRequest,
     ListReturnedBooksResponse, ReturnCopyRequest, ReturnCopyResponse, ReturnedBook,
-    TakeCopyRequest, TakeCopyResponse,
+    TakeCopyRequest, TakeCopyResponse, WatchReturnsRequest, WatchReturnsResponse,
     books_service::{GetBook, ListReturnedBooks},
     copies_service::{ReturnCopy, TakeCopy},
 };
-use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
+use connectrpc::{
+    ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
+};
+use futures_util::StreamExt as _;
 use unisono::{Publisher, problem::Problem};
 
 use crate::news::News;
@@ -147,6 +153,22 @@ impl BooksService for Shelf {
         })
     }
 
+    async fn watch_returns(
+        &self,
+        _: RequestContext,
+        asked: ServiceRequest<'_, WatchReturnsRequest>,
+    ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+        let book = asked.book_id.map(str::to_owned);
+        let fits = move |one: &ReturnedBook| book.is_none() || one.book.id == book;
+        let all = self.returned.all().filter(move |one| ready(fits(one)));
+        Response::stream_ok(all.map(|one| {
+            Ok(WatchReturnsResponse {
+                returned: one.into(),
+                ..WatchReturnsResponse::default()
+            })
+        }))
+    }
+
     async fn list_returned_books(
         &self,
         _: RequestContext,
@@ -198,7 +220,7 @@ impl CopiesService for Shelf {
         let returned = self.put_back(request.id)?;
         let book = returned.book.clone();
         // Only now: whoever gets it may call the shelf, and finds the copy there.
-        self.returned.publish(returned).await;
+        self.returned.publish(returned);
         Response::ok(ReturnCopyResponse {
             book,
             ..ReturnCopyResponse::default()

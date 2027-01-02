@@ -4,6 +4,7 @@ package description
 
 import (
 	"encoding/json"
+	"slices"
 
 	"connectrpc.com/protoc-gen-connect-openapi/converter"
 	openapiv3 "github.com/google/gnostic/openapiv3"
@@ -18,12 +19,14 @@ import (
 
 const bearer = "bearer"
 
-// OpenAPI describes the methods as addresses that take and give JSON. It is written in YAML.
+// OpenAPI describes the methods as addresses that take and give JSON, but for those that stream their answers: a client
+// that somebody makes of such a description reads one answer. It is written in YAML.
 func OpenAPI(c *contract.Contract) ([]byte, error) {
 	methods, err := c.Methods()
 	if err != nil {
 		return nil, err
 	}
+	methods = slices.DeleteFunc(methods, protoreflect.MethodDescriptor.IsStreamingServer)
 	in, err := c.Package()
 	if err != nil {
 		return nil, err
@@ -106,6 +109,9 @@ func withNotes(
 	for _, file := range contract {
 		file = proto.CloneOf(file)
 		for _, service := range file.GetService() {
+			// The converter would leave their messages there, and nothing that refers to them. That the comments are found by
+			// the place of a method does no harm: each of the others has its note.
+			service.Method = slices.DeleteFunc(service.GetMethod(), (*descriptorpb.MethodDescriptorProto).GetServerStreaming)
 			for _, method := range service.GetMethod() {
 				name := file.GetPackage() + "." + service.GetName() + "." + method.GetName()
 				if says, known := operations[protoreflect.FullName(name)]; known {

@@ -191,6 +191,10 @@ impl Interceptor for AnswerCheck {
     ) -> Result<UnaryResponse, ConnectError> {
         let method = method(&request)?;
         let answer = next.run(request).await?;
+        // Each of its answers would take as long to check as all the rest of its way.
+        if method.streams() {
+            return Ok(answer);
+        }
         if let Err(broken) = (method.limits.answer)(&answer.body) {
             let why = match broken {
                 Broken::Unreadable(error) => error.to_string(),

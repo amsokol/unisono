@@ -564,8 +564,118 @@ func (b0 ListLoansResponse_builder) Build() *ListLoansResponse {
 	return m0
 }
 
-// Who has got which book. No method gives it, for it says what people read: the loans publish it to the other
-// components of their program.
+type WatchLoansRequest struct {
+	state         protoimpl.MessageState `protogen:"opaque.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchLoansRequest) Reset() {
+	*x = WatchLoansRequest{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchLoansRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchLoansRequest) ProtoMessage() {}
+
+func (x *WatchLoansRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+type WatchLoansRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+}
+
+func (b0 WatchLoansRequest_builder) Build() *WatchLoansRequest {
+	m0 := &WatchLoansRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	return m0
+}
+
+type WatchLoansResponse struct {
+	state           protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Lent *NewLoan               `protobuf:"bytes,1,opt,name=lent"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *WatchLoansResponse) Reset() {
+	*x = WatchLoansResponse{}
+	mi := &file_library_loans_v1_loans_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchLoansResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchLoansResponse) ProtoMessage() {}
+
+func (x *WatchLoansResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_library_loans_v1_loans_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *WatchLoansResponse) GetLent() *NewLoan {
+	if x != nil {
+		return x.xxx_hidden_Lent
+	}
+	return nil
+}
+
+func (x *WatchLoansResponse) SetLent(v *NewLoan) {
+	x.xxx_hidden_Lent = v
+}
+
+func (x *WatchLoansResponse) HasLent() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Lent != nil
+}
+
+func (x *WatchLoansResponse) ClearLent() {
+	x.xxx_hidden_Lent = nil
+}
+
+type WatchLoansResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Lent *NewLoan
+}
+
+func (b0 WatchLoansResponse_builder) Build() *WatchLoansResponse {
+	m0 := &WatchLoansResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Lent = b.Lent
+	return m0
+}
+
+// Who has got which book.
 type NewLoan struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Reader      *string                `protobuf:"bytes,1,opt,name=reader"`
@@ -578,7 +688,7 @@ type NewLoan struct {
 
 func (x *NewLoan) Reset() {
 	*x = NewLoan{}
-	mi := &file_library_loans_v1_loans_proto_msgTypes[7]
+	mi := &file_library_loans_v1_loans_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -590,7 +700,7 @@ func (x *NewLoan) String() string {
 func (*NewLoan) ProtoMessage() {}
 
 func (x *NewLoan) ProtoReflect() protoreflect.Message {
-	mi := &file_library_loans_v1_loans_proto_msgTypes[7]
+	mi := &file_library_loans_v1_loans_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +800,10 @@ const file_library_loans_v1_loans_proto_rawDesc = "" +
 	"\x12ReturnBookResponse\"\x12\n" +
 	"\x10ListLoansRequest\"A\n" +
 	"\x11ListLoansResponse\x12,\n" +
-	"\x05loans\x18\x01 \x03(\v2\x16.library.loans.v1.LoanR\x05loans\"]\n" +
+	"\x05loans\x18\x01 \x03(\v2\x16.library.loans.v1.LoanR\x05loans\"\x13\n" +
+	"\x11WatchLoansRequest\"K\n" +
+	"\x12WatchLoansResponse\x125\n" +
+	"\x04lent\x18\x01 \x01(\v2\x19.library.loans.v1.NewLoanB\x06\xbaH\x03\xc8\x01\x01R\x04lent\"]\n" +
 	"\aNewLoan\x12\x1e\n" +
 	"\x06reader\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x06reader\x122\n" +
 	"\x04loan\x18\x02 \x01(\v2\x16.library.loans.v1.LoanB\x06\xbaH\x03\xc8\x01\x01R\x04loan2\xb1\x03\n" +
@@ -702,11 +815,14 @@ const file_library_loans_v1_loans_proto_rawDesc = "" +
 	"\tloans.see\xc2\xc1\x18\tBOOK_LENT\x12\x8a\x01\n" +
 	"\n" +
 	"ReturnBook\x12#.library.loans.v1.ReturnBookRequest\x1a$.library.loans.v1.ReturnBookResponse\"1\xf0\xbb\x18\x02¼\x18\x0eLOAN_NOT_FOUND\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x01\xc2\xc1\x18\rBOOK_RETURNED\x12g\n" +
-	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\x11\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x01B\xd6\x01\n" +
+	"\tListLoans\x12\".library.loans.v1.ListLoansRequest\x1a#.library.loans.v1.ListLoansResponse\"\x11\x90\x02\x01\xf0\xbb\x18\x02\x90\xbd\x18\x01\xe2\xbd\x18\x02\x10\x012u\n" +
+	"\x0fLoanNewsService\x12b\n" +
+	"\n" +
+	"WatchLoans\x12#.library.loans.v1.WatchLoansRequest\x1a$.library.loans.v1.WatchLoansResponse\"\a\x90\x02\x01\xf0\xbb\x18\x010\x01B\xd6\x01\n" +
 	"\x14com.library.loans.v1B\n" +
 	"LoansProtoZRgithub.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1;loansv1\xa2\x02\x03LLX\xaa\x02\x10Library.Loans.V1\xca\x02\x10Library\\Loans\\V1\xe2\x02\x1cLibrary\\Loans\\V1\\GPBMetadata\xea\x02\x12Library::Loans::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x1cunisono/authz/v1/authz.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
-var file_library_loans_v1_loans_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_library_loans_v1_loans_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_library_loans_v1_loans_proto_goTypes = []any{
 	(*Loan)(nil),                  // 0: library.loans.v1.Loan
 	(*LendBookRequest)(nil),       // 1: library.loans.v1.LendBookRequest
@@ -715,25 +831,30 @@ var file_library_loans_v1_loans_proto_goTypes = []any{
 	(*ReturnBookResponse)(nil),    // 4: library.loans.v1.ReturnBookResponse
 	(*ListLoansRequest)(nil),      // 5: library.loans.v1.ListLoansRequest
 	(*ListLoansResponse)(nil),     // 6: library.loans.v1.ListLoansResponse
-	(*NewLoan)(nil),               // 7: library.loans.v1.NewLoan
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(*WatchLoansRequest)(nil),     // 7: library.loans.v1.WatchLoansRequest
+	(*WatchLoansResponse)(nil),    // 8: library.loans.v1.WatchLoansResponse
+	(*NewLoan)(nil),               // 9: library.loans.v1.NewLoan
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
 }
 var file_library_loans_v1_loans_proto_depIdxs = []int32{
-	8, // 0: library.loans.v1.Loan.due:type_name -> google.protobuf.Timestamp
-	0, // 1: library.loans.v1.LendBookResponse.loan:type_name -> library.loans.v1.Loan
-	0, // 2: library.loans.v1.ListLoansResponse.loans:type_name -> library.loans.v1.Loan
-	0, // 3: library.loans.v1.NewLoan.loan:type_name -> library.loans.v1.Loan
-	1, // 4: library.loans.v1.LoansService.LendBook:input_type -> library.loans.v1.LendBookRequest
-	3, // 5: library.loans.v1.LoansService.ReturnBook:input_type -> library.loans.v1.ReturnBookRequest
-	5, // 6: library.loans.v1.LoansService.ListLoans:input_type -> library.loans.v1.ListLoansRequest
-	2, // 7: library.loans.v1.LoansService.LendBook:output_type -> library.loans.v1.LendBookResponse
-	4, // 8: library.loans.v1.LoansService.ReturnBook:output_type -> library.loans.v1.ReturnBookResponse
-	6, // 9: library.loans.v1.LoansService.ListLoans:output_type -> library.loans.v1.ListLoansResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	10, // 0: library.loans.v1.Loan.due:type_name -> google.protobuf.Timestamp
+	0,  // 1: library.loans.v1.LendBookResponse.loan:type_name -> library.loans.v1.Loan
+	0,  // 2: library.loans.v1.ListLoansResponse.loans:type_name -> library.loans.v1.Loan
+	9,  // 3: library.loans.v1.WatchLoansResponse.lent:type_name -> library.loans.v1.NewLoan
+	0,  // 4: library.loans.v1.NewLoan.loan:type_name -> library.loans.v1.Loan
+	1,  // 5: library.loans.v1.LoansService.LendBook:input_type -> library.loans.v1.LendBookRequest
+	3,  // 6: library.loans.v1.LoansService.ReturnBook:input_type -> library.loans.v1.ReturnBookRequest
+	5,  // 7: library.loans.v1.LoansService.ListLoans:input_type -> library.loans.v1.ListLoansRequest
+	7,  // 8: library.loans.v1.LoanNewsService.WatchLoans:input_type -> library.loans.v1.WatchLoansRequest
+	2,  // 9: library.loans.v1.LoansService.LendBook:output_type -> library.loans.v1.LendBookResponse
+	4,  // 10: library.loans.v1.LoansService.ReturnBook:output_type -> library.loans.v1.ReturnBookResponse
+	6,  // 11: library.loans.v1.LoansService.ListLoans:output_type -> library.loans.v1.ListLoansResponse
+	8,  // 12: library.loans.v1.LoanNewsService.WatchLoans:output_type -> library.loans.v1.WatchLoansResponse
+	9,  // [9:13] is the sub-list for method output_type
+	5,  // [5:9] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_library_loans_v1_loans_proto_init() }
@@ -747,9 +868,9 @@ func file_library_loans_v1_loans_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_library_loans_v1_loans_proto_rawDesc), len(file_library_loans_v1_loans_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_library_loans_v1_loans_proto_goTypes,
 		DependencyIndexes: file_library_loans_v1_loans_proto_depIdxs,

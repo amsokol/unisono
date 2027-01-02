@@ -22,13 +22,27 @@ import (
 // of the neighbour, and "" when it is this one. holds looks at the answer, when nothing has done so before it was read.
 func (p *Program) out(address string, holds func(proto.Message) error) connect.ClientInterceptor {
 	var at string
-	if there, err := url.Parse(address); err == nil {
+	there, err := url.Parse(address)
+	if err == nil {
 		at = there.Host
 	}
 	return func(next connect.ClientFunc) connect.ClientFunc {
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
-			end := func() {}
-			if _, limited := ctx.Deadline(); !limited {
+			next, end := next, func() {}
+			if one, _ := ctx.Value(hearsKey{}).(*hearing); one != nil {
+				one.isOurs = true
+				if at != "" && one.ip == "" {
+					return one.asksWhere(ctx, spec, there.Hostname(), next)
+				}
+				// It is for the way to the neighbour. An extension may make calls of its own before.
+				ctx = context.WithValue(ctx, hearsKey{}, (*hearing)(nil))
+				way := next
+				next = func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+					return way(context.WithValue(ctx, hearsKey{}, one), spec)
+				}
+			}
+			streams := spec.StreamType == connect.StreamTypeServer
+			if _, limited := ctx.Deadline(); !limited && !streams {
 				// It comes from outside of any call, and nothing else would end it when the neighbour falls silent.
 				ctx, end = context.WithTimeout(ctx, p.bounds.atMost)
 			}
@@ -48,7 +62,7 @@ func (p *Program) out(address string, holds func(proto.Message) error) connect.C
 				end()
 				return nil, said
 			}
-			return &sent{stream, followers, restore, end, holds, at}, nil
+			return &sent{stream, followers, restore, end, holds, at, streams}, nil
 		}
 	}
 }
@@ -96,6 +110,8 @@ type sent struct {
 	holds     func(proto.Message) error
 	// Where the program of the neighbour is, and "" when it is this one.
 	at string
+	// streams is so when many answers may come.
+	streams bool
 }
 
 // brokenWay is why a neighbour in another program could not be asked, such as that nobody listens there, or that its
@@ -161,6 +177,11 @@ func (s *sent) unlessBroken(err error) error {
 
 func (s *sent) Receive(message any) error {
 	err := s.ClientStream.Receive(message)
+	if s.streams && errors.Is(err, io.EOF) {
+		// So a stream says that it has ended well.
+		s.followers.ended(nil)
+		return err
+	}
 	if answer, isMessage := message.(proto.Message); err == nil && isMessage && s.holds != nil {
 		err = s.holds(answer)
 	}
@@ -170,7 +191,9 @@ func (s *sent) Receive(message any) error {
 	if err != nil {
 		err = s.withWhy(err)
 	}
-	s.followers.ended(named(err))
+	if err != nil || !s.streams {
+		s.followers.ended(named(err))
+	}
 	return err
 }
 

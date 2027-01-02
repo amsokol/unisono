@@ -26,6 +26,14 @@ pub type OwnedListReturnedBooksResponseView = ::buffa::view::OwnedView<
         'static,
     >,
 >;
+///Shorthand for `OwnedView<WatchReturnsRequestView<'static>>`.
+pub type OwnedWatchReturnsRequestView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::WatchReturnsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<WatchReturnsResponseView<'static>>`.
+pub type OwnedWatchReturnsResponseView = ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::WatchReturnsResponseView<'static>,
+>;
 ///Shorthand for `OwnedView<TakeCopyRequestView<'static>>`.
 pub type OwnedTakeCopyRequestView = ::buffa::view::OwnedView<
     crate::proto::library::books::v1::__buffa::view::TakeCopyRequestView<'static>,
@@ -146,6 +154,40 @@ for ::buffa::view::OwnedView<
         )
     }
 }
+impl ::connectrpc::Encodable<crate::proto::library::books::v1::WatchReturnsResponse>
+for crate::proto::library::books::v1::__buffa::view::WatchReturnsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::library::books::v1::WatchReturnsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::library::books::v1::__buffa::view::WatchReturnsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+    /// An `OwnedView` still holds the buffer it was decoded from, so
+    /// its large fields can be handed to the response body by
+    /// reference count instead of copied. The bare view impl above
+    /// cannot do this: it has borrows but no buffer to name.
+    fn encode_segments(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::connectrpc::EncodedBody, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body_segments(
+            self.reborrow(),
+            self.bytes(),
+            codec,
+        )
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::library::books::v1::TakeCopyResponse>
 for crate::proto::library::books::v1::__buffa::view::TakeCopyResponseView<'_> {
     fn encode(
@@ -232,6 +274,12 @@ pub const BOOKS_SERVICE_GET_BOOK_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::
 pub const BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/library.books.v1.BooksService/ListReturnedBooks",
         ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the `WatchReturns` RPC, as seen by the server; the generated client passes it with [`origin`](::connectrpc::Spec::origin) `Client` (compare across sides with [`Spec::same_method`](::connectrpc::Spec::same_method)).
+pub const BOOKS_SERVICE_WATCH_RETURNS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/library.books.v1.BooksService/WatchReturns",
+        ::connectrpc::StreamType::ServerStream,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
 /// The books of the library, and how many copies of each stand on the shelf.
@@ -362,6 +410,30 @@ pub trait BooksService: ::std::marker::Send + ::std::marker::Sync + 'static {
             > + ::std::marker::Send + use<'a, Self>,
         >,
     > + ::std::marker::Send;
+    /// Each book that comes back, from now on. What came back before, or while nobody was connected, is not
+    /// told: GetBook says how a book stands.
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call (until the response stream is returned);
+    /// message fields are read directly on it (zero-copy). Data the
+    /// returned stream needs must be copied out or converted via
+    /// `.to_owned_message()`.
+    fn watch_returns(
+        &self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::library::books::v1::WatchReturnsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            ::connectrpc::ServiceStream<
+                impl ::connectrpc::Encodable<
+                    crate::proto::library::books::v1::WatchReturnsResponse,
+                > + ::std::marker::Send + use<Self>,
+            >,
+        >,
+    > + ::std::marker::Send;
 }
 /// Extension trait for registering a service implementation with a Router.
 ///
@@ -481,6 +553,34 @@ impl<S: BooksService> BooksServiceExt for S {
                 },
             )
             .with_spec(BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC)
+            .route_view_server_stream::<
+                _,
+                _,
+                crate::proto::library::books::v1::WatchReturnsResponse,
+            >(
+                BOOKS_SERVICE_SERVICE_NAME,
+                "WatchReturns",
+                ::connectrpc::view_streaming_handler_fn({
+                    let svc = ::std::sync::Arc::clone(&self);
+                    move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::library::books::v1::__buffa::view::WatchReturnsRequestView<
+                                'static,
+                            >,
+                        >|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::library::books::v1::WatchReturnsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.watch_returns(ctx, sreq).await
+                        }
+                    }
+                }),
+            )
+            .with_spec(BOOKS_SERVICE_WATCH_RETURNS_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -551,6 +651,12 @@ impl<T: BooksService> ::connectrpc::Dispatcher for BooksServiceServer<T> {
                 ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
                         .with_spec(BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC),
+                )
+            }
+            "WatchReturns" => {
+                ::std::option::Option::Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::server_streaming()
+                        .with_spec(BOOKS_SERVICE_WATCH_RETURNS_SPEC),
                 )
             }
             _ => ::std::option::Option::None,
@@ -651,6 +757,32 @@ impl<T: BooksService> ::connectrpc::Dispatcher for BooksServiceServer<T> {
         };
         let _ = (&ctx, &request, &format);
         match method {
+            "WatchReturns" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                ::std::boxed::Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::library::books::v1::WatchReturnsRequest,
+                    >(request, format)?;
+                    let req: crate::proto::library::books::v1::__buffa::view::WatchReturnsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                        ctx.decode_options(),
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::library::books::v1::WatchReturnsRequest,
+                    >::from_parts(&req, &body);
+                    let resp = svc.watch_returns(ctx, req).await?;
+                    ::std::result::Result::Ok(
+                        resp
+                            .map_body(|s| ::connectrpc::dispatcher::codegen::encode_response_stream::<
+                                crate::proto::library::books::v1::WatchReturnsResponse,
+                                _,
+                                _,
+                            >(s, format)),
+                    )
+                })
+            }
             _ => ::connectrpc::dispatcher::codegen::unimplemented_streaming(path),
         }
     }
@@ -900,6 +1032,49 @@ where
                 &self.transport,
                 &self.config,
                 BOOKS_SERVICE_LIST_RETURNED_BOOKS_SPEC
+                    .with_origin(::connectrpc::SpecOrigin::Client),
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the WatchReturns RPC. Sends a request to /library.books.v1.BooksService/WatchReturns.
+    pub async fn watch_returns(
+        &self,
+        request: crate::proto::library::books::v1::WatchReturnsRequest,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::ServerStream<
+            T::ResponseBody,
+            crate::proto::library::books::v1::__buffa::view::WatchReturnsResponseView<
+                'static,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.watch_returns_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the WatchReturns RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn watch_returns_with_options(
+        &self,
+        request: crate::proto::library::books::v1::WatchReturnsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> ::std::result::Result<
+        ::connectrpc::client::ServerStream<
+            T::ResponseBody,
+            crate::proto::library::books::v1::__buffa::view::WatchReturnsResponseView<
+                'static,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_server_stream(
+                &self.transport,
+                &self.config,
+                BOOKS_SERVICE_WATCH_RETURNS_SPEC
                     .with_origin(::connectrpc::SpecOrigin::Client),
                 request,
                 options,

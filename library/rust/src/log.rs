@@ -225,8 +225,8 @@ fn parent(id: &str, step: &str, flags: &str) -> Option<HeaderValue> {
 }
 
 /// The extension that writes a line for each call, however it ends, and gives a number to one that
-/// brings none. The number goes along to the neighbours, and to those who have subscribed to what is
-/// published meanwhile: there is a line for each message that one of them gets. It has no options.
+/// brings none. The number goes along to the neighbours. There is a line too for each message that a
+/// subscriber gets, with a number of its own. It has no options.
 ///
 /// One that sends the steps of a call somewhere stands outside of it: that one begins the chain.
 #[derive(Clone, Copy, Debug, Default)]
@@ -235,8 +235,9 @@ pub struct Calls {
 }
 
 impl Calls {
-    /// The line of a call says its number, its method, how it ended and how long it took. The address
-    /// of MCP has one only when a message there ends badly: a tool has the line of its method.
+    /// The line of a call says its number, its method, how it ended and how long it took: of a method
+    /// that streams it comes with the end of the stream. The address of MCP has one only when a message
+    /// there ends badly: a tool has the line of its method.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -270,7 +271,7 @@ impl Extension for Calls {
 
     fn follow_delivery(&self, delivery: &mut Delivery<'_>) -> Option<Box<dyn Follow>> {
         let (data, trace) = (delivery.data, delivery.known.get::<Trace>().cloned());
-        // No call may have published it.
+        // An extension that makes a step of it has put its place there.
         let trace = trace.or_else(Trace::new)?;
         let span = error_span!(target: "unisono::call", "delivery", data, trace = trace.id);
         delivery.known.insert(trace);

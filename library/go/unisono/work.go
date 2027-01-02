@@ -25,7 +25,7 @@ type hungUpKey struct{}
 //	default:
 //	}
 //
-// The context of a method that only reads ends by itself then.
+// The context of a method that only reads, and that of one that streams, ends by itself then.
 func HungUp(ctx context.Context) <-chan struct{} {
 	if gone, changes := ctx.Value(hungUpKey{}).(<-chan struct{}); changes {
 		return gone
@@ -48,6 +48,17 @@ func (p *Program) timeOfAChange(ctx context.Context) (context.Context, context.C
 // aWhile is how long work may go on after its time before the log says so. What looks at its context ends sooner.
 const aWhile = time.Second
 
+// saysLate writes it down when work has not ended a while after its context has.
+func saysLate(ctx context.Context, path string, done <-chan struct{}) (forget func() bool) {
+	return context.AfterFunc(ctx, func() {
+		select {
+		case <-done:
+		case <-time.After(aWhile):
+			slog.WarnContext(ctx, "the work of a call goes on after its time, and keeps its place", "part", "unisono/work", "method", path)
+		}
+	})
+}
+
 // carryOut lets this do its work in the place of the call, and waits for it for as long as whoever calls does. It tells
 // whether the work has ended. When whoever calls has gone before, told hears how it does.
 func carryOut[Answer any](
@@ -59,13 +70,7 @@ func carryOut[Answer any](
 	said, done := broke(), make(chan struct{})
 	// The first of the two to come, the end of the work or that of the waiting, leaves the last word to the other.
 	var first atomic.Bool
-	forget := context.AfterFunc(inside, func() {
-		select {
-		case <-done:
-		case <-time.After(aWhile):
-			slog.WarnContext(inside, "the work of a call goes on after its time, and keeps its place", "part", "unisono/work", "method", path)
-		}
-	})
+	forget := saysLate(inside, path, done)
 	go func() {
 		defer func() {
 			forget()

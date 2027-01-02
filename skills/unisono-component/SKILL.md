@@ -29,33 +29,48 @@ license: Apache-2.0
 
 ## Publishing and subscribing
 
-One component publishes data, and others in the same program get them at once: the function of each subscriber is called with them. Any message of a contract goes. In the example the shelf publishes the whole book that came back, and the letters have subscribed.
+A component lets others hear at once what happens in it by a method that answers with a stream, `rpc WatchReturns(WatchReturnsRequest) returns (stream WatchReturnsResponse)`. Another one subscribes to this method: its function is called with each message, whether the neighbour lives in the same program or in another one. In the example the shelf tells of each book that comes back, and the letters have subscribed.
 
 In Go, [the shelf](../../example/books/go/books/books.go), [the letters](../../example/letters/go/letters/letters.go) and [the program](../../example/library/go/programs/library/main.go):
 
 ```go
-s.returned.Publish(ctx, returned)                            // the shelf has a unisono.Publisher[*booksv1.ReturnedBook]
-func (l *Letters) Returned(ctx context.Context, returned *booksv1.ReturnedBook) error { … }
+s.returned.Publish(returned)                     // the shelf has a unisono.Publisher[*booksv1.ReturnedBook]
+for returned := range s.returned.All(ctx) {      // in WatchReturns(ctx, request, to)
+	if err := to.Send(booksv1.WatchReturnsResponse_builder{Returned: returned}.Build()); err != nil {
+		return err
+	}
+}
+return nil
 
-returned, err := program.Publisher[*booksv1.ReturnedBook]()  // for books.NewShelf(returned)
-err = program.Subscribe(toBooks, letters.Returned)           // toBooks is program.Nearby(readers)
+shelf := books.NewShelf(program.Publisher[*booksv1.ReturnedBook]())
+err := program.Subscribe(ctx, toBooks.WatchReturns, &booksv1.WatchReturnsRequest{}, letters.Returned)
+// toBooks := booksv1.NewBooksServiceClient(program.Nearby(readers)), or what program.At gives
+// func (l *Letters) Returned(ctx context.Context, one *booksv1.WatchReturnsResponse) error
 ```
 
 In Rust, [the shelf](../../example/books/rust/src/lib.rs), [the letters](../../example/letters/rust/src/lib.rs) and [the program](../../example/library/rust/src/bin/library.rs):
 
 ```rust
-self.returned.publish(returned).await;                       // the shelf has a Publisher<ReturnedBook>
-impl Subscriber<ReturnedBook> for Letters { type Error = …; async fn receive(&self, returned: &ReturnedBook) -> … }
+self.returned.publish(returned);                 // the shelf has a Publisher<ReturnedBook>
+Response::stream_ok(self.returned.all().map(|one| Ok(WatchReturnsResponse { returned: one.into(), ..WatchReturnsResponse::default() })))
 
-let shelf = Shelf::new(program.publisher::<ReturnedBook>()?);
-program.subscribe::<ReturnedBook>(&to_books, letters)?;      // to_books is program.nearby(&books)
+let shelf = Shelf::new(program.publisher());
+program.subscribe::<WatchReturns>(&to_books, WatchReturnsRequest::default(), letters).await?;
+// let to_books = program.nearby(&books), or program.at(address)?
+// impl Subscriber<WatchReturnsResponse> for Letters { async fn receive(&self, one: &WatchReturnsResponse) -> … }
 ```
 
-- **A subscription keeps nothing,** and what must not be lost the author puts into their own database.
-- **Publish after the commit, and outside of a lock.** Whoever gets the data may call you at the same moment.
-- **Whoever publishes hears nothing of the subscribers,** neither that one has failed nor that there is none.
-- **An error and a panic of a subscriber are a line in the log,** and the next message comes. Nothing is tried again.
-- **Messages come one after the other.** While a subscriber works at one, up to 1000 wait. Then whoever publishes waits for a place too, a second at most, and after that the data are lost for this subscriber, which the log says. It has as much time for one as a call at most.
-- **A subscriber works in nobody's name.** A neighbour that wants to know who calls refuses it, unless it calls in the name of the program: the file of your language says how a task of its own does that.
-- **Only the subscribers in the same copy of the program get the data.** A program that subscribes to a neighbour in another one does not start, and says so.
-- **The test of the one that publishes** gives it an empty publisher, `unisono.Publisher[…]{}`, in Rust `Publisher::default()`. **That of a subscriber** publishes what it likes and waits with `program.Delivered(ctx)`, in Rust `program.delivered().await`: [in Go](../../example/letters/go/letters/letters_test.go), [in Rust](../../example/letters/rust/tests/letters.rs).
+What holds for it, [ARCHITECTURE.md](../../ARCHITECTURE.md#a-component-subscribes-to-another-one) says. What is easily done wrong:
+
+- **Losing what must not be lost.** A subscription keeps nothing: what is published while nobody listens is gone, also between two streams. Whoever must not miss it puts it into their own database.
+- **Doing in each copy what has to happen once.** Every copy of a program that has subscribed gets every message: five copies write five letters. To do it once is up to you, such as by the number of the message in your own database.
+- **Waiting for a second try.** A subscriber that has given an error, or has broken, does not get the same message again.
+- **Publishing too early.** Publish after the commit, and outside of a lock: whoever gets it may call you at the same moment.
+- **Changing what was published.** All who listen get the same message and no copy, in Go too. Nobody changes it, neither whoever has published it nor the method that gets it from `All`.
+- **Asking first how things stand, and listening then.** What happens in between is missing. The method calls `all()` first, then looks, and sends that before the rest.
+- **Ending a stream well that should go on.** The one who has subscribed takes a good end for the last word and never asks again. Answer with an error when they shall: after `All` has ended, the library does it for you.
+- **Working on several messages at once in the method,** with `buffered` or a goroutine for each. Those in hand are lost when the program stops. It sends one before it takes the next: in Go in the loop, in Rust by `then` when it has to look something up.
+- **A stream in Go that does not say that it has begun.** The loop over `All` says it. A method with a source of its own calls `to.SendHeaders()` as soon as it listens, or nobody can subscribe to it from the same program before its first message.
+- **Counting on the limits of an answer.** Nobody holds the messages of a stream to `required` and to what else the contract says of them.
+- **Calling a neighbour that wants to know who calls.** A subscriber works in nobody's name, and so does the question, unless the program calls in its own: the file of your language says how.
+- **Testing it through the program.** The test of the one that publishes gives it an empty publisher, `unisono.Publisher[…]{}`, in Rust `Publisher::default()`. That of the subscriber calls its function with a message: [in Go](../../example/letters/go/letters/letters_test.go), [in Rust](../../example/letters/rust/tests/letters.rs). Where both run together, `program.Finish(ctx)`, in Rust `program.finish().await`, comes back when all is done that was published.

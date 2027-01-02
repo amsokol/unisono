@@ -1,0 +1,19 @@
+edition = "2024";
+
+package library.members.v1;
+
+import option "unisono/auth/v1/auth.proto";
+import option "unisono/mcp/v1/tool.proto";
+
+service MembersService {
+  // Tells of every new member.
+  rpc WatchMembers(WatchMembersRequest) returns (stream WatchMembersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
+    option (unisono.mcp.v1.tool) = true;
+  }
+}
+
+message WatchMembersRequest {}
+
+message WatchMembersResponse {}

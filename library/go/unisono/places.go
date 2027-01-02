@@ -3,6 +3,7 @@ package unisono
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -10,9 +11,11 @@ import (
 	"connectrpc.com/connect/v2"
 )
 
-// places say how many calls a program answers at once. Each takes memory, and one whose caller has hung up may still
-// be at work, so connections cannot be counted instead.
+// places say how many calls a program answers at once, and others how many streams. Each takes memory, and one whose caller
+// has hung up may still be at work, so connections cannot be counted instead.
 type places struct {
+	// what they are for: "calls" or "streams".
+	what string
 	// free has room for as many as there are.
 	free chan struct{}
 	// toWait is how long a call waits until one is free.
@@ -45,7 +48,7 @@ func (p *places) take(ctx context.Context) (*place, error) {
 	select {
 	case p.free <- struct{}{}:
 	default:
-		slog.WarnContext(ctx, "the program answers as many calls as it can, and another one waits", "part", "unisono/places")
+		slog.WarnContext(ctx, fmt.Sprintf("the program answers as many %s as it can, and another one has come", p.what), "part", "unisono/places")
 		given := time.NewTimer(p.toWait)
 		defer given.Stop()
 		select {
@@ -53,7 +56,7 @@ func (p *places) take(ctx context.Context) (*place, error) {
 		case <-ctx.Done():
 			return nil, tooLate(ctx)
 		case <-given.C:
-			return nil, connect.NewError(connect.CodeUnavailable, "The program answers as many calls as it can. Try again later.")
+			return nil, connect.Errorf(connect.CodeUnavailable, "The program answers as many %s as it can. Try again later.", p.what)
 		}
 	}
 	return p.give(true), nil

@@ -56,19 +56,19 @@ func New(books *connect.Client, postTakes time.Duration) *Letters {
 func (l *Letters) Letters(server *connect.Server) { lettersv1.RegisterLettersServiceHandler(server, l) }
 
 // Returned writes to everybody who waits for the book that has come back.
-func (l *Letters) Returned(_ context.Context, returned *booksv1.ReturnedBook) error {
+func (l *Letters) Returned(_ context.Context, one *booksv1.WatchReturnsResponse) error {
 	time.Sleep(l.postTakes)
-	l.tell(returned.GetBook())
+	l.tell(one.GetReturned().GetBook())
 	return nil
 }
 
 // Lent writes to a reader until when they have the book that they have just got.
-func (l *Letters) Lent(_ context.Context, lent *loansv1.NewLoan) error {
+func (l *Letters) Lent(_ context.Context, one *loansv1.WatchLoansResponse) error {
 	time.Sleep(l.postTakes)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	loan := lent.GetLoan()
-	l.write(lent.GetReader(), lettersv1.Letter_builder{
+	loan := one.GetLent().GetLoan()
+	l.write(one.GetLent().GetReader(), lettersv1.Letter_builder{
 		Subject: lettersv1.Subject_SUBJECT_BOOK_IS_LENT.Enum(), BookId: new(loan.GetBookId()), Title: new(loan.GetTitle()), Due: loan.GetDue(),
 	}.Build())
 	return nil

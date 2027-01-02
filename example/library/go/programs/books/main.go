@@ -13,11 +13,7 @@ import (
 func main() { os.Exit(programs.Run("books", start)) }
 
 func start(program *unisono.Program) ([]*unisono.Component, error) {
-	returned, err := program.Publisher[*booksv1.ReturnedBook]()
-	if err != nil {
-		return nil, err
-	}
-	shelf := books.NewShelf(returned)
+	shelf := books.NewShelf(program.Publisher[*booksv1.ReturnedBook]())
 	readers, err := program.Component(shelf.Books)
 	if err != nil {
 		return nil, err

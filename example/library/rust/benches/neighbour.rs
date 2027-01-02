@@ -11,10 +11,12 @@ use std::{
 use books_api::{
     Book, BooksService, BooksServiceClient, BooksServiceExt, FindBooksRequest, FindBooksResponse,
     Genre, GetBookRequest, GetBookResponse, ListReturnedBooksRequest, ListReturnedBooksResponse,
+    WatchReturnsRequest, WatchReturnsResponse,
 };
 use buffa::Message as _;
 use connectrpc::{
     ConnectError, Interceptor, RequestContext, Response, Router, ServiceRequest, ServiceResult,
+    ServiceStream,
 };
 use unisono::{Extension, InputCheck, Program};
 
@@ -38,6 +40,14 @@ struct Shelf(Vec<Book>);
     reason = "the answer borrows nothing, and none of them waits for anything"
 )]
 impl BooksService for Shelf {
+    async fn watch_returns(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, WatchReturnsRequest>,
+    ) -> ServiceResult<ServiceStream<WatchReturnsResponse>> {
+        Err(ConnectError::unimplemented("This is not measured."))
+    }
+
     async fn find_books(
         &self,
         _: RequestContext,

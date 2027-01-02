@@ -69,6 +69,19 @@ func (s *Shelf) GetBook(_ context.Context, request *booksv1.GetBookRequest) (*bo
 	return booksv1.GetBookResponse_builder{Book: proto.CloneOf(book)}.Build(), nil
 }
 
+// WatchReturns gives each book that comes back from now on.
+func (s *Shelf) WatchReturns(ctx context.Context, request *booksv1.WatchReturnsRequest, to booksv1.BooksServiceWatchReturnsServerStream) error {
+	for returned := range s.returned.All(ctx) {
+		if request.HasBookId() && returned.GetBook().GetId() != request.GetBookId() {
+			continue
+		}
+		if err := to.Send(booksv1.WatchReturnsResponse_builder{Returned: returned}.Build()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ListReturnedBooks gives the books that have come back since the mark that whoever calls has.
 func (s *Shelf) ListReturnedBooks(_ context.Context, request *booksv1.ListReturnedBooksRequest) (*booksv1.ListReturnedBooksResponse, error) {
 	s.mu.Lock()
@@ -103,13 +116,13 @@ func (s *Shelf) TakeCopy(_ context.Context, request *booksv1.TakeCopyRequest) (*
 }
 
 // ReturnCopy puts a copy of a book back on the shelf.
-func (s *Shelf) ReturnCopy(ctx context.Context, request *booksv1.ReturnCopyRequest) (*booksv1.ReturnCopyResponse, error) {
+func (s *Shelf) ReturnCopy(_ context.Context, request *booksv1.ReturnCopyRequest) (*booksv1.ReturnCopyResponse, error) {
 	returned, err := s.putBack(request.GetId())
 	if err != nil {
 		return nil, err
 	}
 	// Only now: whoever gets it may call the shelf, and finds the copy there.
-	s.returned.Publish(ctx, returned)
+	s.returned.Publish(returned)
 	return booksv1.ReturnCopyResponse_builder{Book: proto.CloneOf(returned.GetBook())}.Build(), nil
 }
 

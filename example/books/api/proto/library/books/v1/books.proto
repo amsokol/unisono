@@ -41,6 +41,13 @@ service BooksService {
     option (unisono.problem.v1.problems) = "BOOK_NOT_FOUND";
     option (unisono.mcp.v1.event) = {name: "book.returned"};
   }
+
+  // Each book that comes back, from now on. What came back before, or while nobody was connected, is not
+  // told: GetBook says how a book stands.
+  rpc WatchReturns(WatchReturnsRequest) returns (stream WatchReturnsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
+  }
 }
 
 // The copies on the shelf, for those who lend them. It is a service of its own, so that a program
@@ -122,6 +129,19 @@ message GetBookRequest {
 
 message GetBookResponse {
   Book book = 1 [(buf.validate.field).required = true];
+}
+
+message WatchReturnsRequest {
+  // Only the book with this number, as FindBooks gives it. When it is not said, all books.
+  string book_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 40
+    pattern: "^[a-z0-9-]+$"
+  }];
+}
+
+message WatchReturnsResponse {
+  ReturnedBook returned = 1 [(buf.validate.field).required = true];
 }
 
 message ListReturnedBooksRequest {

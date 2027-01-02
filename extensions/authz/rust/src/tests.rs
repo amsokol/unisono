@@ -1,5 +1,5 @@
 use std::{
-    future::pending,
+    future::{pending, ready},
     io,
     sync::{
         Arc, LazyLock, Mutex,
@@ -10,7 +10,9 @@ use std::{
 
 use axum::response::{IntoResponse as _, Response};
 use books_api::{
-    GetOrderResponse, ListOrderDecisionsResponse, OrderBookResponse,
+    BooksServiceClient, GetOrderResponse, ListOrderDecisionsResponse, OrderBookResponse,
+    WatchReturnsRequest, WatchReturnsResponse,
+    books_service::WatchReturns,
     orders_service::{GetOrder, ListOrderDecisions, OrderBook},
 };
 use buffa::{ExtensionSet as _, Message as _};
@@ -19,7 +21,8 @@ use buffa_descriptor::generated::descriptor::{
     OneofDescriptorProto,
 };
 use buffa_types::google::protobuf::Timestamp;
-use connectrpc::Router;
+use connectrpc::{ConnectError, RequestContext, Router, ServiceStream, streaming_handler_fn};
+use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream};
 use http::{HeaderMap, StatusCode, Uri};
 use loans_api::{
     LendBookRequest, LendBookResponse, ListLoansResponse, Loan,
@@ -28,9 +31,11 @@ use loans_api::{
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tracing_subscriber::fmt::MakeWriter;
-use unisono::{Contract, InputCheck, Program, test_support::stand_in};
+use unisono::{
+    Contract, InputCheck, Neighbour, Program, Rpc as _, Subscriber, test_support::stand_in,
+};
 use unisono_auth::{
-    Auth,
+    Auth, OwnToken,
     test_support::{Issuer, Key},
 };
 
@@ -48,6 +53,8 @@ const NOBODY_SAYS: &str = "unavailable: Nobody can say now whether whoever calls
                            nothing was done. Try again later.";
 const WORDS: &str = "+words";
 const NEWEST: &str = "2026-07-28";
+/// As `(unisono.auth.v1.callers)` has it.
+const SIGNED_IN: i32 = 2;
 
 fn library() -> Thing {
     Thing::new("application", "library")
@@ -75,7 +82,7 @@ const JOURNAL: &str = "library.journal.v1.journaled";
 fn contract(change: impl FnOnce(&mut MethodOptions, &mut MethodOptions)) -> Contract {
     changed(loans_api::CONTRACT, |mut methods, _| {
         // The others are not there in the programs of these tests.
-        let [lend, returns, list] = &mut methods[..] else {
+        let [lend, returns, list, _] = &mut methods[..] else {
             panic!("the loans have other methods");
         };
         let [lend, returns, list] =
@@ -171,6 +178,8 @@ fn as_it_is(_: &mut MethodOptions, _: &mut MethodOptions) {}
 
 /// A program with the loans.
 struct Running {
+    library: Program,
+    nearby: Neighbour,
     address: String,
     issuer: Issuer,
     worked: Arc<AtomicUsize>,
@@ -214,11 +223,15 @@ impl Running {
     ) -> Self {
         let program = Program::new("library", "0.0.0", &[contract], extensions).unwrap();
         let component = program.component(services).unwrap();
+        let nearby = program.nearby(&component);
         let routes = program.open(&[component]).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
+        let library = program.clone();
         tokio::spawn(async move { program.serve(listener, routes, pending()).await });
         Self {
+            library,
+            nearby,
             address,
             issuer,
             worked,
@@ -868,6 +881,103 @@ async fn whoever_may_not_hear_of_an_event_does_not_find_it() {
         let (_, tools) = running.asks(&token, "tools/list", json!({})).await;
         assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 2);
     }
+}
+
+/// Does nothing with what it gets.
+struct Hears;
+
+impl Subscriber<WatchReturnsResponse> for Hears {
+    type Error = ConnectError;
+
+    fn receive(
+        &self,
+        _: &WatchReturnsResponse,
+    ) -> impl Future<Output = Result<(), ConnectError>> + Send {
+        ready(Ok(()))
+    }
+}
+
+/// A stream is refused before it begins, as a call is.
+#[tokio::test]
+async fn whoever_may_not_hear_of_a_book_hears_nothing() {
+    const NO_TOKEN: &str =
+        "unauthenticated: The call needs a valid access token. Sign in and repeat it.";
+    let (authz, rights) = asked().await;
+    rights.give("anna", "books.hear", library());
+    let (issuer, auth) = signs_in().await;
+    let extensions: Vec<Arc<dyn Extension>> = vec![
+        Arc::new(auth),
+        Arc::new(Keeps(&[JOURNAL])),
+        Arc::new(InputCheck),
+        Arc::new(authz),
+    ];
+    let contract = changed(books(), |methods, _| {
+        for method in methods {
+            let is_it = method.name.as_deref() == Some("WatchReturns");
+            let options = method.options.get_or_insert_default();
+            if is_it {
+                options.set_extension(&CALLERS, SIGNED_IN);
+                options.set_extension(&TO_CALL, needs("books.hear"));
+            } else {
+                let nothing = ToCall {
+                    right: Some(ToCallRight::NeedsNothing(true)),
+                    ..ToCall::default()
+                };
+                options.set_extension(&TO_CALL, nothing);
+            }
+        }
+    });
+    let tells = |_: RequestContext, _: WatchReturnsRequest| {
+        let one = stream::iter([Ok(WatchReturnsResponse::default())]);
+        let all: ServiceStream<_> = Box::pin(one.chain(stream::pending()));
+        ready(connectrpc::Response::ok(all))
+    };
+    let (service, method) = WatchReturns::SPEC.procedure[1..].split_once('/').unwrap();
+    let books = Router::new().route_server_stream(service, method, streaming_handler_fn(tells));
+    let books = books.with_spec(WatchReturns::SPEC);
+    let running = Running::of(issuer, extensions, contract, books, Arc::default()).await;
+    let library = &running.library;
+    let to = || library.at(running.address.parse().unwrap()).unwrap();
+    let question = WatchReturnsRequest::default;
+    for (person, expected) in [("anna", "ok"), ("boris", MAY_NOT), ("", NO_TOKEN)] {
+        let issuer = &running.issuer;
+        issuer.know(person, "secret", &KEY, Duration::from_hours(1));
+        let own = OwnToken::new(&issuer.url, person, "secret").unwrap();
+        let by = async |work: BoxFuture<'_, Result<(), ConnectError>>| {
+            let said = if person.is_empty() {
+                work.await
+            } else {
+                own.during(work).await
+            };
+            words_of(said)
+        };
+        for (how, way) in [
+            ("memory", running.nearby.clone()),
+            ("HTTP/1.1", to()),
+            ("HTTP/2", to().over_http2().unwrap()),
+            ("gRPC", to().over_grpc().unwrap()),
+        ] {
+            let client = way.client(BooksServiceClient::new);
+            let hears = async {
+                let mut heard = client.watch_returns(question()).await?;
+                let first = heard.message::<WatchReturnsResponse>().await?;
+                assert!(first.is_some(), "{how}, {person}");
+                Ok(())
+            };
+            assert_eq!(by(hears.boxed()).await, expected, "{how}, {person}");
+        }
+        // The program itself subscribes with a token of its own.
+        let subscribes = library.subscribe::<WatchReturns>(&running.nearby, question(), Hears);
+        assert_eq!(by(subscribes.boxed()).await, expected, "{person}");
+    }
+}
+
+fn words_of(heard: Result<(), ConnectError>) -> Said {
+    let why = |error: ConnectError| {
+        let words = error.message.unwrap_or_default();
+        format!("{}: {words}", error.code.as_str())
+    };
+    heard.map_or_else(why, |()| "ok".to_owned())
 }
 
 type Change = Box<dyn FnOnce(&mut MethodOptions, &mut MethodOptions)>;

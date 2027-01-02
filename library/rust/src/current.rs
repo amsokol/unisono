@@ -1,11 +1,11 @@
 //! The call that is being answered now, for the calls to neighbours that its answer needs.
 
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use http::Extensions;
 
 tokio::task_local! {
-    static CURRENT: Call;
+    static CURRENT: Arc<Call>;
 }
 
 /// What is known of a call while it is answered. A task of its own answers none, and has nothing here.
@@ -17,9 +17,14 @@ pub(crate) struct Call {
     pub(crate) until: Option<Instant>,
 }
 
+/// Polls a part of it, such as the next message of a stream.
+pub(crate) fn within<Answer>(call: &Arc<Call>, poll: impl FnOnce() -> Answer) -> Answer {
+    CURRENT.sync_scope(Arc::clone(call), poll)
+}
+
 /// Runs the answer of a call, which is known for so long.
 pub(crate) async fn during<Answer: Future>(call: Call, answer: Answer) -> Answer::Output {
-    CURRENT.scope(call, answer).await
+    CURRENT.scope(Arc::new(call), answer).await
 }
 
 /// Does this work with one more thing known of the call that it belongs to. An extension reads it when
@@ -39,5 +44,7 @@ where
 }
 
 pub(crate) fn current() -> Call {
-    CURRENT.try_with(Clone::clone).unwrap_or_default()
+    CURRENT
+        .try_with(|call| Call::clone(call))
+        .unwrap_or_default()
 }

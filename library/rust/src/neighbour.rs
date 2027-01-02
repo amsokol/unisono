@@ -1,6 +1,7 @@
 //! The calls of one component to another.
 
 use std::{
+    net::SocketAddr,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll, ready},
@@ -28,7 +29,7 @@ use crate::{
     connections::{Body, Broken, Connections, Http},
     contract::Methods,
     current::{self, Call},
-    follow::{Followed, Followers},
+    follow::{Followed, Followers, LONGEST_ERROR, LastWord},
     grpc::{self, OverGrpc},
     places::{self, Places},
     program::is_path,
@@ -94,7 +95,8 @@ enum Place {
 const MARK: HeaderName = HeaderName::from_static("unisono-of-a-neighbour");
 
 /// By these a client of Connect, and one of gRPC, says that it takes answers that are compressed.
-const ASKS_TO_COMPRESS: [HeaderName; 2] = [ACCEPT_ENCODING, grpc::ACCEPTS];
+const ASKS_TO_COMPRESS: [HeaderName; 3] =
+    [ACCEPT_ENCODING, grpc::ACCEPTS_IN_A_STREAM, grpc::ACCEPTS];
 
 /// Whether a neighbour has made the error, or the way to it.
 pub(crate) fn has_made(error: &ConnectError) -> bool {
@@ -128,7 +130,7 @@ impl Neighbour {
             return Err(StartError::Address(address));
         }
         let mut chosen = Chosen::default();
-        let (place, config) = chosen.way(&address, &program.bounds)?;
+        let (place, config) = chosen.way(&address, None, &program.bounds)?;
         chosen.address = Some(address);
         Ok(Self::new(program, place, config, chosen))
     }
@@ -203,21 +205,58 @@ impl Neighbour {
     fn goes_as_chosen(mut self) -> Result<Self, StartError> {
         self.chosen.fits()?;
         if let Some(address) = &self.chosen.address {
-            let (place, config) = self.chosen.way(address, &self.bounds)?;
+            let (place, config) = self.chosen.way(address, None, &self.bounds)?;
             self.config = held_to(&self.bounds, config);
             self.place = place;
         }
         Ok(self)
     }
 
-    /// Whether the component is one of this program.
-    pub(crate) fn is_in(&self, program: &Program) -> bool {
-        matches!(&self.place, Place::Here(component) if Arc::ptr_eq(&component.methods, &program.methods))
+    /// The name and the port of the neighbour, when it lives in another program.
+    ///
+    /// # Errors
+    ///
+    /// When nothing streams on the way there.
+    pub(crate) fn elsewhere(&self) -> Result<Option<(String, u16)>, ConnectError> {
+        if matches!(self.place, Place::ThereOverMcp(_)) {
+            return Err(ConnectError::unimplemented(
+                "A tool of MCP does not stream.",
+            ));
+        }
+        let address = self.chosen.address.as_ref();
+        Ok(address.and_then(|address| {
+            let name = address.host()?.trim_matches(['[', ']']).to_owned();
+            let usual = if address.scheme() == Some(&Scheme::HTTPS) {
+                443
+            } else {
+                80
+            };
+            Some((name, address.port_u16().unwrap_or(usual)))
+        }))
+    }
+
+    /// The way for a subscription, whose stream has no end: to the neighbour in this program, or to
+    /// this copy of the one in another program, over a connection of its own.
+    pub(crate) fn to_subscribe(
+        &self,
+        copy: Option<SocketAddr>,
+    ) -> Result<(Self, ClientConfig), ConnectError> {
+        let mut way = self.clone();
+        let mut config = ClientConfig::new(self.config.base_uri().clone());
+        if let Some(address) = &self.chosen.address {
+            let to_copy = self.chosen.way(address, copy, &self.bounds);
+            let no_way = |why| ConnectError::unavailable("There is no way").with_source(why);
+            (way.place, config) = to_copy.map_err(no_way)?;
+        }
+        Ok((way, in_size(&self.bounds, config)))
     }
 
     /// The generated client of a service that the neighbour has. Leave its form as it is: an
     /// answer that comes in JSON over Connect is held to the limit of its parts only when all of them are
     /// in the memory.
+    ///
+    /// What a method streams to this client ends after the time of a call too: take
+    /// [`Program::subscribe`] for what has no end.
     pub fn client<Client>(&self, new: impl FnOnce(Self, ClientConfig) -> Client) -> Client {
         new(self.clone(), self.config.clone())
     }
@@ -237,13 +276,19 @@ impl Chosen {
         }
     }
 
-    /// The way to the program at this address, and what a client of it has to know.
-    fn way(&self, address: &Uri, bounds: &Bounds) -> Result<(Place, ClientConfig), StartError> {
+    /// The way to the program at this address, or to one copy of it, and what a client of it has to know.
+    fn way(
+        &self,
+        address: &Uri,
+        copy: Option<SocketAddr>,
+        bounds: &Bounds,
+    ) -> Result<(Place, ClientConfig), StartError> {
         let version = match self.over {
             None | Some(Over::Http1) => Http::One,
             Some(Over::Http2 | Over::Grpc) => Http::Two,
         };
-        let connections = Connections::to(address, version).map_err(StartError::Certificates)?;
+        let connections = Connections::to(address, version, copy);
+        let connections = connections.map_err(StartError::Certificates)?;
         let Some(mcp) = &self.mcp else {
             let place = match self.over {
                 Some(Over::Grpc) => {
@@ -269,8 +314,11 @@ impl Chosen {
 /// take. It has a time of its own because a task may call that no call has begun, and then nothing
 /// else ends it.
 fn held_to(bounds: &Bounds, client: ClientConfig) -> ClientConfig {
+    in_size(bounds, client).with_default_timeout(bounds.at_most)
+}
+
+fn in_size(bounds: &Bounds, client: ClientConfig) -> ClientConfig {
     client
-        .with_default_timeout(bounds.at_most)
         .with_default_max_message_size(bounds.message)
         .with_default_element_memory_limit(bounds.parts())
 }
@@ -351,6 +399,7 @@ impl ClientTransport for Neighbour {
                         body,
                         status: parts.status,
                         error: Vec::new(),
+                        last: LastWord::of(parts.status, &parts.headers),
                         followers: Some(followers),
                     };
                     Ok(Response::from_parts(parts, body.boxed_unsync()))
@@ -382,11 +431,10 @@ struct Read {
     status: StatusCode,
     /// What has come of an error.
     error: Vec<u8>,
+    /// Where that of a stream stands.
+    last: Option<LastWord>,
     followers: Option<Followers>,
 }
-
-/// An error that is longer is known by its status alone.
-const LONGEST_ERROR: usize = 64 * 1024;
 
 impl http_body::Body for Read {
     type Data = Bytes;
@@ -400,18 +448,24 @@ impl http_body::Body for Read {
         let frame = ready!(Pin::new(&mut this.body).poll_frame(context));
         match &frame {
             Some(Ok(frame)) => {
-                if this.status != StatusCode::OK
-                    && let Some(data) = frame.data_ref()
+                let data = frame.data_ref().map_or(&[][..], |data| data);
+                if let Some(last) = &mut this.last {
+                    // Whoever reads it goes then, and does not wait for the end of the answer.
+                    if let Some(how) = last.hears(data) {
+                        this.ended(End::from(&how));
+                    }
+                } else if this.status != StatusCode::OK
                     && this.error.len() + data.len() <= LONGEST_ERROR
                 {
                     this.error.extend_from_slice(data);
                 }
             }
-            Some(Err(_)) => {
-                let error = ConnectError::unavailable("The answer broke off.");
-                this.ended(End::Failed(&error));
+            Some(Err(_)) => this.breaks_off(),
+            // A stream has no last word when it breaks off.
+            None if this.status == StatusCode::OK && this.last.is_none() => {
+                this.ended(End::Answered);
             }
-            None if this.status == StatusCode::OK => this.ended(End::Answered),
+            None if this.status == StatusCode::OK => this.breaks_off(),
             None => {
                 let error = serde_json::from_slice(&this.error);
                 let error = error.unwrap_or_else(|_| ConnectError::new(code(this.status), ""));
@@ -423,6 +477,11 @@ impl http_body::Body for Read {
 }
 
 impl Read {
+    fn breaks_off(&mut self) {
+        let error = ConnectError::unavailable("The answer broke off.");
+        self.ended(End::Failed(&error));
+    }
+
     fn ended(&mut self, how: End<'_>) {
         if let Some(followers) = self.followers.take() {
             followers.ended(how);

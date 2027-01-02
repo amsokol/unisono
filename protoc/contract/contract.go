@@ -103,7 +103,7 @@ func (c *Contract) Methods() ([]protoreflect.MethodDescriptor, error) {
 			for j := range service.Methods().Len() {
 				method := service.Methods().Get(j)
 				if err := errors.Join(
-					stands(method, "takes", method.Input()), stands(method, "gives", method.Output()), named(method),
+					stands(method, "takes", method.Input()), stands(method, "gives", method.Output()), named(method), asks(method),
 				); err != nil {
 					return nil, err
 				}
@@ -112,16 +112,6 @@ func (c *Contract) Methods() ([]protoreflect.MethodDescriptor, error) {
 		}
 	}
 	return methods, nil
-}
-
-// Unary refuses a method that streams. The descriptions tell of one, and no code of ours can carry it out.
-func Unary(methods []protoreflect.MethodDescriptor) error {
-	for _, method := range methods {
-		if method.IsStreamingClient() || method.IsStreamingServer() {
-			return fmt.Errorf("%s streams, and the framework cannot do it yet", method.FullName())
-		}
-	}
-	return nil
 }
 
 // Enums gives the enums of the contract, also those that stand in a message.
@@ -170,6 +160,14 @@ func stands(method protoreflect.MethodDescriptor, how string, message protorefle
 	}
 	return fmt.Errorf("%s %s %s: what a method takes and gives stands at the top of a file of its own contract",
 		method.FullName(), how, message.FullName())
+}
+
+// asks refuses a method whose question streams: what stands around a method reads one before the work begins.
+func asks(method protoreflect.MethodDescriptor) error {
+	if !method.IsStreamingClient() {
+		return nil
+	}
+	return fmt.Errorf("%s takes a stream: what it is asked is one message, and only its answers may be many", method.FullName())
 }
 
 // Problems gives the names of the errors that the method declares.

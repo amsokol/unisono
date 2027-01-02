@@ -69,6 +69,7 @@ fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
         Form::Together => ("library", "library"),
         Form::Apart | Form::ApartOver(_) => ("loans", "books"),
     };
+    // What the letters do with the loan is none of it: they have subscribed, and nobody waits for them.
     // On the side that calls every error is one. That there is no such book is none of the books.
     let failed = if take.is_empty() { "" } else { "!" };
     let mut steps = vec![
@@ -81,12 +82,6 @@ fn lent(form: Form, [lend, take]: [&str; 2]) -> Vec<String> {
         steps.push(format!("      books server {TAKE_COPY}{take}"));
     } else {
         steps.push(format!("    {books} server {TAKE_COPY}{take}"));
-    }
-    // The letters are there too, and have subscribed to each loan that begins.
-    if form == Form::Together && lend.is_empty() {
-        steps.push(format!(
-            "  {loans} consumer process library.loans.v1.NewLoan"
-        ));
     }
     steps
 }
@@ -126,8 +121,7 @@ async fn a_call_is_one_chain_through_all_programs_with_its_lines() {
             let first = steps.iter().filter(|step| step.parent == CALLER);
             assert_eq!(first.count(), 1, "{form:?} {how}");
 
-            // The log has a line for each call that comes to a method, and for each message that comes to
-            // a subscriber, and it belongs to its step.
+            // The log has a line for each call that comes to a method, and it belongs to its step.
             let methods = steps.iter().filter(|step| step.kind != "client");
             let methods = methods.filter(|step| step.name != "POST /mcp");
             let methods: BTreeSet<_> = methods.map(|step| &step.id).collect();
@@ -142,16 +136,42 @@ async fn a_call_is_one_chain_through_all_programs_with_its_lines() {
             assert_eq!(lines.len(), methods.len(), "{form:?} {how}");
             for line in lines {
                 let step = steps.iter().find(|step| step.id == line.step).unwrap();
-                let (text, of) = if step.kind == "consumer" {
-                    ("received", "messaging.destination.name")
-                } else {
-                    ("answered", "rpc.method")
-                };
-                assert_eq!(line.text, text, "{form:?} {how}");
+                assert_eq!(line.text, "answered", "{form:?} {how}");
+                let of = "rpc.method";
                 assert_eq!(line.fields[of], step.attributes[of], "{form:?} {how}");
             }
         }
     }
+}
+
+/// A stream brings many of them, and no header for each.
+#[tokio::test]
+async fn each_message_begins_a_chain_of_its_own() {
+    let collector = Collector::start().await;
+    let library = Library::ready(Form::Together, &collector).await;
+    let input = json!({ "bookId": NOVEL });
+    let given = [1, 2].map(chain);
+    for (_, parent) in &given {
+        library.call_in(parent, LEND_BOOK, &input).await.good();
+    }
+    let received = |collector: &Collector| {
+        let mut lines = collector.lines();
+        lines.retain(|line| line.text == "received");
+        let mut steps = collector.steps();
+        steps.retain(|step| step.kind == "consumer");
+        (lines.len() == 2 && steps.len() == 2).then_some((steps, lines))
+    };
+    let (steps, lines) = collector.until(received).await;
+    for step in &steps {
+        assert_eq!(step.name, "process library.loans.v1.WatchLoansResponse");
+        assert_eq!(step.parent, "");
+        assert!(given.iter().all(|(chain, _)| *chain != step.chain));
+        let line = lines.iter().find(|line| line.step == step.id).unwrap();
+        assert_eq!(line.chain, step.chain);
+        let of = "messaging.destination.name";
+        assert_eq!(line.fields[of], step.attributes[of]);
+    }
+    assert_ne!(steps[0].chain, steps[1].chain);
 }
 
 #[tokio::test]
@@ -445,14 +465,10 @@ async fn a_program_sends_the_last_of_it_when_it_is_told_to_stop() {
     library.call_in(&parent, LEND_BOOK, &input).await.good();
     assert!(library.tell_to_stop("library").await.success());
     assert_eq!(collector.chain(&chain), lent(Form::Together, ["", ""]));
-    assert_eq!(
-        collector
-            .lines()
-            .iter()
-            .filter(|line| line.chain == chain)
-            .count(),
-        3
-    );
+    let lines = collector.lines();
+    let of_the_call = lines.iter().filter(|line| line.chain == chain);
+    assert_eq!(of_the_call.count(), 2);
+    assert!(lines.iter().any(|line| line.text == "received"));
 }
 
 #[test]

@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
+	"math/rand/v2"
+	"net"
+	"net/http"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
-	"weak"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
@@ -21,389 +24,272 @@ import (
 )
 
 const (
-	// toDo is how many messages a subscriber may have before it, beside the one that it is at.
-	toDo = 1000
-	// forAPlace is how long whoever publishes waits for a place among them. Who publishes may have a place of the program
-	// meanwhile, and somebody who waits for the answer.
-	forAPlace = time.Second
-	// aLine is how long the log hears no more of the same of one subscriber.
-	aLine = time.Second
+	// again is how long a subscription waits on the average before it asks again, and lookEvery how often it looks for new
+	// copies of the neighbour.
+	again, lookEvery = time.Second, 5 * time.Second
+	// goesWell is how long a stream has to last until the log takes it for one that is heard again.
+	goesWell = 10 * time.Second
 )
 
-// A Publisher gives data to whoever has subscribed to them in the same program. The program makes it with
-// [Program.Publisher], and the component gets it when it is made. The zero Publisher reaches nobody: take it for a test
-// of the component alone.
-type Publisher[Data proto.Message] struct{ to *publication[Data] }
-
-// Publish gives each subscriber a copy of data, and does not wait until any of them has done anything with it:
+// Subscribe asks a neighbour what one of its methods streams, and lets receive get each message, for as long as the program
+// runs. Whether the neighbour lives in this program or in another one, only the way to it says:
 //
-//	if err := tx.Commit(ctx); err != nil {
-//		return nil, err
-//	}
-//	s.returned.Publish(ctx, returned)
+//	toBooks := booksv1.NewBooksServiceClient(program.Nearby(books)) // or the client that At gives
+//	err := program.Subscribe(ctx, toBooks.WatchReturns, &booksv1.WatchReturnsRequest{}, letters.Returned)
 //
-// What one goroutine publishes comes in its order. A subscriber may have 1000 messages before it. When one has as many,
-// Publish waits for a place, for a second at most and no longer than ctx lasts. All the others have the data before that.
-// Without a place they are lost for that one, and the log says so. When the second has brought none, nobody waits for that
-// subscriber again until it has a place. An end of ctx alone loses nothing.
+// A client that no program has made is refused. receive gets one message after the other, in nobody's name, and has for each
+// as long as a call may take. An error or a panic is a line in the log, and then the next one comes.
 //
-// Nothing is kept: a program that is killed loses what was not done yet. What must not be lost belongs into a database of
-// the application.
-func (p Publisher[Data]) Publish(ctx context.Context, data Data) {
-	if p.to == nil {
-		return
-	}
-	trace, _ := TraceOf(ctx)
-	var full []func()
-	for _, one := range p.to.subscribers() {
-		its := proto.CloneOf(data)
-		waiting := published{trace, func(ctx context.Context) error { return one.receive(ctx, its) }}
-		if !one.begins(waiting) {
-			full = append(full, func() { one.waits(ctx, waiting) })
-		}
-	}
-	var all sync.WaitGroup
-	for _, waits := range full {
-		all.Go(waits)
-	}
-	all.Wait()
-}
-
-// Publisher gives what a component of this program publishes these messages with. It is given before anybody can
-// subscribe to them:
+// To a neighbour in this program Subscribe comes back when it listens, or with the error when the method refuses. It does not
+// wait for one in another program. Every address that the name of that one has is heard, each over a connection of its own,
+// and looked for every 5 seconds: give a name whose addresses are the copies themselves, such as that of a headless service
+// of Kubernetes. Behind one address for all of them it hears one.
 //
-//	returned, err := program.Publisher[*booksv1.ReturnedBook]()
-//	shelf := books.NewShelf(returned)
-//
-// It gives an error when it was given already: a message has one publisher in a program.
-func (p *Program) Publisher[Data proto.Message]() (Publisher[Data], error) {
-	kind, name := reflect.TypeFor[Data](), ""
-	if kind.Kind() != reflect.Pointer {
-		return Publisher[Data]{}, fmt.Errorf("a publisher is one of a message, such as *booksv1.ReturnedBook, and %s is none", kind)
-	}
-	name = nameOfData[Data]()
-	publication := &publication[Data]{}
-	if !p.subscriptions.add(kind, publication) {
-		return Publisher[Data]{}, fmt.Errorf("%s has a publisher already: who subscribes names one neighbour, and would get what another one publishes", name)
-	}
-	return Publisher[Data]{publication}, nil
-}
-
-// Subscribe lets receive get what a neighbour in this program publishes from now on. The neighbour is named by the way to
-// it, which [Program.Nearby] gives:
-//
-//	err = program.Subscribe(toBooks, letters.Returned)
-//
-// It gets one message after the other, each once, and beside all calls: in nobody's name, and for as long as a call may
-// take. An error or a panic is a line in the log, and then the next one comes. [Program.Serve] ends when it has done all
-// that was published.
-//
-// Whether that neighbour is the one that publishes them nobody checks: name the right one, for it will matter when the
-// two live in two programs.
-//
-// It gives an error when the neighbour is not in this program, which is not built yet, or when nobody publishes this
-// message.
-func (p *Program) Subscribe[Data proto.Message](publishes *connect.Client, receive func(context.Context, Data) error) error {
-	kind := reflect.TypeFor[Data]()
-	if kind.Kind() != reflect.Pointer {
-		return fmt.Errorf("one subscribes to a message, such as *booksv1.ReturnedBook, and %s is none", kind)
-	}
-	name := nameOfData[Data]()
-	if receive == nil {
-		return fmt.Errorf("no function is given that gets %s", name)
-	}
-	if !p.subscriptions.nearby.has(publishes) {
-		return fmt.Errorf("nobody can subscribe to %s of a neighbour in another program yet: only to that of one in this program, to which Nearby gives the way", name)
-	}
-	to, is := p.subscriptions.of(kind).(*publication[Data])
-	if !is {
-		return fmt.Errorf("nobody in this program publishes %s: ask for its Publisher before you subscribe", name)
-	}
-	its := &queue{program: p, delivery: Delivery{Data: name, Subscriber: nameOf(receive)}, waiting: make(chan published, toDo)}
-	p.subscriptions.hasQueue(its)
-	to.add(subscriber[Data]{its, receive})
-	return nil
-}
-
-// Delivered waits until the subscribers of this program have done all that was published, also by one of them meanwhile,
-// or until ctx ends, and then the error says how much is left. [Program.Serve] does it by itself. It is for a test, and for
-// a server of the application's own, when its calls have ended.
-func (p *Program) Delivered(ctx context.Context) error {
-	defer p.subscriptions.tellsTheRest()
-	if noneLeft(ctx, &p.subscriptions.undone) {
-		return nil
-	}
-	return fmt.Errorf("subscribers have not done everything that was published: %d messages are left: %w", p.subscriptions.undone.Load(), ctx.Err())
-}
-
-func nameOfData[Data proto.Message]() string {
+// A stream that ends with an error is asked for again after about a second, and what was published meanwhile is missing. One
+// that the method ends by itself is over. ctx goes along with the question, as the token of the program in it does. Its end
+// ends nothing: [Program.Serve] and [Program.Finish] do, when all that was published in this program is done.
+func (p *Program) Subscribe[Question, Data proto.Message, Answers interface {
+	Receive() (Data, error)
+	Close() error
+}](ctx context.Context, asks func(context.Context, Question) (Answers, error), question Question, receive func(context.Context, Data) error) error {
 	var none Data
-	return string(none.ProtoReflect().Descriptor().FullName())
-}
-
-// nameOf gives the function its name in the code, so that the log can say who has subscribed.
-func nameOf(function any) string {
-	return strings.TrimSuffix(runtime.FuncForPC(reflect.ValueOf(function).Pointer()).Name(), "-fm")
-}
-
-// subscriptions are all those of a program.
-type subscriptions struct {
-	mu sync.Mutex
-	// published has a publication for each message that somebody publishes, by the type of the message.
-	published map[reflect.Type]any
-	queues    []*queue
-	nearby    *ways
-	// undone counts what was published and is not done yet, for each subscriber.
-	undone atomic.Int64
-}
-
-func newSubscriptions() *subscriptions {
-	return &subscriptions{published: map[reflect.Type]any{}, nearby: &ways{all: map[weak.Pointer[connect.Client]]struct{}{}}}
-}
-
-func (s *subscriptions) add(kind reflect.Type, publication any) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, has := s.published[kind]; has {
-		return false
+	// Two copies may be asked at the same moment, and connect-go writes into what the context has for a call.
+	var headers map[string][]string
+	if info, has := connect.CallInfoForClientContext(ctx); has {
+		headers = maps.Collect(info.RequestHeader().All())
 	}
-	s.published[kind] = publication
-	return true
-}
-
-func (s *subscriptions) of(kind reflect.Type) any {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.published[kind]
-}
-
-func (s *subscriptions) hasQueue(one *queue) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.queues = append(s.queues, one)
-}
-
-// tellsTheRest lets the log hear now of what it would hear in a while: the program ends, or somebody looks.
-func (s *subscriptions) tellsTheRest() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, one := range s.queues {
-		one.mu.Lock()
-		lost, isMore := one.rest()
-		one.mu.Unlock()
-		if isMore {
-			one.hasLost(context.Background(), lost)
+	its := &subscription{program: p, delivery: Delivery{Data: string(none.ProtoReflect().Descriptor().FullName()), Subscriber: nameOf(receive)}}
+	its.asks = func(ctx context.Context, one *hearing) error {
+		one.gets = func(message proto.Message) {
+			// All others who listen have the same one, and this one may change its own.
+			data, _ := none.ProtoReflect().New().Interface().(Data)
+			proto.Merge(data, message)
+			its.does(p.ends.publishing, func(ctx context.Context) error { return receive(ctx, data) })
+		}
+		ctx, info := connect.NewClientContext(context.WithValue(ctx, hearsKey{}, one))
+		for name, values := range headers {
+			info.RequestHeader().SetValues(name, values)
+		}
+		answers, err := asks(ctx, question)
+		if !one.isOurs {
+			if err == nil {
+				_ = answers.Close()
+			}
+			return errStranger
+		}
+		if err != nil {
+			return err
+		}
+		defer func() { _ = answers.Close() }()
+		for {
+			data, err := answers.Receive()
+			if err != nil {
+				return err
+			}
+			its.does(p.ends.hearing, func(ctx context.Context) error { return receive(ctx, data) })
 		}
 	}
+	lasting, end := context.WithCancel(context.WithoutCancel(ctx))
+	context.AfterFunc(p.ends.publishing, end)
+	said := make(chan error, 1)
+	go its.hears(lasting, &hearing{said: said})
+	return <-said
 }
 
-// ways are those to the components of a program, for as long as somebody has them.
-type ways struct {
-	mu  sync.Mutex
-	all map[weak.Pointer[connect.Client]]struct{}
-}
-
-// add keeps neither the way nor the program in the memory: a subscriber may have the way, and the program the subscriber.
-func (w *ways) add(client *connect.Client) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	way := weak.Make(client)
-	w.all[way] = struct{}{}
-	runtime.AddCleanup(client, w.goes, way)
-}
-
-func (w *ways) goes(way weak.Pointer[connect.Client]) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	delete(w.all, way)
-}
-
-func (w *ways) has(client *connect.Client) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	_, is := w.all[weak.Make(client)]
-	return is && client != nil
-}
-
-// A publication is one message of a program, and who has subscribed to it.
-type publication[Data proto.Message] struct {
-	mu sync.Mutex
-	to []subscriber[Data]
-}
-
-func (p *publication[Data]) add(one subscriber[Data]) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// Somebody may go through those that there are.
-	p.to = append(slices.Clip(p.to), one)
-}
-
-func (p *publication[Data]) subscribers() []subscriber[Data] {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.to
-}
-
-type subscriber[Data proto.Message] struct {
-	*queue
-
-	receive func(context.Context, Data) error
-}
-
-// published is one message for one subscriber: the place of whoever has published it in the chain of calls, and what is to
-// be done with it.
-type published struct {
-	trace Trace
-	work  func(context.Context) error
-}
-
-// A queue is what one subscriber has before it. It has a goroutine only while there is something.
-type queue struct {
+// A subscription is one of this program to one method.
+type subscription struct {
 	program  *Program
 	delivery Delivery
-	waiting  chan published
-	// left counts what is in the queue, with the one that is at work.
-	left atomic.Int64
-	// isStuck is so from when somebody has waited for a place in vain until there is one again.
-	isStuck atomic.Bool
-
-	mu sync.Mutex
-	// warned is when the log heard last that somebody waits for a place.
-	warned time.Time
-	// lost counts the messages that had no place, and told those of which the log has heard. While isTelling is so, it
-	// hears of the next ones in a while.
-	lost, told int64
-	isTelling  bool
+	// asks the neighbour, and comes back with the end of its stream.
+	asks func(context.Context, *hearing) error
 }
 
-// begins puts this into the queue when there is a place, and asks nothing else: whoever has published may have gone.
-func (q *queue) begins(one published) bool {
-	// Somebody who waits for all to be done sees at no moment that nothing is left.
-	q.program.places.atWork.Add(1)
-	q.program.subscriptions.undone.Add(1)
-	return q.takes(one)
+// A hearing is what a subscription has of its neighbour: of the one in this program, or of one copy of it at an address.
+type hearing struct {
+	// ip is the address, and "" in this program.
+	ip string
+	// isOurs is so when the way to the neighbour is one that a program has made.
+	isOurs bool
+	// where is the name of a neighbour in another program, which only the way to it knows.
+	where string
+	// toBegin is how long the copy may take to begin its answer.
+	toBegin time.Duration
+	// gets hands a message over in this program, past the stream of connect-go.
+	gets func(proto.Message)
+	// said hears once that the stream has begun, or why not.
+	said chan error
+	// isHeard is so while the stream lasts.
+	isHeard atomic.Bool
+	// end ends it.
+	end context.CancelFunc
 }
 
-func (q *queue) takes(one published) bool {
+type hearsKey struct{}
+
+// begins is told when the neighbour has begun its answer.
+func (h *hearing) begins() {
+	if h != nil {
+		h.isHeard.Store(true)
+		h.says(nil)
+	}
+}
+
+func (h *hearing) says(why error) {
 	select {
-	case q.waiting <- one:
-		q.has()
-		return true
+	case h.said <- why:
 	default:
+	}
+}
+
+var (
+	errElsewhere = errors.New("the neighbour lives in another program")
+	errStranger  = connect.NewError(connect.CodeFailedPrecondition, "Whoever subscribes needs a client that Nearby or At of a program has given.")
+)
+
+// asksWhere finds out the name of a neighbour in another program, and whether it can stream there: over MCP it cannot.
+func (h *hearing) asksWhere(ctx context.Context, spec connect.Spec, name string, next connect.ClientFunc) (connect.ClientStream, error) {
+	way, err := next(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	// Nothing has gone out.
+	_ = way.Close()
+	h.where = name
+	return nil, errElsewhere
+}
+
+// hears asks the neighbour again and again, until ctx ends or the method ends its stream by itself.
+func (s *subscription) hears(ctx context.Context, one *hearing) {
+	known := ""
+	for isFirst := true; ; isFirst = false {
+		asked := time.Now()
+		isBack := time.AfterFunc(goesWell, func() {
+			if one.isHeard.Load() && !isFirst {
+				s.line(ctx, slog.LevelInfo, "the neighbour is heard again", "address", one.ip)
+			}
+		})
+		why := s.asks(ctx, one)
+		isBack.Stop()
+		wasHeard := one.isHeard.Swap(false)
+		switch {
+		case one.where != "" && one.ip == "":
+			one.says(nil)
+			s.looks(ctx, one.where)
+			return
+		case isFirst && !wasHeard && one.ip == "" && !errors.Is(why, io.EOF) && connect.CodeOf(why) != connect.CodeUnavailable:
+			// What may pass is tried again, as it is when the neighbour lives elsewhere.
+			one.says(why)
+			return
+		}
+		one.says(nil)
+		if errors.Is(why, io.EOF) || ctx.Err() != nil || s.program.ends.publishing.Err() != nil {
+			return
+		}
+		said := saidOf(why)
+		if words := fmt.Sprint(said...); words != known || time.Since(asked) > goesWell {
+			known = words
+			s.line(ctx, slog.LevelWarn, "a neighbour is not heard, and is asked again", append(said, "address", one.ip)...)
+		}
+		// Not all of them at the same moment, when a neighbour comes back.
+		if sleeps(ctx, again/2+rand.N(again)) { //nolint:gosec // It is no secret.
+			return
+		}
+	}
+}
+
+// sleeps tells whether ctx has ended meanwhile.
+func sleeps(ctx context.Context, most time.Duration) (isOver bool) {
+	select {
+	case <-ctx.Done():
+		return true
+	case <-time.After(most):
 		return false
 	}
 }
 
-// has lets a goroutine begin when none is at work.
-func (q *queue) has() {
-	q.isStuck.Store(false)
-	if q.left.Add(1) == 1 {
-		go q.next()
-	}
-}
-
-// waits for a place, in turn with all others who do. Without one this is lost for the one subscriber.
-func (q *queue) waits(ctx context.Context, one published) {
-	if !q.isStuck.Load() {
-		q.warns(ctx)
-		enough := time.NewTimer(forAPlace)
-		defer enough.Stop()
-		select {
-		case q.waiting <- one:
-			q.has()
-			return
-		case <-enough.C:
-			q.isStuck.Store(true)
-		case <-ctx.Done():
+// looks hears each copy of a neighbour that its name gives the address of.
+func (s *subscription) looks(ctx context.Context, name string) {
+	ctx, end := context.WithCancel(ctx)
+	defer context.AfterFunc(s.program.ends.hearing, end)()
+	defer end()
+	copies, known := map[string]*hearing{}, ""
+	for {
+		found, err := addressesOf(ctx, name)
+		if err != nil && err.Error() != known && ctx.Err() == nil {
+			s.line(ctx, slog.LevelWarn, "a neighbour is not found, and is looked for again", "name", name, "why", err.Error())
 		}
-		// The place may have come at the same moment.
-		if q.takes(one) {
+		known = fmt.Sprint(err)
+		for _, ip := range found {
+			if copies[ip] == nil {
+				own, end := context.WithCancel(ctx)
+				copies[ip] = &hearing{ip: ip, end: end, toBegin: s.program.bounds.atMost}
+				s.line(ctx, slog.LevelInfo, "a neighbour is asked", "name", name, "address", ip)
+				go s.hears(own, copies[ip])
+			}
+		}
+		for ip, one := range copies {
+			// One that is heard may still have something to say when its name is gone.
+			if !slices.Contains(found, ip) && !one.isHeard.Load() {
+				one.end()
+				delete(copies, ip)
+			}
+		}
+		if sleeps(ctx, lookEvery) {
 			return
 		}
 	}
-	q.loses(ctx)
-	q.isDone()
 }
 
-// warns says, and not more often than the log wants to hear it, that somebody waits.
-func (q *queue) warns(ctx context.Context) {
-	q.mu.Lock()
-	isNews := time.Since(q.warned) >= aLine
-	if isNews {
-		q.warned = time.Now()
+// addressesOf gives the addresses of one kind, those of IPv4 when there are any: a copy that has one of each would be heard
+// twice.
+func addressesOf(ctx context.Context, name string) ([]string, error) {
+	found, err := net.DefaultResolver.LookupHost(ctx, name)
+	isOld := func(one string) bool { return net.ParseIP(one).To4() != nil }
+	if slices.ContainsFunc(found, isOld) {
+		found = slices.DeleteFunc(found, func(one string) bool { return !isOld(one) })
 	}
-	q.mu.Unlock()
-	if isNews {
-		q.line(ctx, slog.LevelWarn, "the queue of a subscriber is full, and whoever publishes waits")
-	}
+	return found, err
 }
 
-// loses counts one more. The log hears of the first at once, and then of all together that come within a while.
-func (q *queue) loses(ctx context.Context) {
-	q.mu.Lock()
-	q.lost++
-	isFirst := !q.isTelling
-	q.isTelling = true
-	q.mu.Unlock()
-	if isFirst {
-		q.tells(ctx)
+// eachCopy sends the question of a subscription to the copy of the neighbour that it is for, over a connection of its own.
+type eachCopy struct{ *http.Transport }
+
+func (e eachCopy) RoundTrip(request *http.Request) (*http.Response, error) {
+	one, _ := request.Context().Value(hearsKey{}).(*hearing)
+	if one == nil {
+		return e.Transport.RoundTrip(request)
 	}
+	own := e.Clone()
+	own.DisableKeepAlives = true
+	own.ResponseHeaderTimeout = one.toBegin
+	own.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		return reach(ctx, network, net.JoinHostPort(one.ip, port))
+	}
+	answer, err := own.RoundTrip(request)
+	if err == nil {
+		one.begins()
+	}
+	return answer, err
 }
 
-// tells lets the log hear of those that it does not know yet, and looks again in a while, until there are none.
-func (q *queue) tells(ctx context.Context) {
-	q.mu.Lock()
-	lost, isMore := q.rest()
-	q.isTelling = isMore
-	q.mu.Unlock()
-	if !isMore {
+// does one, in nobody's name, unless it has come after this has ended: then the program waits for what was there before.
+func (s *subscription) does(until context.Context, work func(context.Context) error) {
+	s.program.places.atWork.Add(1)
+	defer s.program.places.atWork.Add(-1)
+	if until.Err() != nil {
 		return
 	}
-	q.hasLost(ctx, lost)
-	time.AfterFunc(aLine, func() { q.tells(context.Background()) })
-}
-
-// rest gives how many were lost, and whether the log does not know it yet. Whoever asks holds mu.
-func (q *queue) rest() (lost int64, isMore bool) {
-	isMore = q.lost > q.told
-	q.told = q.lost
-	return q.lost, isMore
-}
-
-func (q *queue) hasLost(ctx context.Context, all int64) {
-	q.line(ctx, slog.LevelError, "a subscriber has lost data: its queue is full", "lost", all)
-}
-
-func (q *queue) isDone() {
-	q.program.subscriptions.undone.Add(-1)
-	q.program.places.atWork.Add(-1)
-}
-
-// next lets the subscriber do one, and another goroutine the one behind it: the subscriber may end this one, as a test does
-// that fails there.
-func (q *queue) next() {
-	defer func() {
-		q.isDone()
-		if q.left.Add(-1) > 0 {
-			go q.next()
-		}
-	}()
-	q.does(<-q.waiting)
-}
-
-// does one, in nobody's name. Only the place in the chain of calls is that of whoever has published it.
-func (q *queue) does(one published) {
-	ctx := context.Background()
-	if one.trace != (Trace{}) {
-		ctx = WithTrace(ctx, one.trace)
-	}
-	ctx, end := context.WithTimeout(ctx, q.program.bounds.atMost)
+	ctx, end := context.WithTimeout(context.Background(), s.program.bounds.atMost)
 	defer end()
 	var followers []func(End)
-	for _, extension := range q.program.extensions {
+	for _, extension := range s.program.extensions {
 		// Nobody tries it again, so one that breaks keeps nothing from the subscriber.
-		_ = q.orBroke(ctx, func() error {
-			its := q.delivery
+		_ = s.orBroke(ctx, func() error {
+			its := s.delivery
 			followed, ended := extension.FollowDelivery(ctx, &its)
 			if ended != nil {
 				followers = append(followers, ended)
@@ -412,44 +298,37 @@ func (q *queue) does(one published) {
 			return nil
 		})
 	}
-	said := q.orBroke(ctx, func() error { return q.inTime(ctx, one.work) })
+	late := time.AfterFunc(s.program.bounds.atMost+aWhile, func() {
+		// Go stops none.
+		s.line(ctx, slog.LevelWarn, "the work of a subscriber goes on after its time")
+	})
+	said := s.orBroke(ctx, func() error { return work(ctx) })
+	late.Stop()
 	if said != nil {
-		q.line(ctx, slog.LevelError, "a subscriber did not do its work", saidOf(said)...)
+		s.line(ctx, slog.LevelError, "a subscriber did not do its work", saidOf(said)...)
 	}
 	for _, ended := range slices.Backward(followers) {
-		_ = q.orBroke(ctx, func() error { ended(End{Err: named(said)}); return nil })
+		_ = s.orBroke(ctx, func() error { ended(End{Err: named(said)}); return nil })
 	}
 }
 
-// inTime says in the log when the work takes too long: Go stops none.
-func (q *queue) inTime(ctx context.Context, work func(context.Context) error) error {
-	done := make(chan struct{})
-	defer close(done)
-	defer context.AfterFunc(ctx, func() {
-		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return
-		}
-		select {
-		case <-done:
-		case <-time.After(aWhile):
-			q.line(ctx, slog.LevelWarn, "the work of a subscriber goes on after its time")
-		}
-	})()
-	return work(ctx)
-}
-
-func (q *queue) orBroke(ctx context.Context, do func() error) (err error) {
+func (s *subscription) orBroke(ctx context.Context, do func() error) (err error) {
 	defer func() {
 		if recover() != nil {
-			logPanic(ctx, "data", q.delivery.Data)
+			logPanic(ctx, "data", s.delivery.Data)
 			err = connect.NewError(connect.CodeInternal, "The subscriber broke.")
 		}
 	}()
 	return do()
 }
 
-func (q *queue) line(ctx context.Context, level slog.Level, says string, more ...any) {
-	slog.Log(ctx, level, says, append([]any{"part", "unisono/subscribe", "data", q.delivery.Data, "subscriber", q.delivery.Subscriber}, more...)...)
+func (s *subscription) line(ctx context.Context, level slog.Level, says string, more ...any) {
+	slog.Log(ctx, level, says, append([]any{"part", "unisono/subscribe", "data", s.delivery.Data, "subscriber", s.delivery.Subscriber}, more...)...)
+}
+
+// nameOf gives the function its name in the code, so that the log can say who has subscribed.
+func nameOf(function any) string {
+	return strings.TrimSuffix(runtime.FuncForPC(reflect.ValueOf(function).Pointer()).Name(), "-fm")
 }
 
 // saidOf is what the log may say of an error: of one of Connect its code and its name, of another one the types, and never
@@ -460,4 +339,36 @@ func saidOf(why error) []any {
 		return []any{"types", typesOf(why)}
 	}
 	return append([]any{"code", said.Code().String(), "name", ProblemName(why)}, unreached(why)...)
+}
+
+// ends are the two moments at the end of a program.
+type ends struct {
+	// hearing ends first: nothing more comes from other programs. publishing ends when all is done that was published.
+	hearing, publishing       context.Context //nolint:containedctx // They live as long as the program.
+	endHearing, endPublishing context.CancelFunc
+}
+
+func newEnds() (its ends) {
+	its.hearing, its.endHearing = context.WithCancel(context.Background())
+	its.publishing, its.endPublishing = context.WithCancel(context.Background())
+	return its
+}
+
+// Finish ends the subscriptions of the program and the streams of its methods: first nothing more comes from other programs,
+// then the subscribers do all that was published in this one, also by one of them meanwhile, and then whoever listens from
+// outside gets the rest and the end. It gives an error when ctx ends before that, which says what is left.
+//
+// [Program.Serve] does it by itself. It is for a test, and for a program that has a server of its own:
+//
+//	server.RegisterOnShutdown(func() { _ = program.Finish(ctx) })
+func (p *Program) Finish(ctx context.Context) error {
+	p.ends.endHearing()
+	isDone := noneLeft(ctx, &p.places.atWork)
+	// What is left now is thrown away with the end of the streams.
+	left := p.places.atWork.Load()
+	p.ends.endPublishing()
+	if noneLeft(ctx, &p.streams.calls) && isDone {
+		return nil
+	}
+	return fmt.Errorf("%d calls and messages are not done, and %d streams go on: %w", left, p.streams.calls.Load(), ctx.Err())
 }

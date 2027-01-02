@@ -1,8 +1,9 @@
-// The whole library as one program. Only what is for readers is open; the copies are there for the loans alone. The letters
-// have subscribed to the books and to the loans.
+// The whole library as one program. Only what is for readers is open: the copies are there for the loans alone, and what is
+// lent for the letters, which have subscribed to it and to the books that come back.
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"os"
@@ -23,15 +24,7 @@ var postTakes = flag.Int64("post-takes", 0, "how many `milliseconds` the post ta
 func main() { os.Exit(programs.Run("library", start)) }
 
 func start(program *unisono.Program) ([]*unisono.Component, error) {
-	returned, err := program.Publisher[*booksv1.ReturnedBook]()
-	if err != nil {
-		return nil, err
-	}
-	lent, err := program.Publisher[*loansv1.NewLoan]()
-	if err != nil {
-		return nil, err
-	}
-	shelf := books.NewShelf(returned)
+	shelf := books.NewShelf(program.Publisher[*booksv1.ReturnedBook]())
 	readers, err := program.Component(shelf.Books)
 	if err != nil {
 		return nil, err
@@ -44,18 +37,27 @@ func start(program *unisono.Program) ([]*unisono.Component, error) {
 	if err != nil {
 		return nil, err
 	}
-	desk, err := program.Component(loans.NewDesk(program.Nearby(copies), lent).Loans)
+	desk := loans.NewDesk(program.Nearby(copies), program.Publisher[*loansv1.NewLoan]())
+	lends, err := program.Component(desk.Loans)
 	if err != nil {
 		return nil, err
 	}
-	toBooks, toLoans := program.Nearby(readers), program.Nearby(desk)
-	writes := letters.New(toBooks, time.Duration(*postTakes)*time.Millisecond)
+	news, err := program.Component(desk.News)
+	if err != nil {
+		return nil, err
+	}
+	toBooks, toNews := booksv1.NewBooksServiceClient(program.Nearby(readers)), loansv1.NewLoanNewsServiceClient(program.Nearby(news))
+	writes := letters.New(program.Nearby(readers), time.Duration(*postTakes)*time.Millisecond)
 	post, err := program.Component(writes.Letters)
 	if err != nil {
 		return nil, err
 	}
-	if err := errors.Join(program.Subscribe(toBooks, writes.Returned), program.Subscribe(toLoans, writes.Lent)); err != nil {
+	ctx := context.Background()
+	if err := errors.Join(
+		program.Subscribe(ctx, toBooks.WatchReturns, &booksv1.WatchReturnsRequest{}, writes.Returned),
+		program.Subscribe(ctx, toNews.WatchLoans, &loansv1.WatchLoansRequest{}, writes.Lent),
+	); err != nil {
 		return nil, err
 	}
-	return []*unisono.Component{readers, orders, desk, post}, nil
+	return []*unisono.Component{readers, orders, lends, post}, nil
 }

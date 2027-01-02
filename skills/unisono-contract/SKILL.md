@@ -24,6 +24,16 @@ The contract comes before the code. Whoever leads the work agrees to it first, b
 - **That its work goes on after the answer,** when it is a tool for agents, such as an order that a person has to approve. Then there are two methods, as in [orders.proto](../../example/books/api/proto/library/books/v1/orders.proto): `(unisono.mcp.v1.goes_on_in)` at the one that begins names the one that tells how the work stands, and `(unisono.mcp.v1.goes_on)` marks each state in which it goes on. An agent then hears of the end by itself. The second method still answers when the work has ended, at least for an hour. How a component does long work with other components, its author decides.
 - **That it tells what has happened,** so that an agent hears of it by itself, also of what it has not begun: [an event](#an-event).
 
+## A stream
+
+A method that others subscribe to answers with one: `rpc WatchReturns(WatchReturnsRequest) returns (stream WatchReturnsResponse)`, as in [books.proto](../../example/books/api/proto/library/books/v1/books.proto). It is for components and other programs, and no agent hears it.
+
+- **Its comment says what whoever listens has missed:** whether it begins with how things stand, or only tells what comes, and which method gives the rest.
+- **It only tells.** It ends in the middle of its work when whoever listens goes, so what changes something is a method of its own.
+- **It says when it ends by itself,** if it does, such as when the order is decided: then nobody asks again.
+- **Who may hear it is said as for any method,** and looked at only when it begins. What only some may know stands in a service of its own, which the program does not open when only its own components need it.
+- **Its message holds what the others need, and a number instead of what is large.** Each of them gets every message, and up to 10 000 wait for one that is slow.
+
 ## An event
 
 So a contract describes an event for agents, when its author wants one. A person tells their agent what they care about, the agent subscribes, and hears of it by itself.

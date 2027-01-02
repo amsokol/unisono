@@ -32,7 +32,8 @@ type Method struct {
 	service protoreflect.FullName
 	options *descriptorpb.MethodOptions
 	input   protoreflect.MessageType
-	output  protoreflect.FullName
+	output  protoreflect.MessageType
+	streams bool
 }
 
 // Options are what the contract says of it: `proto.GetExtension(method.Options(), authv1.E_Callers)`.
@@ -41,6 +42,9 @@ func (m *Method) Options() *descriptorpb.MethodOptions { return m.options }
 
 // Input describes what the method takes, for an extension whose option names a field of it.
 func (m *Method) Input() protoreflect.MessageDescriptor { return m.input.Descriptor() }
+
+// Streams tells whether the method answers with a stream of messages, for an extension that cannot stand around one.
+func (m *Method) Streams() bool { return m.streams }
 
 // methods are those of all contracts of a program, by their paths.
 type methods map[string]*Method
@@ -184,7 +188,8 @@ func (r *reader) methods() ([]*Method, error) {
 func (r *reader) method(described protoreflect.MethodDescriptor) (*Method, error) {
 	service := described.Parent().FullName()
 	method := &Method{Path: fmt.Sprintf("/%s/%s", service, described.Name()), service: service}
-	method.input, method.output = typeOf(described.Input()), described.Output().FullName()
+	method.input, method.output = typeOf(described.Input()), typeOf(described.Output())
+	method.streams = described.IsStreamingServer()
 	if err := r.at(method.Path, described); err != nil {
 		return nil, err
 	}

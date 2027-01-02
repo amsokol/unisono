@@ -37,7 +37,7 @@ use crate::{
     panic::Panics,
     places::{Places, too_late},
     problem::{Around, Problems, of_an_extension},
-    subscribe::Subscriptions,
+    serve::Ends,
     visible::Asks,
     waits,
     work::Work,
@@ -103,21 +103,6 @@ pub enum StartError {
     /// A program has chosen two ways to a neighbour that are not there at once.
     #[error("{0} and {1} do not go together: take one of them away")]
     TwoWays(&'static str, &'static str),
-    /// Two components of a program publish the same message.
-    #[error(
-        "{0} has a publisher already: who subscribes names one neighbour, and would get what another \
-         one publishes"
-    )]
-    TwoPublishers(&'static str),
-    /// A component subscribes to what nobody publishes.
-    #[error("Nobody in this program publishes {0}: ask for its publisher before you subscribe")]
-    NobodyPublishes(&'static str),
-    /// A component subscribes to one of another program.
-    #[error(
-        "Nobody can subscribe to {0} of a neighbour in another program yet: only to that of one in \
-         this program, to which nearby gives the way"
-    )]
-    SubscribesElsewhere(&'static str),
     /// The methods cannot be tools or events of MCP.
     #[error(transparent)]
     Tool(#[from] ToolError),
@@ -133,7 +118,7 @@ pub struct Program {
     mcp: Arc<str>,
     pub(crate) places: Places,
     pub(crate) bounds: Bounds,
-    pub(crate) subscriptions: Arc<Subscriptions>,
+    pub(crate) ends: Arc<Ends>,
 }
 
 /// A component that is ready to answer.
@@ -186,7 +171,7 @@ impl Program {
             mcp: MCP.into(),
             places: Places::default(),
             bounds: Bounds::default(),
-            subscriptions: Arc::default(),
+            ends: Arc::default(),
         })
     }
 
@@ -209,6 +194,9 @@ impl Program {
     /// [`Self::with_time_to_wait`] has it, and are then told to try again later. A call over MCP may
     /// take a hundred times the memory of its [largest message](Self::with_largest_message_over_mcp),
     /// so 100 MB.
+    ///
+    /// A stream to another program takes none of them. Of those there may be 1000 at once, and one more
+    /// is refused, `unavailable`.
     #[must_use]
     pub fn with_calls_at_once(self, most: NonZeroU32) -> Self {
         let places = self.places.with(most);
@@ -225,6 +213,8 @@ impl Program {
     /// A call to a neighbour from a task that no call has begun, such as a job of the night, has
     /// `at_most` too, unless its client says another time by `with_default_timeout`. A longer one
     /// helps only when the neighbour allows it: its program has such a longest time too.
+    ///
+    /// A method that streams has the time of a call to begin its answers. The stream itself has no end.
     ///
     /// # Errors
     ///
@@ -250,11 +240,11 @@ impl Program {
         Self { places, ..self }
     }
 
-    /// Gives the calls that have begun, and then the subscribers, so much time to finish when the program
-    /// stops, instead of 20 seconds. Then they are broken off. Whoever sends only a part of a call, does not take the answer
-    /// or has gone from HTTP/2 without a word holds up the end for up to so long, when no proxy keeps
-    /// them off. What runs the program, such as Kubernetes or systemd, waits for its end for some time
-    /// too and then kills it: tell it a longer one than this.
+    /// Gives the calls that have begun, the subscribers and the streams so much time to finish when the
+    /// program stops, instead of 20 seconds. Then they are broken off. Whoever sends only a part of a call,
+    /// does not take the answer or has gone from HTTP/2 without a word holds up the end for up to so long,
+    /// when no proxy keeps them off. What runs the program, such as Kubernetes or systemd, waits for its end
+    /// for some time too and then kills it: tell it a longer one than this.
     #[must_use]
     pub fn with_time_to_finish(mut self, most: Duration) -> Self {
         self.bounds.to_finish = bounds::time(most);
@@ -343,6 +333,8 @@ impl Program {
             extensions: Arc::clone(extensions),
             usually,
             parts: self.bounds.parts(),
+            places: self.places.clone(),
+            stops: self.ends.publishing.clone(),
         };
         let times = DeadlinePolicy::new().with_default_timeout(usually);
         let sizes = Limits::default()

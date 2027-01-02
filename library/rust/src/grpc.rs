@@ -12,6 +12,7 @@ use http::{
     HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode,
     header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, TE},
 };
+use http_body::Frame;
 use http_body_util::{BodyExt as _, Full, LengthLimitError, Limited};
 
 use crate::{
@@ -23,6 +24,11 @@ use crate::{
 
 const ENCODING: HeaderName = HeaderName::from_static("grpc-encoding");
 pub(crate) const ACCEPTS: HeaderName = HeaderName::from_static("grpc-accept-encoding");
+/// What Connect says of the messages of a stream. Of a single one HTTP says it.
+pub(crate) const ENCODING_OF_A_STREAM: HeaderName =
+    HeaderName::from_static("connect-content-encoding");
+pub(crate) const ACCEPTS_IN_A_STREAM: HeaderName =
+    HeaderName::from_static("connect-accept-encoding");
 
 /// Carries the calls of a client of Connect over gRPC. That of connect-rust for gRPC makes some
 /// errors by itself, such as that of an answer that is too large, and nobody could tell them from
@@ -50,14 +56,13 @@ impl OverGrpc {
         let (form, over_grpc) = match form {
             Some(b"application/proto") => ("application/proto", "application/grpc+proto"),
             Some(b"application/json") => ("application/json", "application/grpc+json"),
+            Some(b"application/connect+proto") => return self.stream(request).await,
             // The program has given its client another form than the neighbour had for it.
             _ => return self.below.send(request).await,
         };
         let (mut parts, body) = request.into_parts();
         let message = packed(&mut parts.headers, body.collect().await?.to_bytes())?;
-        let said = HeaderValue::from_static;
-        parts.headers.insert(CONTENT_TYPE, said(over_grpc));
-        parts.headers.insert(TE, said("trailers"));
+        goes_over_grpc(&mut parts.headers, over_grpc);
         let request = Request::from_parts(parts, full_body(message));
 
         let (mut parts, body) = self.below.send(request).await?.into_parts();
@@ -77,18 +82,69 @@ impl OverGrpc {
             parts.headers.insert(CONTENT_ENCODING, encoding);
         }
         parts.headers.remove(CONTENT_LENGTH);
-        parts.headers.insert(CONTENT_TYPE, said(form));
+        parts
+            .headers
+            .insert(CONTENT_TYPE, HeaderValue::from_static(form));
         let body = Full::new(message.data).map_err(Into::into).boxed_unsync();
+        Ok(Response::from_parts(parts, body))
+    }
+
+    /// Carries a call whose answers are a stream. Each message looks the same in both, and only the last
+    /// word of it is another one.
+    async fn stream(self, request: Request<ClientBody>) -> Result<Response<Body>, ConnectError> {
+        let (mut parts, body) = request.into_parts();
+        for (of_connect, of_grpc) in [
+            (ENCODING_OF_A_STREAM, ENCODING),
+            (ACCEPTS_IN_A_STREAM, ACCEPTS),
+        ] {
+            if let Some(said) = parts.headers.remove(of_connect) {
+                parts.headers.insert(of_grpc, said);
+            }
+        }
+        goes_over_grpc(&mut parts.headers, "application/grpc+proto");
+        let request = Request::from_parts(parts, body);
+
+        let (mut parts, body) = self.below.send(request).await?.into_parts();
+        if parts.status == StatusCode::OK {
+            let said = HeaderValue::from_static("application/connect+proto");
+            parts.headers.insert(CONTENT_TYPE, said);
+        }
+        if let Some(encoding) = parts.headers.remove(ENCODING) {
+            parts.headers.insert(ENCODING_OF_A_STREAM, encoding);
+        }
+        // It stands in the head when nothing else comes.
+        let body = if of_grpc(&parts.headers).is_some() {
+            Full::new(last_word(&parts.headers))
+                .map_err(Into::into)
+                .boxed_unsync()
+        } else {
+            let last = |frame: Frame<Bytes>| match frame.into_trailers() {
+                Ok(trailers) => Frame::data(last_word(&trailers)),
+                Err(frame) => frame,
+            };
+            body.map_frame(last).boxed_unsync()
+        };
         Ok(Response::from_parts(parts, body))
     }
 }
 
-/// The message as gRPC has it, and the headers that say it.
-fn packed(headers: &mut HeaderMap, message: Bytes) -> Result<Bytes, ConnectError> {
-    if u32::try_from(message.len()).is_err() {
-        let error = "Over gRPC no message is larger than 4 GiB.";
-        return Err(ConnectError::resource_exhausted(error));
+/// How a stream ends, as Connect says it: <https://connectrpc.com/docs/protocol/#error-end-stream>.
+fn last_word(said: &HeaderMap) -> Bytes {
+    let end = of_grpc(said).unwrap_or_else(|| Err(no_end()));
+    let error = end.err().map(serde_json::to_value);
+    let mut last = serde_json::Map::new();
+    if let Some(Ok(error)) = error {
+        last.insert("error".to_owned(), error);
     }
+    Envelope::end_stream(serde_json::Value::from(last).to_string().into()).encode()
+}
+
+fn no_end() -> ConnectError {
+    ConnectError::internal("The answer does not say how the call has ended.")
+}
+
+/// Says in the head of a call what every one over gRPC says, in place of what one over Connect does.
+fn goes_over_grpc(headers: &mut HeaderMap, form: &'static str) {
     if let Some(time) = waits::said(headers, Protocol::Connect) {
         waits::say_left(headers, Protocol::Grpc, Instant::now() + time);
     }
@@ -98,6 +154,16 @@ fn packed(headers: &mut HeaderMap, message: Bytes) -> Result<Bytes, ConnectError
         CONTENT_LENGTH.as_str(),
     ] {
         headers.remove(of_connect);
+    }
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(form));
+    headers.insert(TE, HeaderValue::from_static("trailers"));
+}
+
+/// The message as gRPC has it, and the headers that say it.
+fn packed(headers: &mut HeaderMap, message: Bytes) -> Result<Bytes, ConnectError> {
+    if u32::try_from(message.len()).is_err() {
+        let error = "Over gRPC no message is larger than 4 GiB.";
+        return Err(ConnectError::resource_exhausted(error));
     }
     if let Some(accepts) = headers.remove(ACCEPT_ENCODING) {
         headers.insert(ACCEPTS, accepts);
@@ -139,10 +205,7 @@ async fn read(
         Some(Err(error)) => return Err(error.with_trailers(trailers)),
         _ if status != StatusCode::OK => return Err(ConnectError::new(code(status), "")),
         Some(Ok(())) => {}
-        None => {
-            let error = "The answer does not say how the call has ended.";
-            return Err(ConnectError::internal(error));
-        }
+        None => return Err(no_end()),
     }
     let mut body = body.to_bytes();
     match Envelope::decode_bytes_with_limit(&mut body, largest)? {
@@ -159,7 +222,6 @@ mod tests {
     use axum::body::Bytes;
     use connectrpc::ErrorCode;
     use futures_util::stream;
-    use http_body::Frame;
     use http_body_util::StreamBody;
 
     use super::*;
@@ -171,6 +233,26 @@ mod tests {
             (HeaderName::from_static(name), value)
         });
         said.collect()
+    }
+
+    /// Else whoever subscribes would take it for the last word, and never ask again.
+    #[test]
+    fn a_stream_says_how_it_ends() {
+        for (trailers, expected) in [
+            (&[("grpc-status", "0"), ("x-more", "1")][..], "{}"),
+            (
+                &[("grpc-status", "5")],
+                r#"{"error":{"code":"not_found","message":""}}"#,
+            ),
+            (
+                &[("x-more", "1")],
+                r#"{"error":{"code":"internal","message":"The answer does not say how the call has ended."}}"#,
+            ),
+        ] {
+            let said = last_word(&headers(trailers));
+            assert_eq!(said[0], 2, "{trailers:?}");
+            assert_eq!(said[5..], *expected.as_bytes(), "{trailers:?}");
+        }
     }
 
     #[tokio::test]
@@ -255,10 +337,13 @@ mod tests {
         ]);
         let message = packed(&mut head, Bytes::from_static(b"ab")).unwrap();
         assert_eq!(message, b"\x01\0\0\0\x02ab".as_slice());
+        goes_over_grpc(&mut head, "application/grpc+proto");
         let expected = [
+            ("content-type", "application/grpc+proto"),
             ("grpc-accept-encoding", "gzip"),
             ("grpc-encoding", "gzip"),
             ("grpc-timeout", "0m"),
+            ("te", "trailers"),
             ("x-more", "1"),
         ];
         assert_eq!(head, headers(&expected));

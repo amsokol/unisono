@@ -44,6 +44,16 @@ service LoansService {
   }
 }
 
+// Which books are lent now, for the other components. It says what people read, so it is a service of its own, which the
+// program opens to nobody: whoever needs it lives in the same one.
+service LoanNewsService {
+  // Each new loan, from now on. What was lent before, or while nobody was connected, is not told.
+  rpc WatchLoans(WatchLoansRequest) returns (stream WatchLoansResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (unisono.auth.v1.callers) = CALLERS_ANYONE;
+  }
+}
+
 // A book that is lent.
 message Loan {
   // The number of the book.
@@ -96,8 +106,13 @@ message ListLoansResponse {
   repeated Loan loans = 1;
 }
 
-// Who has got which book. No method gives it, for it says what people read: the loans publish it to the other
-// components of their program.
+message WatchLoansRequest {}
+
+message WatchLoansResponse {
+  NewLoan lent = 1 [(buf.validate.field).required = true];
+}
+
+// Who has got which book.
 message NewLoan {
   // Who has got it, as their tokens name them.
   string reader = 1 [(buf.validate.field).required = true];

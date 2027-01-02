@@ -18,49 +18,51 @@ import (
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
-// publishes does so in each call, and its subscriber calls it again.
+// publishes does so in each call.
 type publishes struct {
-	booksv1.UnimplementedCopiesServiceHandler
+	logic
 
 	returned unisono.Publisher[*booksv1.ReturnedBook]
 }
 
-func (p publishes) ReturnCopy(ctx context.Context, request *booksv1.ReturnCopyRequest) (*booksv1.ReturnCopyResponse, error) {
-	if request.GetId() != "again" {
-		p.returned.Publish(ctx, booksv1.ReturnedBook_builder{EventId: new(request.GetId())}.Build())
-	}
+func (p publishes) ReturnCopy(_ context.Context, request *booksv1.ReturnCopyRequest) (*booksv1.ReturnCopyResponse, error) {
+	p.returned.Publish(booksv1.ReturnedBook_builder{EventId: new(request.GetId())}.Build())
 	return booksv1.ReturnCopyResponse_builder{Book: book("A title")}.Build(), nil
 }
 
-// What a subscriber does belongs to the call in which it was published, and to the chain of that one.
-func TestWhatASubscriberDoesIsAStepInTheChainOfWhoeverHasPublished(t *testing.T) { //nolint:paralleltest // See watch.
+func (p publishes) WatchReturns(ctx context.Context, _ *booksv1.WatchReturnsRequest, to booksv1.BooksServiceWatchReturnsServerStream) error {
+	for returned := range p.returned.All(ctx) {
+		if err := to.Send(booksv1.WatchReturnsResponse_builder{Returned: returned}.Build()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A message comes over a stream that lasts for days, so what a subscriber does with it belongs to none of its steps.
+func TestWhatASubscriberDoesBeginsAChain(t *testing.T) { //nolint:paralleltest // See watch.
 	seen := watch(t)
 	program := ofTheBooks(t, seen.sends.Calls(), unisono.LogCalls(), anything{of: []protoreflect.ExtensionType{journalv1.E_Journaled, authv1.E_Callers}})
-	returned, err := program.Publisher[*booksv1.ReturnedBook]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	shelf := component(t, program, func(server *connect.Server) {
-		booksv1.RegisterCopiesServiceHandler(server, publishes{returned: returned})
-	})
-	copies := booksv1.NewCopiesServiceClient(program.Nearby(shelf))
-	if err := program.Subscribe(program.Nearby(shelf), func(ctx context.Context, returned *booksv1.ReturnedBook) error {
-		slog.WarnContext(ctx, returned.GetEventId())
-		if returned.GetEventId() == "error" {
+	shelf := publishes{returned: program.Publisher[*booksv1.ReturnedBook]()}
+	all := program.Nearby(component(t, program, func(server *connect.Server) {
+		booksv1.RegisterCopiesServiceHandler(server, shelf)
+		booksv1.RegisterBooksServiceHandler(server, shelf)
+	}))
+	copies, books := booksv1.NewCopiesServiceClient(all), booksv1.NewBooksServiceClient(all)
+	if err := program.Subscribe(t.Context(), books.WatchReturns, &booksv1.WatchReturnsRequest{}, func(ctx context.Context, one *booksv1.WatchReturnsResponse) error {
+		slog.WarnContext(ctx, one.GetReturned().GetEventId())
+		if one.GetReturned().GetEventId() == "error" {
 			return errors.New("a subscriber that broke")
 		}
-		_, err := copies.ReturnCopy(ctx, booksv1.ReturnCopyRequest_builder{Id: new("again")}.Build())
+		_, err := books.FindBooks(ctx, &booksv1.FindBooksRequest{})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	const method, data = "library.books.v1.CopiesService/ReturnCopy", "library.books.v1.ReturnedBook"
-	const calls, answers, does = "test client " + method, "  test server " + method, "    test consumer process " + data
-	for id, expected := range map[string][]string{"well": {calls, answers, does, "      " + calls, "      " + answers}, "error": {calls, answers, does + "!"}} {
+	const method, data = "library.books.v1.BooksService/FindBooks", "library.books.v1.WatchReturnsResponse"
+	const does = "test consumer process " + data
+	for id, expected := range map[string][]string{"well": {does, "  test client " + method, "    test server " + method}, "error": {does + "!"}} {
 		if _, err := copies.ReturnCopy(t.Context(), booksv1.ReturnCopyRequest_builder{Id: new(id)}.Build()); err != nil {
-			t.Fatal(err)
-		}
-		if err := program.Delivered(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		var line telemetrytest.Line

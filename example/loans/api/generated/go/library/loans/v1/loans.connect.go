@@ -13,6 +13,8 @@ import (
 const (
 	// LoansServiceName is the fully-qualified name of the LoansService service.
 	LoansServiceName = "library.loans.v1.LoansService"
+	// LoanNewsServiceName is the fully-qualified name of the LoanNewsService service.
+	LoanNewsServiceName = "library.loans.v1.LoanNewsService"
 )
 
 // These constants are the procedure names of the RPCs defined in this package. They're exposed at
@@ -29,6 +31,8 @@ const (
 	LoansServiceReturnBookProcedure = "/library.loans.v1.LoansService/ReturnBook"
 	// LoansServiceListLoansProcedure is the procedure name of the LoansService's ListLoans RPC.
 	LoansServiceListLoansProcedure = "/library.loans.v1.LoansService/ListLoans"
+	// LoanNewsServiceWatchLoansProcedure is the procedure name of the LoanNewsService's WatchLoans RPC.
+	LoanNewsServiceWatchLoansProcedure = "/library.loans.v1.LoanNewsService/WatchLoans"
 )
 
 var (
@@ -172,4 +176,108 @@ func (h loansServiceHandler) listLoans(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	return stream.Send(res)
+}
+
+var (
+	loanNewsServiceWatchLoansSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeServer,
+			Schema:           File_library_loans_v1_loans_proto.Services().ByName("LoanNewsService").Methods().ByName("WatchLoans"),
+			Procedure:        LoanNewsServiceWatchLoansProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
+)
+
+// LoanNewsServiceClient is a client for the library.loans.v1.LoanNewsService service.
+type LoanNewsServiceClient interface {
+	// Each new loan, from now on. What was lent before, or while nobody was connected, is not told.
+	WatchLoans(context.Context, *WatchLoansRequest) (LoanNewsServiceWatchLoansClientStream, error)
+}
+
+// NewLoanNewsServiceClient constructs a client for the library.loans.v1.LoanNewsService service.
+// Multiple service clients may share a single connect.Client.
+func NewLoanNewsServiceClient(client *connect.Client) LoanNewsServiceClient {
+	return &loanNewsServiceClient{client: client}
+}
+
+// LoanNewsServiceWatchLoansClientStream is the client stream for the LoanNewsService's WatchLoans
+// RPC.
+type LoanNewsServiceWatchLoansClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s LoanNewsServiceWatchLoansClientStream) Receive() (*WatchLoansResponse, error) {
+	var res WatchLoansResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s LoanNewsServiceWatchLoansClientStream) Close() error {
+	return s.stream.Close()
+}
+
+// LoanNewsServiceHandler is an implementation of the library.loans.v1.LoanNewsService service.
+type LoanNewsServiceHandler interface {
+	// Each new loan, from now on. What was lent before, or while nobody was connected, is not told.
+	WatchLoans(context.Context, *WatchLoansRequest, LoanNewsServiceWatchLoansServerStream) error
+}
+
+// RegisterLoanNewsServiceHandler registers svc as the library.loans.v1.LoanNewsService
+// implementation on server.
+func RegisterLoanNewsServiceHandler(server *connect.Server, svc LoanNewsServiceHandler) {
+	adapter := loanNewsServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: loanNewsServiceWatchLoansSpec(), Handler: adapter.watchLoans},
+	)
+}
+
+// LoanNewsServiceWatchLoansServerStream is the server stream for the LoanNewsService's WatchLoans
+// RPC.
+type LoanNewsServiceWatchLoansServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s LoanNewsServiceWatchLoansServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s LoanNewsServiceWatchLoansServerStream) Send(res *WatchLoansResponse) error {
+	return s.stream.Send(res)
+}
+
+// UnimplementedLoanNewsServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedLoanNewsServiceHandler struct{}
+
+func (UnimplementedLoanNewsServiceHandler) WatchLoans(context.Context, *WatchLoansRequest, LoanNewsServiceWatchLoansServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "library.loans.v1.LoanNewsService.WatchLoans is not implemented")
+}
+
+type loanNewsServiceClient struct {
+	client *connect.Client
+}
+
+func (c *loanNewsServiceClient) WatchLoans(ctx context.Context, req *WatchLoansRequest) (LoanNewsServiceWatchLoansClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, loanNewsServiceWatchLoansSpec(), req)
+	if err != nil {
+		return LoanNewsServiceWatchLoansClientStream{}, err
+	}
+	return LoanNewsServiceWatchLoansClientStream{stream: stream}, nil
+}
+
+type loanNewsServiceHandler struct{ svc LoanNewsServiceHandler }
+
+func (h loanNewsServiceHandler) watchLoans(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req WatchLoansRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.WatchLoans(ctx, &req, LoanNewsServiceWatchLoansServerStream{stream: stream})
 }

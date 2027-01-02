@@ -1,3 +1,3 @@
 kind: Internal
-body: 'ROADMAP.md has the plan for a subscription to a component in another program: the contract has a method that streams, and the library answers it.'
+body: 'ROADMAP.md says why a subscription to another component is a method that streams its answers.'
 time: 2027-01-01T21:23:37.011986932+01:00

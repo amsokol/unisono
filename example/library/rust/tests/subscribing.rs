@@ -1,28 +1,35 @@
-//! One component publishes, and another one of the same program has subscribed. The time in these tests is
-//! that of Tokio: it goes on at once when nobody has anything to do.
+//! One component publishes, and another one has subscribed to the method that streams it: in the same
+//! program, where the time is often that of Tokio, which goes on at once when nobody has anything to do, and
+//! over the network.
 
 #[cfg(test)]
 mod subscribing {
     use std::{
+        collections::HashMap,
         env,
         fmt::Display,
+        future::ready,
         io,
         net::SocketAddr,
         process,
-        sync::{Arc, Mutex, atomic::AtomicU32, atomic::Ordering::Relaxed},
+        sync::{Arc, Mutex, atomic::AtomicUsize, atomic::Ordering::Relaxed},
         time::Duration,
     };
 
     use books_api::{
-        Book, CopiesService, CopiesServiceExt as _, Genre, GetBookRequest, GetBookResponse,
-        ReturnCopyRequest, ReturnCopyResponse, ReturnedBook, TakeCopyRequest, TakeCopyResponse,
-        books_service::GetBook,
+        Book, BooksServiceClient, CopiesService, CopiesServiceExt as _, Genre, GetBookRequest,
+        GetBookResponse, ReturnCopyRequest, ReturnCopyResponse, ReturnedBook, TakeCopyRequest,
+        TakeCopyResponse, WatchReturnsRequest, WatchReturnsResponse,
+        books_service::{GetBook, WatchReturns},
     };
     use connectrpc::{
-        ConnectError, Interceptor, RequestContext, Response, Router, ServiceRequest, ServiceResult,
+        ConnectError, ErrorCode, Interceptor, Next, RequestContext, RequestHead, Response, Router,
+        ServiceRequest, ServiceResult, ServiceStream, async_trait, handler_fn,
+        interceptor::{UnaryRequest, UnaryResponse},
+        streaming_handler_fn,
     };
-    use loans_api::NewLoan;
-    use serde_json::{Value, json};
+    use futures_util::{StreamExt as _, stream};
+    use serde_json::Value;
     use tokio::{
         io::AsyncWriteExt as _,
         net::{TcpListener, TcpStream},
@@ -33,7 +40,7 @@ mod subscribing {
     use tower::ServiceExt as _;
     use unisono::{
         CancellationToken, Component, Delivery, End, Extension, Follow, InputCheck, Neighbour,
-        Program, Publisher, StartError, Subscriber, knowing,
+        Program, Publisher, Rpc as _, Subscriber, knowing,
         log::{self, Trace},
         test_support::stand_in,
     };
@@ -41,17 +48,33 @@ mod subscribing {
     /// What the data hold, as an error would quote it.
     const PRIVATE: &str = "somebody@example.test";
 
-    /// How many messages a subscriber has in its queue, beside the one that it is at.
-    const MOST: u32 = 1000;
+    const WATCH_RETURNS: &str = "/library.books.v1.BooksService/WatchReturns";
+
+    /// How many messages may wait for a subscriber, beside the one that it is at.
+    const MOST: u32 = 10_000;
 
     const SECOND: Duration = Duration::from_secs(1);
 
     fn book(id: impl Display) -> ReturnedBook {
+        let (id, book) = (Some(id.to_string()), Book::default().with_title(PRIVATE));
         ReturnedBook {
-            event_id: Some(format!("{id}")),
-            book: Book::default().with_title(PRIVATE).into(),
+            event_id: id,
+            book: book.into(),
             ..ReturnedBook::default()
         }
+    }
+
+    fn told(returned: ReturnedBook) -> WatchReturnsResponse {
+        WatchReturnsResponse {
+            returned: returned.into(),
+            ..WatchReturnsResponse::default()
+        }
+    }
+
+    fn novel() -> Book {
+        let book = Book::default().with_id("a-book").with_title("A title");
+        let book = book.with_author("Somebody").with_copies(0);
+        book.with_genre(Genre::GENRE_NOVEL)
     }
 
     /// Says of the options that are left that it carries them out.
@@ -73,15 +96,68 @@ mod subscribing {
         Program::new("test", "0.0.0", &[books_api::CONTRACT], more).unwrap()
     }
 
-    fn shelf(program: &Program) -> Component {
-        let answers = stand_in::<GetBook>(|_| Ok(GetBookResponse::default()));
-        program.component(answers).unwrap()
+    type Stream = ServiceStream<WatchReturnsResponse>;
+
+    /// The one method that streams, as this does it, and one that gives a book.
+    fn streams(
+        does: impl Fn(WatchReturnsRequest) -> Result<Stream, ConnectError> + Send + Sync + 'static,
+    ) -> Router {
+        let does = move |_: RequestContext, asked| ready(does(asked).and_then(Response::ok));
+        let (service, method) = WATCH_RETURNS[1..].split_once('/').unwrap();
+        let router = stand_in::<GetBook>(|_| {
+            Ok(GetBookResponse {
+                book: novel().into(),
+                ..GetBookResponse::default()
+            })
+        });
+        let router = router.route_server_stream(service, method, streaming_handler_fn(does));
+        router.with_spec(WatchReturns::SPEC)
     }
 
-    /// A publisher of books in this program, and the way to whoever has it.
-    fn published(program: &Program) -> (Publisher<ReturnedBook>, Neighbour) {
-        let publisher = program.publisher().unwrap();
-        (publisher, program.nearby(&shelf(program)))
+    /// Tells of the books that come back.
+    struct Shelf {
+        returned: Publisher<ReturnedBook>,
+        /// Whoever listens has one too.
+        listen: Arc<()>,
+    }
+
+    impl Shelf {
+        fn listen(&self) -> usize {
+            Arc::strong_count(&self.listen) - 1
+        }
+    }
+
+    fn shelf(program: &Program) -> (Shelf, Component) {
+        let (returned, listen) = (program.publisher(), Arc::new(()));
+        let (all, one) = (returned.clone(), Arc::downgrade(&listen));
+        let answers = streams(move |asked| {
+            let (all, one, book) = (all.all(), one.upgrade(), asked.book_id);
+            let fits = move |it: &ReturnedBook| ready(book.is_none() || it.event_id == book);
+            let tells = move |it| {
+                assert!(one.is_some());
+                Ok(told(it))
+            };
+            Ok(all.filter(fits).map(tells).boxed())
+        });
+        (
+            Shelf { returned, listen },
+            program.component(answers).unwrap(),
+        )
+    }
+
+    fn near(program: &Program) -> (Shelf, Neighbour) {
+        let (shelf, component) = shelf(program);
+        (shelf, program.nearby(&component))
+    }
+
+    /// Lets the subscriber hear of all books that come back to this neighbour.
+    async fn watches(
+        program: &Program,
+        to: &Neighbour,
+        subscriber: impl Subscriber<WatchReturnsResponse>,
+    ) -> Result<(), ConnectError> {
+        let all = WatchReturnsRequest::default();
+        program.subscribe::<WatchReturns>(to, all, subscriber).await
     }
 
     /// Publishes a book that is brought back, so many times, and only when its work is done.
@@ -115,20 +191,13 @@ mod subscribing {
         ) -> ServiceResult<ReturnCopyResponse> {
             sleep(self.takes).await;
             for _ in 0..self.times {
-                let id = request.id.unwrap_or_default();
-                self.publisher.publish(book(id)).await;
+                self.publisher.publish(book(request.id.unwrap_or_default()));
             }
             Response::ok(ReturnCopyResponse {
                 book: novel().into(),
                 ..ReturnCopyResponse::default()
             })
         }
-    }
-
-    fn novel() -> Book {
-        let book = Book::default().with_id("a-book").with_title("A title");
-        let book = book.with_author("Somebody").with_copies(0);
-        book.with_genre(Genre::GENRE_NOVEL)
     }
 
     #[derive(Debug, thiserror::Error)]
@@ -149,6 +218,8 @@ mod subscribing {
         goes: Option<Arc<Notify>>,
         /// It does not do what some of the data want.
         stumbles: bool,
+        /// It publishes each once more.
+        again: Publisher<ReturnedBook>,
     }
 
     impl Inbox {
@@ -159,6 +230,10 @@ mod subscribing {
             })
         }
 
+        fn many(&self) -> usize {
+            self.got.lock().unwrap().len()
+        }
+
         /// Compares all that came since the last time.
         fn has<Id: ToString>(&self, expected: impl IntoIterator<Item = Id>) {
             let got = std::mem::take(&mut *self.got.lock().unwrap());
@@ -167,11 +242,11 @@ mod subscribing {
         }
     }
 
-    impl Subscriber<ReturnedBook> for Inbox {
+    impl Subscriber<WatchReturnsResponse> for Inbox {
         type Error = Broken;
 
-        async fn receive(&self, returned: &ReturnedBook) -> Result<(), Broken> {
-            let id = returned.event_id.clone().unwrap_or_default();
+        async fn receive(&self, one: &WatchReturnsResponse) -> Result<(), Broken> {
+            let id = one.returned.event_id.clone().unwrap_or_default();
             let is_first = {
                 let mut got = self.got.lock().unwrap();
                 got.push(id.clone());
@@ -180,7 +255,10 @@ mod subscribing {
             if let Some(goes) = self.goes.as_ref().filter(|_| is_first) {
                 goes.notified().await;
             }
-            sleep(self.takes).await;
+            if !self.takes.is_zero() {
+                sleep(self.takes).await;
+            }
+            self.again.publish(book(&id));
             match id.as_str() {
                 "error" if self.stumbles => Err(Broken::Plain),
                 "code" if self.stumbles => Err(ConnectError::unavailable(PRIVATE).into()),
@@ -195,410 +273,185 @@ mod subscribing {
         sleep(most + Duration::from_millis(1)).await;
     }
 
-    struct Same(Arc<Mutex<Vec<ReturnedBook>>>);
-
-    #[expect(clippy::unused_async_trait_impl, reason = "it waits for nothing")]
-    impl Subscriber<ReturnedBook> for Same {
-        type Error = Broken;
-
-        async fn receive(&self, returned: &ReturnedBook) -> Result<(), Broken> {
-            self.0.lock().unwrap().push(returned.clone());
-            Ok(())
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_subscriber_gets_the_very_data_that_were_published() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let got: Arc<Mutex<Vec<_>>> = Arc::default();
-        for _ in 0..2 {
-            let same = Same(Arc::clone(&got));
-            program.subscribe::<ReturnedBook>(&to, same).unwrap();
-        }
-        publisher.publish(book("one")).await;
-        program.delivered().await;
-        // A message without any field is one too: the library looks at nothing in it.
-        publisher.publish(ReturnedBook::default()).await;
-        program.delivered().await;
-        let none = ReturnedBook::default();
-        let expected = [book("one"), book("one"), none.clone(), none];
-        assert_eq!(*got.lock().unwrap(), expected);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_slow_subscriber_holds_nobody_up() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let (slow, quick) = (Inbox::slow(SECOND), Arc::new(Inbox::default()));
-        for one in [&slow, &quick] {
-            let one = Arc::clone(one);
-            program.subscribe::<ReturnedBook>(&to, one).unwrap();
-        }
-        let begun = Instant::now();
-        for id in 1..=20 {
-            publisher.publish(book(id)).await;
-        }
-        assert_eq!(begun.elapsed(), Duration::ZERO, "whoever publishes waits");
-        pass(Duration::ZERO).await;
-        quick.has(1..=20);
-        slow.has([1]);
-        pass(Duration::from_mins(1)).await;
-        slow.has(2..=20);
-    }
-
-    /// It is slow, and has a place again within the second that whoever publishes waits.
-    #[tokio::test(start_paused = true)]
-    async fn nothing_is_lost_when_a_queue_is_full() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let (slow, quick) = (Inbox::slow(SECOND * 9 / 10), Arc::new(Inbox::default()));
-        for one in [&slow, &quick] {
-            let one = Arc::clone(one);
-            program.subscribe::<ReturnedBook>(&to, one).unwrap();
-        }
-        let all = tokio::spawn(async move {
-            for id in 1..=MOST + 100 {
-                publisher.publish(book(id)).await;
-                // The first one leaves the queue.
-                yield_now().await;
+    /// Waits until this is so.
+    async fn until(what: &str, is: impl Fn() -> bool) {
+        let waits = async {
+            while !is() {
+                sleep(Duration::from_millis(2)).await;
             }
-        });
-        sleep(Duration::from_millis(500)).await;
-        // The one that waits for a place at the slow one is there already at the others.
-        quick.has(1..=MOST + 2);
-        all.await.unwrap();
-        program.delivered().await;
-        quick.has(MOST + 3..=MOST + 100);
-        slow.has(1..=MOST + 100);
+        };
+        let came = timeout(20 * SECOND, waits).await;
+        came.unwrap_or_else(|_| panic!("{what} does not come"));
     }
 
-    /// Whoever has called may have hung up right after the work was done, and the call is dropped at its
-    /// next `await`.
-    #[tokio::test(start_paused = true)]
-    async fn data_come_also_when_nobody_waits_for_the_call_any_more() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let kept = Arc::new(Inbox::default());
-        program
-            .subscribe::<ReturnedBook>(&to, Arc::clone(&kept))
-            .unwrap();
-        for id in 1..=MOST {
-            let _ = timeout(Duration::ZERO, publisher.publish(book(id))).await;
-        }
-        program.delivered().await;
-        kept.has(1..=MOST);
+    /// A program that answers, until it is told to stop.
+    struct There {
+        address: SocketAddr,
+        stop: CancellationToken,
+        served: JoinHandle<io::Result<()>>,
     }
 
-    /// A subscriber whose queue is full, until it is told to go on.
-    async fn filled(
-        program: &Program,
-        publisher: &Publisher<ReturnedBook>,
-        to: &Neighbour,
-    ) -> (Arc<Inbox>, Arc<Notify>) {
-        let goes = Arc::new(Notify::new());
-        let stuck = Arc::new(Inbox {
-            goes: Some(Arc::clone(&goes)),
-            ..Inbox::default()
-        });
-        program
-            .subscribe::<ReturnedBook>(to, Arc::clone(&stuck))
-            .unwrap();
-        for id in 1..=MOST + 1 {
-            publisher.publish(book(id)).await;
+    impl There {
+        async fn with(program: &Program, routes: axum::Router, at: &str) -> Self {
+            let (program, stop) = (program.clone(), CancellationToken::new());
+            let listener = TcpListener::bind(at).await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let until = stop.clone().cancelled_owned();
+            let served = async move { program.serve(listener, routes, until).await };
+            let served = tokio::spawn(served);
             yield_now().await;
+            Self {
+                address,
+                stop,
+                served,
+            }
         }
-        (stuck, goes)
+
+        async fn open(program: &Program, component: Component, at: &str) -> Self {
+            Self::with(program, program.open(&[component]).unwrap(), at).await
+        }
+
+        /// It answers nobody, until it is told to stop.
+        async fn quiet(program: &Program) -> Self {
+            Self::with(program, axum::Router::new(), "127.0.0.1:0").await
+        }
+
+        async fn ends(self) -> Duration {
+            let begun = Instant::now();
+            self.stop.cancel();
+            self.served.await.unwrap().unwrap();
+            begun.elapsed()
+        }
+
+        /// Each way from another program.
+        fn ways(&self, from: &Program) -> [(&'static str, Neighbour); 3] {
+            let address = format!("http://{}", self.address);
+            let to = || from.at(address.parse().unwrap()).unwrap();
+            [
+                ("HTTP/1.1", to()),
+                ("HTTP/2", to().over_http2().unwrap()),
+                ("gRPC", to().over_grpc().unwrap()),
+            ]
+        }
     }
 
+    /// For a subscriber it is the same whether the neighbour lives in its program: each message comes once and
+    /// in its order, for longer than any call may take and a connection rests, and whoever asks for one book
+    /// hears of that one.
+    #[tokio::test]
+    async fn a_subscriber_gets_what_is_published_wherever_the_neighbour_lives() {
+        const CALL: Duration = Duration::from_millis(300);
+        let program = with(vec![]).with_time_for_a_call(CALL, CALL).unwrap();
+        let program = program.with_time_to_rest(CALL);
+        let (shelf, component) = shelf(&program);
+        let to = program.nearby(&component);
+        let there = There::open(&program, component, "127.0.0.1:0").await;
+        let here = with(vec![]);
+        let ways = there.ways(&here).map(|(how, to)| (how, &here, to));
+        let mut all = Vec::new();
+        for (how, by, to) in ways.into_iter().chain([("memory", &program, to)]) {
+            let (every, seventh) = (Arc::<Inbox>::default(), Arc::<Inbox>::default());
+            watches(by, &to, Arc::clone(&every)).await.unwrap();
+            let asked = WatchReturnsRequest::default().with_book_id("7");
+            let subscriber = Arc::clone(&seventh);
+            let begun = by.subscribe::<WatchReturns>(&to, asked, subscriber).await;
+            begun.unwrap();
+            all.push((how, every, seventh));
+        }
+        until("the beginning", || shelf.listen() == 8).await;
+        shelf.returned.publish(book(0));
+        sleep(4 * CALL).await;
+        for id in 1..=1000 {
+            shelf.returned.publish(book(id));
+        }
+        // The program that publishes ends, and gives all the rest before.
+        there.ends().await;
+        for (how, every, seventh) in all {
+            until(how, || every.many() >= 1001).await;
+            every.has(0..=1000);
+            seventh.has([7]);
+        }
+        here.finish().await;
+    }
+
+    /// Whoever publishes waits for nobody. One who is too slow gets what waits for them, without a hole, and
+    /// then the end.
     #[test]
-    fn what_finds_no_place_in_time_is_lost_and_the_log_counts_it() {
-        let Some(said) = said_by("what_finds_no_place_in_time_is_lost_and_the_log_counts_it")
-        else {
+    fn the_stream_of_whoever_is_too_slow_ends_with_an_error() {
+        let Some(said) = said_by("the_stream_of_whoever_is_too_slow_ends_with_an_error") else {
             return until_done(async {
                 let program = with(vec![]);
-                let (publisher, to) = published(&program);
-                let (stuck, goes) = filled(&program, &publisher, &to).await;
-                let other = Arc::new(Inbox::default());
-                program
-                    .subscribe::<ReturnedBook>(&to, Arc::clone(&other))
-                    .unwrap();
-                let short = SECOND * 3 / 10;
-                for (id, limit, most) in [
-                    // It is dropped while it waits, as a call is that nobody waits for any more. That says
-                    // nothing of the subscriber, so the next one waits again.
-                    ("short", short, short),
-                    ("long", 3600 * SECOND, SECOND),
-                    ("nobody waits any more", 3600 * SECOND, Duration::ZERO),
-                ] {
-                    let begun = Instant::now();
-                    let _ = timeout(limit, publisher.publish(book(id))).await;
-                    let took = begun.elapsed();
-                    assert!(took.abs_diff(most) < SECOND / 10, "{id}: {took:?}");
-                    pass(10 * SECOND).await;
-                    other.has([id]);
-                }
-                // It would fill the log: a line comes at once, and the next one a second later, with all
-                // until then.
-                let begun = Instant::now();
-                for id in 1..=97 {
-                    publisher.publish(book(id)).await;
-                }
-                assert_eq!(begun.elapsed(), Duration::ZERO);
-                pass(10 * SECOND).await;
-                publisher.publish(book("one more")).await;
-                goes.notify_one();
-                pass(Duration::ZERO).await;
-                // It has places again.
-                let more = 2000..=2000 + MOST;
-                for id in more.clone() {
-                    publisher.publish(book(id)).await;
-                    yield_now().await;
-                }
-                pass(Duration::ZERO).await;
-                stuck.has((1..=MOST + 1).chain(more));
-            });
-        };
-        assert!(!said.contains(PRIVATE), "{said}");
-        let lost: Vec<_> = lines_of(&said, "ERROR").iter().map(what_of).collect();
-        let text = "a subscriber has lost data: its queue is full";
-        assert_eq!(lost, [1, 2, 3, 4, 100, 101].map(|many| (text, many)));
-        let waits = lines_of(&said, "WARN");
-        assert_eq!(waits.len(), 2, "{said}");
-        assert_eq!(waits[0]["target"], "unisono::subscribe");
-        let waits = &waits[0];
-        assert_eq!(waits["data"], "library.books.v1.ReturnedBook");
-        assert_eq!(waits["subscriber"], "subscribing::subscribing::Inbox");
-    }
-
-    /// What was lost, and how much.
-    fn what_of(line: &Value) -> (&'static str, u64) {
-        let text = line["message"].as_str().unwrap().to_owned();
-        (text.leak(), line["lost"].as_u64().unwrap())
-    }
-
-    /// One that is stuck is the fault of its author alone: neither the calls that publish nor the others
-    /// hear of it.
-    #[tokio::test(start_paused = true)]
-    async fn a_subscriber_that_is_stuck_does_not_stop_the_program() {
-        let program = with(vec![]).with_calls_at_once(4.try_into().unwrap());
-        let (publisher, to) = published(&program);
-        let (stuck, goes) = filled(&program, &publisher, &to).await;
-        let other = Arc::new(Inbox::default());
-        program
-            .subscribe::<ReturnedBook>(&to, Arc::clone(&other))
-            .unwrap();
-        let shelf = Returning {
-            publisher,
-            takes: Duration::ZERO,
-            times: 1,
-        };
-        let copies = program.component(Arc::new(shelf).register(Router::new()));
-        let opened = program.open(&[copies.unwrap()]).unwrap();
-        let calls = |method: &str, id: &str| {
-            let request = http::Request::post(format!("/library.books.v1.CopiesService/{method}"))
-                .header("content-type", "application/json")
-                .body(axum::body::Body::from(json!({ "id": id }).to_string()));
-            let (answer, method) = (opened.clone().oneshot(request.unwrap()), method.to_owned());
-            tokio::spawn(async move {
-                let begun = Instant::now();
-                let answer = answer.await.unwrap();
-                assert_eq!(answer.status(), 200, "{method}");
-                let took = begun.elapsed();
-                assert!(took < 2 * SECOND, "{method}: {took:?}");
-            })
-        };
-        let mut all: Vec<_> = (1..=40)
-            .map(|id| calls("ReturnCopy", &id.to_string()))
-            .collect();
-        // All places are taken by now.
-        pass(Duration::ZERO).await;
-        all.push(calls("TakeCopy", "one"));
-        for one in all {
-            one.await.unwrap();
-        }
-        pass(Duration::ZERO).await;
-        other
-            .got
-            .lock()
-            .unwrap()
-            .sort_by_key(|id| id.parse::<u32>().unwrap());
-        other.has(1..=40);
-        goes.notify_one();
-        pass(Duration::ZERO).await;
-        calls("ReturnCopy", "again").await.unwrap();
-        pass(Duration::ZERO).await;
-        let before = (1..=MOST + 1).map(|id| id.to_string());
-        stuck.has(before.chain(["again".to_owned()]));
-    }
-
-    #[test]
-    fn whoever_waits_for_a_place_gets_it_in_turn() {
-        let Some(said) = said_by("whoever_waits_for_a_place_gets_it_in_turn") else {
-            return until_done(async {
-                let program = with(vec![]);
-                let (publisher, to) = published(&program);
-                let (stuck, goes) = filled(&program, &publisher, &to).await;
-                for id in MOST + 2..=MOST + 20 {
-                    let publisher = publisher.clone();
-                    tokio::spawn(async move { publisher.publish(book(id)).await });
-                    yield_now().await;
-                }
-                goes.notify_one();
-                pass(Duration::ZERO).await;
-                stuck.has(1..=MOST + 20);
-            });
-        };
-        // The log does not hear it from each of them.
-        assert_eq!(lines_of(&said, "WARN").len(), 1, "{said}");
-    }
-
-    /// The log hears of what is lost in a while, and a program that stops does not wait for that.
-    #[test]
-    fn a_program_that_stops_tells_of_all_that_was_lost() {
-        let Some(said) = said_by("a_program_that_stops_tells_of_all_that_was_lost") else {
-            return until_done(async {
-                for serves in [true, false] {
-                    let program = with(vec![]);
-                    let (publisher, to) = published(&program);
-                    let (_stuck, goes) = filled(&program, &publisher, &to).await;
-                    for _ in 0..50 {
-                        publisher.publish(book("lost")).await;
-                    }
-                    goes.notify_one();
-                    if serves {
-                        ends(serving(&program).await).await;
-                    } else {
-                        program.delivered().await;
-                    }
-                }
-            });
-        };
-        let lost = lines_of(&said, "ERROR");
-        let lost: Vec<_> = lost.iter().map(|line| &line["lost"]).collect();
-        assert_eq!(lost, [1, 50, 1, 50], "{said}");
-    }
-
-    /// A subscriber that was stuck is one like all others as soon as it goes on.
-    #[tokio::test(start_paused = true)]
-    async fn whoever_publishes_waits_again_for_one_that_has_gone_on() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let (stuck, goes) = filled(&program, &publisher, &to).await;
-        publisher.publish(book("lost")).await;
-        goes.notify_one();
-        pass(Duration::ZERO).await;
-        // And now it is only slow.
-        stuck.got.lock().unwrap().clear();
-        for id in 1..=MOST + 1 {
-            publisher.publish(book(id)).await;
-            yield_now().await;
-        }
-        let last = tokio::spawn(async move { publisher.publish(book("the last")).await });
-        sleep(SECOND / 2).await;
-        goes.notify_one();
-        last.await.unwrap();
-        pass(Duration::ZERO).await;
-        let all = (1..=MOST + 1).map(|id| id.to_string());
-        stuck.has(all.chain(["the last".to_owned()]));
-    }
-
-    /// One with a full queue keeps nothing from another one that has a place again.
-    #[tokio::test(start_paused = true)]
-    async fn places_of_two_are_waited_for_side_by_side() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let (_stuck, _never) = filled(&program, &publisher, &to).await;
-        let goes = Arc::new(Notify::new());
-        let other = Arc::new(Inbox {
-            goes: Some(Arc::clone(&goes)),
-            ..Inbox::default()
-        });
-        program
-            .subscribe::<ReturnedBook>(&to, Arc::clone(&other))
-            .unwrap();
-        for id in 1..=MOST + 1 {
-            // For the first one all of them are lost.
-            let _ = timeout(Duration::ZERO, publisher.publish(book(id))).await;
-            yield_now().await;
-        }
-        let last = tokio::spawn(async move { publisher.publish(book("last")).await });
-        pass(Duration::ZERO).await;
-        goes.notify_one();
-        pass(Duration::ZERO).await;
-        let all = (1..=MOST + 1).map(|id| id.to_string());
-        other.has(all.chain(["last".to_owned()]));
-        assert!(!last.is_finished());
-    }
-
-    /// Publishes into the queue of another one as soon as it is told to go on.
-    struct Answers<Other> {
-        goes: Arc<Notify>,
-        to: Publisher<Other>,
-        got: Arc<AtomicU32>,
-    }
-
-    impl Subscriber<NewLoan> for Answers<ReturnedBook> {
-        type Error = Broken;
-
-        async fn receive(&self, _: &NewLoan) -> Result<(), Broken> {
-            if self.got.fetch_add(1, Relaxed) == 0 {
-                self.goes.notified().await;
-                self.to.publish(book("from the other one")).await;
-            }
-            Ok(())
-        }
-    }
-
-    impl Subscriber<ReturnedBook> for Answers<NewLoan> {
-        type Error = Broken;
-
-        async fn receive(&self, _: &ReturnedBook) -> Result<(), Broken> {
-            if self.got.fetch_add(1, Relaxed) == 0 {
-                self.goes.notified().await;
-                self.to.publish(NewLoan::default()).await;
-            }
-            Ok(())
-        }
-    }
-
-    /// Each publishes into the full queue of the other one, and neither looks at what it gets meanwhile.
-    #[test]
-    fn two_that_wait_for_each_other_go_on() {
-        let Some(said) = said_by("two_that_wait_for_each_other_go_on") else {
-            return until_done(async {
-                let program = with(vec![]);
-                let (books, to) = published(&program);
-                let loans = program.publisher::<NewLoan>().unwrap();
+                let (shelf, to) = near(&program);
                 let goes = Arc::new(Notify::new());
-                let (of_books, of_loans) = (Arc::default(), Arc::default());
-                let one = Answers {
-                    goes: Arc::clone(&goes),
-                    to: loans.clone(),
-                    got: Arc::clone(&of_books),
-                };
-                let other = Answers {
-                    goes: Arc::clone(&goes),
-                    to: books.clone(),
-                    got: Arc::clone(&of_loans),
-                };
-                program.subscribe::<ReturnedBook>(&to, one).unwrap();
-                program.subscribe::<NewLoan>(&to, other).unwrap();
-                for id in 1..=MOST + 1 {
-                    books.publish(book(id)).await;
-                    loans.publish(NewLoan::default()).await;
-                    yield_now().await;
+                let slow = Arc::new(Inbox {
+                    goes: Some(Arc::clone(&goes)),
+                    ..Inbox::default()
+                });
+                let quick = Arc::new(Inbox::default());
+                for one in [&slow, &quick] {
+                    watches(&program, &to, Arc::clone(one)).await.unwrap();
                 }
-                goes.notify_waiters();
-                timeout(3 * SECOND, program.delivered()).await.unwrap();
-                for got in [of_books, of_loans] {
-                    assert!(got.load(Relaxed) > MOST, "{got:?}");
+                for id in 0..=MOST + 5 {
+                    shelf.returned.publish(book(id));
+                    pass(Duration::ZERO).await;
                 }
+                quick.has(0..=MOST + 5);
+                goes.notify_one();
+                pass(Duration::ZERO).await;
+                slow.has(0..=MOST);
+                // It asks again by itself.
+                pass(2 * SECOND).await;
+                slow.got.lock().unwrap().push("before".to_owned());
+                shelf.returned.publish(book("after it"));
+                pass(Duration::ZERO).await;
+                slow.has(["before", "after it"]);
+                quick.has(["after it"]);
+                program.finish().await;
             });
         };
-        let lost = lines_of(&said, "ERROR");
-        assert!(!lost.is_empty(), "{said}");
-        assert_eq!(lost[0]["lost"], 1);
+        let warnings = lines_of(&said, "WARN");
+        assert_eq!(warnings.len(), 1, "{said}");
+        assert_eq!(warnings[0]["target"], "unisono::subscribe");
+        assert_eq!(warnings[0]["code"], "resource_exhausted");
+    }
+
+    /// The same holds for a program that is none of ours, whatever it asks with.
+    #[tokio::test]
+    async fn whoever_listens_from_outside_hears_that_they_are_too_slow() {
+        let (program, here) = (with(vec![]), with(vec![]));
+        let (shelf, component) = shelf(&program);
+        let there = There::open(&program, component, "127.0.0.1:0").await;
+        let large = " ".repeat(4096);
+        for (how, to) in there.ways(&here) {
+            let client = to.client(BooksServiceClient::new);
+            let asked = WatchReturnsRequest::default();
+            let mut all = client.watch_returns(asked).await.unwrap();
+            until("the beginning", || shelf.listen() == 1).await;
+            let sent = 3 * MOST;
+            for id in 0..sent {
+                let mut one = book(id);
+                one.book = Book::default().with_title(large.as_str()).into();
+                shelf.returned.publish(one);
+                if id % 100 == 0 {
+                    yield_now().await;
+                }
+            }
+            let mut next = 0;
+            let error = loop {
+                match all.message().await {
+                    Ok(one) => {
+                        let one = one.unwrap().to_owned_message();
+                        assert_eq!(one.returned.event_id, Some(next.to_string()), "{how}");
+                        next += 1;
+                    }
+                    Err(error) => break error,
+                }
+            };
+            assert_eq!(error.code, ErrorCode::ResourceExhausted, "{how}: {error}");
+            assert!(next >= MOST && next < sent, "{how}: {next}");
+            until("its end", || shelf.listen() == 0).await;
+        }
+        there.ends().await;
     }
 
     #[test]
@@ -606,19 +459,18 @@ mod subscribing {
         let Some(said) = said_by("an_error_and_a_panic_end_nothing_else") else {
             return until_done(async {
                 let program = with(vec![Arc::new(log::Calls::new())]);
-                let (publisher, to) = published(&program);
+                let (shelf, to) = near(&program);
                 let bad = Arc::new(Inbox {
                     stumbles: true,
                     ..Inbox::default()
                 });
                 let good = Arc::new(Inbox::default());
                 for one in [&bad, &good] {
-                    let one = Arc::clone(one);
-                    program.subscribe::<ReturnedBook>(&to, one).unwrap();
+                    watches(&program, &to, Arc::clone(one)).await.unwrap();
                 }
                 let all = ["first", "error", "second", "code", "panic", "last"];
                 for id in all {
-                    publisher.publish(book(id)).await;
+                    shelf.returned.publish(book(id));
                     pass(Duration::ZERO).await;
                 }
                 // Nothing is tried again.
@@ -632,9 +484,8 @@ mod subscribing {
         let fields: Vec<_> = errors
             .iter()
             .map(|line| {
-                let fields = line;
-                let what = fields["types"].as_str().or(fields["code"].as_str());
-                what.or(fields["place"].as_str()).unwrap().to_owned()
+                let what = line["types"].as_str().or(line["code"].as_str());
+                what.or(line["place"].as_str()).unwrap().to_owned()
             })
             .collect();
         let [types, code, place, broke] = &fields[..] else {
@@ -648,28 +499,36 @@ mod subscribing {
         let span = |line: &Value| line["spans"][0].clone();
         let of = span(&errors[3]);
         assert_eq!(of, span(&errors[2]));
-        assert_eq!(of["data"], "library.books.v1.ReturnedBook");
+        assert_eq!(of["data"], "library.books.v1.WatchReturnsResponse");
         assert_eq!(of["trace"].as_str().unwrap().len(), 32);
         let received = lines_of(&said, "INFO");
-        let codes: Vec<_> = received
-            .iter()
-            .filter(|line| line["message"] == "received")
-            .map(|line| line["code"].as_str().unwrap())
-            .collect();
-        let count = |code| codes.iter().filter(|one| **one == code).count();
-        assert_eq!(codes.len(), 12, "{said}");
-        assert_eq!((count("ok"), count("unknown")), (9, 1));
-        assert_eq!((count("unavailable"), count("internal")), (1, 1));
+        let received = received.iter().filter(|line| line["message"] == "received");
+        let (mut codes, mut numbers) = (HashMap::new(), Vec::new());
+        for line in received {
+            *codes.entry(line["code"].as_str().unwrap()).or_insert(0) += 1;
+            numbers.push(span(line)["trace"].to_string());
+        }
+        let expected = [
+            ("ok", 9),
+            ("unknown", 1),
+            ("unavailable", 1),
+            ("internal", 1),
+        ];
+        assert_eq!(codes, HashMap::from(expected));
+        // Each begins a chain of its own.
+        numbers.sort();
+        numbers.dedup();
+        assert_eq!(numbers.len(), 12);
     }
 
     /// Works longer than a call may take, and tells when it is dropped.
     struct Deaf(Arc<Semaphore>);
 
-    impl Subscriber<ReturnedBook> for Deaf {
+    impl Subscriber<WatchReturnsResponse> for Deaf {
         type Error = Broken;
 
-        async fn receive(&self, returned: &ReturnedBook) -> Result<(), Broken> {
-            if returned.event_id.as_deref() == Some("long") {
+        async fn receive(&self, one: &WatchReturnsResponse) -> Result<(), Broken> {
+            if one.returned.event_id.as_deref() == Some("long") {
                 sleep(3600 * SECOND).await;
             }
             self.0.add_permits(1);
@@ -683,14 +542,15 @@ mod subscribing {
             return until_done(async {
                 let program = with(vec![]).with_time_for_a_call(SECOND, 2 * SECOND);
                 let program = program.unwrap();
-                let (publisher, to) = published(&program);
+                let (shelf, to) = near(&program);
                 let done = Arc::new(Semaphore::new(0));
-                let deaf = Deaf(Arc::clone(&done));
-                program.subscribe::<ReturnedBook>(&to, deaf).unwrap();
+                watches(&program, &to, Deaf(Arc::clone(&done)))
+                    .await
+                    .unwrap();
                 let begun = Instant::now();
-                publisher.publish(book("long")).await;
-                publisher.publish(book("short")).await;
-                program.delivered().await;
+                shelf.returned.publish(book("long"));
+                shelf.returned.publish(book("short"));
+                program.finish().await;
                 assert_eq!(done.available_permits(), 1);
                 assert!(begun.elapsed() >= 2 * SECOND && begun.elapsed() < 3 * SECOND);
             });
@@ -711,12 +571,12 @@ mod subscribing {
     /// Takes too long for the first one, and breaks when that is dropped.
     struct Falls(Arc<Inbox>);
 
-    impl Subscriber<ReturnedBook> for Falls {
+    impl Subscriber<WatchReturnsResponse> for Falls {
         type Error = Broken;
 
-        async fn receive(&self, returned: &ReturnedBook) -> Result<(), Broken> {
-            self.0.receive(returned).await?;
-            if returned.event_id.as_deref() == Some("1") {
+        async fn receive(&self, one: &WatchReturnsResponse) -> Result<(), Broken> {
+            self.0.receive(one).await?;
+            if one.returned.event_id.as_deref() == Some("1") {
                 let _breaks = Breaks;
                 sleep(3600 * SECOND).await;
             }
@@ -727,101 +587,53 @@ mod subscribing {
     #[tokio::test(start_paused = true)]
     async fn a_subscriber_that_breaks_when_its_time_is_over_ends_nothing_else() {
         let program = with(vec![]);
-        let (publisher, to) = published(&program);
+        let (shelf, to) = near(&program);
         let kept = Arc::new(Inbox::default());
-        let falls = Falls(Arc::clone(&kept));
-        program.subscribe::<ReturnedBook>(&to, falls).unwrap();
-        for id in 1..=3 {
-            publisher.publish(book(id)).await;
-        }
-        let all = timeout(3600 * SECOND, program.delivered());
-        all.await.unwrap();
-        kept.has(1..=3);
-    }
-
-    /// A test has one for each of its parts, and what was published in the first is not done yet.
-    #[test]
-    fn a_runtime_that_ends_ends_no_subscription() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let kept = Arc::new(Inbox::default());
-        program
-            .subscribe::<ReturnedBook>(&to, Arc::clone(&kept))
+        watches(&program, &to, Falls(Arc::clone(&kept)))
+            .await
             .unwrap();
-        until_done(publisher.publish(book(1)));
-        until_done(async {
-            publisher.publish(book(2)).await;
-            let all = timeout(3600 * SECOND, program.delivered());
-            all.await.unwrap();
-        });
-        kept.has(1..=2);
-    }
-
-    /// Nobody makes a place in the queue any more then, so a message that finds none has to begin it anew.
-    #[test]
-    fn a_runtime_that_ends_when_the_queue_is_full_ends_no_subscription() {
-        let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let mut kept = None;
-        until_done(async { kept = Some(filled(&program, &publisher, &to).await.0) });
-        until_done(async {
-            for id in MOST + 2..=MOST + 11 {
-                publisher.publish(book(id)).await;
-            }
-            let all = timeout(3600 * SECOND, program.delivered());
-            all.await.unwrap();
-        });
-        kept.unwrap().has(1..=MOST + 11);
+        for id in 1..=3 {
+            shelf.returned.publish(book(id));
+        }
+        timeout(3600 * SECOND, program.finish()).await.unwrap();
+        kept.has(1..=3);
     }
 
     /// A test makes many programs, and a subscriber often has the way to the neighbour that publishes.
     #[tokio::test(start_paused = true)]
     async fn a_subscriber_goes_with_its_program() {
         let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let seen = Arc::new(Mutex::default());
-        let asks = Asks(to.clone(), Arc::clone(&seen));
-        program.subscribe::<ReturnedBook>(&to, asks).unwrap();
-        publisher.publish(book("one")).await;
-        program.delivered().await;
+        let (shelf, to) = near(&program);
+        let kept = Arc::new(Inbox::default());
+        watches(&program, &to, Arc::clone(&kept)).await.unwrap();
+        shelf.returned.publish(book("one"));
+        program.finish().await;
         // The last task has to end too.
         pass(Duration::ZERO).await;
-        drop((program, publisher, to));
-        assert_eq!(
-            Arc::strong_count(&seen),
-            1,
-            "somebody still has the subscriber"
-        );
+        kept.has(["one"]);
+        let who = "somebody still has the subscriber";
+        assert_eq!(Arc::strong_count(&kept), 1, "{who}");
+        // Nobody is there any more.
+        shelf.returned.publish(book("two"));
+        pass(Duration::ZERO).await;
+        kept.has([""; 0]);
     }
 
-    /// It never waits for anything, and the runtime has one thread.
-    struct Busy(Arc<Mutex<Vec<&'static str>>>);
-
-    #[expect(clippy::unused_async_trait_impl, reason = "it waits for nothing")]
-    impl Subscriber<ReturnedBook> for Busy {
-        type Error = Broken;
-
-        async fn receive(&self, _: &ReturnedBook) -> Result<(), Broken> {
-            self.0.lock().unwrap().push("a message");
-            Ok(())
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn others_have_their_turn_between_two_messages() {
+    /// It never waits for anything, neither does what it listens to, and the runtime has one thread.
+    #[tokio::test]
+    async fn a_busy_subscriber_leaves_others_their_turn() {
         let program = with(vec![]);
-        let (publisher, to) = published(&program);
-        let seen = Arc::<Mutex<Vec<_>>>::default();
-        let busy = Busy(Arc::clone(&seen));
-        program.subscribe::<ReturnedBook>(&to, busy).unwrap();
-        for id in 1..=3 {
-            publisher.publish(book(id)).await;
-        }
-        let also = Arc::clone(&seen);
-        tokio::spawn(async move { also.lock().unwrap().push("another task") });
-        program.delivered().await;
-        let first = ["a message", "another task", "a message", "a message"];
-        assert_eq!(*seen.lock().unwrap(), first);
+        let all = streams(|_| Ok(stream::repeat_with(|| Ok(told(book("one")))).boxed()));
+        let to = program.nearby(&program.component(all).unwrap());
+        let kept = Arc::new(Inbox::default());
+        watches(&program, &to, Arc::clone(&kept)).await.unwrap();
+        until("the first ones", || kept.many() > 1000).await;
+        let ended = timeout(5 * SECOND, program.finish()).await;
+        ended.unwrap();
+        pass(Duration::ZERO).await;
+        let many = kept.many();
+        pass(SECOND / 10).await;
+        assert_eq!(kept.many(), many, "it goes on");
     }
 
     #[derive(Clone)]
@@ -830,14 +642,13 @@ mod subscribing {
     /// Looks at what is known in its work, by a call that it makes.
     struct Asks(Neighbour, Arc<Mutex<Vec<String>>>);
 
-    impl Subscriber<ReturnedBook> for Asks {
+    impl Subscriber<WatchReturnsResponse> for Asks {
         type Error = Broken;
 
-        async fn receive(&self, _: &ReturnedBook) -> Result<(), Broken> {
-            let client = self.0.client(books_api::BooksServiceClient::new);
+        async fn receive(&self, _: &WatchReturnsResponse) -> Result<(), Broken> {
+            let client = self.0.client(BooksServiceClient::new);
             let asked = client.get_book(GetBookRequest::default().with_id("one"));
-            // The stand-in answers what breaks the contract, and the call was made all the same.
-            let _ = knowing(Mark(Arc::clone(&self.1)), asked).await;
+            knowing(Mark(Arc::clone(&self.1)), asked).await?;
             Ok(())
         }
     }
@@ -861,83 +672,359 @@ mod subscribing {
         }
     }
 
-    /// Who has called stays with the call. Only its place in the chain of calls goes along.
+    /// Who has called stays with the call, and who has subscribed with the subscription.
     #[tokio::test(start_paused = true)]
     async fn a_subscriber_works_in_nobodys_name() {
         let program = with(vec![Arc::new(Notes)]);
-        let (publisher, to) = published(&program);
+        let (shelf, to) = near(&program);
         let seen = Arc::default();
         let asks = Asks(to.clone(), Arc::clone(&seen));
-        program.subscribe::<ReturnedBook>(&to, asks).unwrap();
+        let asked = Arc::default();
+        let subscribes = knowing(Mark(Arc::clone(&asked)), watches(&program, &to, asks));
+        Box::pin(knowing(Reader, subscribes)).await.unwrap();
+        // The question has a name, and the work none.
+        assert_eq!(*asked.lock().unwrap(), [" true"]);
         let headers = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-        let headers = [(
-            http::HeaderName::from_static("traceparent"),
-            headers.parse().unwrap(),
-        )];
+        let name = http::HeaderName::from_static("traceparent");
+        let headers = [(name, headers.parse().unwrap())];
         let trace = Trace::read(&http::HeaderMap::from_iter(headers)).unwrap();
-        let in_a_call = publisher.publish(book("one"));
-        knowing(Reader, knowing(trace.clone(), in_a_call)).await;
-        program.delivered().await;
-        let expected = format!("{} false", trace.id);
-        assert_eq!(*seen.lock().unwrap(), [expected]);
+        let in_a_call = async { shelf.returned.publish(book("one")) };
+        knowing(Reader, knowing(trace, in_a_call)).await;
+        program.finish().await;
+        assert_eq!(*seen.lock().unwrap(), [" false"]);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn an_empty_publisher_reaches_nobody() {
-        Publisher::default().publish(book("one")).await;
+        let none = Publisher::default();
+        none.publish(book("one"));
+        assert_eq!(none.all().count().await, 0);
+    }
+
+    #[test]
+    fn a_neighbour_in_the_program_refuses_the_one_who_subscribes() {
+        let test = "a_neighbour_in_the_program_refuses_the_one_who_subscribes";
+        let Some(said) = said_by(test) else {
+            return until_done(async {
+                let program = with(vec![]);
+                let denied = ConnectError::permission_denied("Not today.");
+                let refusal = Arc::new(Mutex::new(Some(denied)));
+                let (publisher, kept) = (program.publisher(), Arc::new(Inbox::default()));
+                let (returned, no) = (publisher.clone(), Arc::clone(&refusal));
+                let all = streams(move |_| match &*no.lock().unwrap() {
+                    Some(why) => Err(why.clone()),
+                    None => Ok(returned.all().map(told).map(Ok).boxed()),
+                });
+                let to = program.nearby(&program.component(all).unwrap());
+                let error = watches(&program, &to, Arc::clone(&kept)).await.unwrap_err();
+                let said = (error.code, error.message.as_deref());
+                assert_eq!(said, (ErrorCode::PermissionDenied, Some("Not today.")));
+                let wrong = WatchReturnsRequest::default().with_book_id("NO SUCH NUMBER");
+                let subscriber = Arc::clone(&kept);
+                let refused = program.subscribe::<WatchReturns>(&to, wrong, subscriber);
+                assert_eq!(refused.await.unwrap_err().code, ErrorCode::InvalidArgument);
+                // Nobody has to begin before another one.
+                *refusal.lock().unwrap() = Some(ConnectError::unavailable("Not yet."));
+                watches(&program, &to, Arc::clone(&kept)).await.unwrap();
+                pass(10 * SECOND).await;
+                *refusal.lock().unwrap() = None;
+                pass(2 * SECOND).await;
+                publisher.publish(book("one"));
+                pass(60 * SECOND).await;
+                kept.has(["one"]);
+            });
+        };
+        let warnings = lines_of(&said, "WARN");
+        assert_eq!(warnings.len(), 1, "{said}");
+        assert_eq!(warnings[0]["code"], "unavailable");
+        let data = "library.books.v1.WatchReturnsResponse";
+        assert_eq!(warnings[0]["data"], data);
+        assert_eq!(warnings[0]["subscriber"], "subscribing::subscribing::Inbox");
+        let good: Vec<_> = lines_of(&said, "INFO");
+        assert_eq!(good.len(), 1, "{said}");
+        assert_eq!(good[0]["message"], "the neighbour is heard again");
+    }
+
+    #[tokio::test]
+    async fn nobody_subscribes_over_mcp() {
         let program = with(vec![]);
-        published(&program).0.publish(book("two")).await;
-        program.delivered().await;
+        let to = program.at("http://127.0.0.1:1".parse().unwrap()).unwrap();
+        let to = to.over_mcp("/mcp").unwrap();
+        let error = watches(&program, &to, Inbox::default()).await.unwrap_err();
+        let said = (error.code, error.message.as_deref());
+        let expected = "A tool of MCP does not stream.";
+        assert_eq!(said, (ErrorCode::Unimplemented, Some(expected)));
     }
 
-    /// Publishes once more for each that it gets.
-    struct Again(Publisher<NewLoan>, Arc<Inbox>);
+    type Last = Option<Result<WatchReturnsResponse, ConnectError>>;
+    type Ends = fn() -> Last;
 
-    impl Subscriber<ReturnedBook> for Again {
-        type Error = Broken;
-
-        async fn receive(&self, returned: &ReturnedBook) -> Result<(), Broken> {
-            self.1.receive(returned).await?;
-            self.0.publish(NewLoan::default()).await;
-            Ok(())
+    /// A method that ends its stream by itself has said all. One that has broken has not.
+    #[tokio::test]
+    async fn only_a_stream_that_ends_well_is_over() {
+        let gone = || Some(Err(ConnectError::permission_denied("Gone.")));
+        let ends = [
+            ("well", (|| None) as Ends, 1),
+            ("with an error", gone, 2),
+            ("with a panic", || panic!("{PRIVATE}"), 2),
+        ];
+        let mut all = Vec::new();
+        for (name, end, times) in ends {
+            for over_network in [false, true] {
+                let (program, asked) = (with(vec![]), Arc::new(AtomicUsize::new(0)));
+                let many = Arc::clone(&asked);
+                let answers = streams(move |_| {
+                    if many.fetch_add(1, Relaxed) > 0 {
+                        return Ok(stream::pending().boxed());
+                    }
+                    let last = stream::once(ready(Ok(told(book("the last")))));
+                    let end = stream::once(async move { end() }).filter_map(ready);
+                    Ok(last.chain(end).boxed())
+                });
+                let component = program.component(answers).unwrap();
+                let mut to = program.nearby(&component);
+                let there = There::open(&program, component, "127.0.0.1:0").await;
+                if over_network {
+                    let [(_, over_http1), ..] = there.ways(&program);
+                    to = over_http1;
+                }
+                let kept = Arc::new(Inbox::default());
+                watches(&program, &to, Arc::clone(&kept)).await.unwrap();
+                let which = format!("{name}, over the network: {over_network}");
+                all.push((which, there, kept, asked, times));
+            }
+        }
+        sleep(3 * SECOND).await;
+        for (which, there, kept, asked, times) in all {
+            assert_eq!(asked.load(Relaxed), times, "{which}");
+            kept.has(["the last"]);
+            let took = there.ends().await;
+            assert!(took < SECOND, "{which}: it ends after {took:?}");
         }
     }
 
-    struct Counts(Arc<AtomicU32>);
+    /// What no protocol carries does not pass in memory either.
+    #[test]
+    fn a_stream_in_memory_holds_to_what_the_network_carries() {
+        let Some(said) = said_by("a_stream_in_memory_holds_to_what_the_network_carries") else {
+            return until_done(async {
+                let program = with(vec![]).with_largest_message(1000);
+                let mut large = book("large");
+                large.book = Book::default().with_title(" ".repeat(2000)).into();
+                let large = told(large);
+                let all = streams(move |_| Ok(stream::iter([Ok(large.clone())]).boxed()));
+                let to = program.nearby(&program.component(all).unwrap());
+                let kept = Arc::new(Inbox::default());
+                watches(&program, &to, Arc::clone(&kept)).await.unwrap();
+                pass(Duration::ZERO).await;
+                kept.has([""; 0]);
+                let client = to.client(BooksServiceClient::new);
+                let asked = WatchReturnsRequest::default();
+                let mut read = client.watch_returns(asked).await.unwrap();
+                let error = read.message().await.unwrap_err();
+                assert_eq!(error.code, ErrorCode::ResourceExhausted);
+            });
+        };
+        let warnings = lines_of(&said, "WARN");
+        assert_eq!(warnings.len(), 1, "{said}");
+        assert_eq!(warnings[0]["code"], "resource_exhausted");
+    }
 
-    impl Subscriber<NewLoan> for Counts {
-        type Error = Broken;
+    /// A program is away for a while, and another one comes to its address.
+    #[test]
+    fn a_neighbour_that_comes_back_is_heard_again() {
+        let Some(said) = said_by("a_neighbour_that_comes_back_is_heard_again") else {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            return runtime.block_on(async {
+                let (first, second, here) = (with(vec![]), with(vec![]), with(vec![]));
+                let (shelf_of_first, component) = shelf(&first);
+                let there = There::open(&first, component, "127.0.0.1:0").await;
+                let address = there.address.to_string();
+                let ways = there.ways(&here);
+                let kept = ways.each_ref().map(|_| Arc::new(Inbox::default()));
+                for ((_, to), kept) in ways.iter().zip(&kept) {
+                    watches(&here, to, Arc::clone(kept)).await.unwrap();
+                }
+                until("the beginning", || shelf_of_first.listen() == 3).await;
+                shelf_of_first.returned.publish(book("before"));
+                there.ends().await;
+                sleep(4 * SECOND).await;
+                let (shelf_of_second, component) = shelf(&second);
+                let there = There::open(&second, component, &address).await;
+                until("the beginning", || shelf_of_second.listen() == 3).await;
+                shelf_of_second.returned.publish(book("after"));
+                for kept in kept {
+                    until("the message", || kept.many() == 2).await;
+                    kept.has(["before", "after"]);
+                }
+                here.finish().await;
+                there.ends().await;
+            });
+        };
+        let warnings = lines_of(&said, "WARN");
+        // That it has stopped, and that nobody is there. However often that is so, once is enough.
+        assert_eq!(warnings.len(), 6, "{said}");
+        for one in &warnings {
+            assert_eq!(one["code"], "unavailable");
+            assert_eq!(one["address"], "127.0.0.1");
+        }
+        let refused = warnings.iter().filter(|one| {
+            let why = one["why"].as_str().unwrap_or_default();
+            why.to_lowercase().contains("refused")
+        });
+        assert_eq!(refused.count(), 3, "{said}");
+    }
 
-        async fn receive(&self, _: &NewLoan) -> Result<(), Broken> {
-            sleep(2 * SECOND).await;
-            self.0.fetch_add(1, Relaxed);
-            Ok(())
+    /// All that comes of it, and how it ends.
+    async fn reads(to: Neighbour) -> (Vec<String>, Option<ConnectError>) {
+        let books = to.client(BooksServiceClient::new);
+        let all = WatchReturnsRequest::default();
+        let mut answers = books.watch_returns(all).await.unwrap();
+        let mut got = Vec::new();
+        loop {
+            match answers.message().await {
+                Ok(Some(one)) => {
+                    let one = one.to_owned_message();
+                    got.push(one.returned.event_id.clone().unwrap_or_default());
+                }
+                end => return (got, end.err()),
+            }
         }
     }
 
-    type Serving = (CancellationToken, JoinHandle<io::Result<()>>);
-
-    /// The program answers beside the test, until it is told to stop.
-    async fn serving(program: &Program) -> Serving {
-        serving_these(program, axum::Router::new()).await.0
+    /// Its stream ends when the last of both is out, and at once when something is missing in it.
+    #[tokio::test(start_paused = true)]
+    async fn a_method_may_listen_to_two_publishers() {
+        let program = with(vec![]);
+        let (one, other) = (program.publisher(), program.publisher());
+        let (all, all_others) = (one.clone(), other.clone());
+        let tells = streams(move |_| {
+            let both = stream::select(all.all(), all_others.all());
+            Ok(both.map(|one| Ok(told(one))).boxed())
+        });
+        let to = program.nearby(&program.component(tells).unwrap());
+        let slow = tokio::spawn(reads(to.clone()));
+        pass(SECOND).await;
+        other.publish(book("first"));
+        for id in 0..=MOST {
+            one.publish(book(id));
+        }
+        other.publish(book("the other"));
+        let (got, why) = slow.await.unwrap();
+        assert_eq!(why.unwrap().code, ErrorCode::ResourceExhausted);
+        assert!(got.len() > MOST as usize, "{}", got.len());
+        assert!(!got.contains(&MOST.to_string()));
+        let late = tokio::spawn(reads(to));
+        pass(SECOND).await;
+        one.publish(book("one"));
+        for id in 1..=100 {
+            other.publish(book(id));
+        }
+        program.finish().await;
+        let (got, why) = late.await.unwrap();
+        let why = why.unwrap();
+        assert_eq!(
+            why.message.as_deref(),
+            Some("The program stops. Ask again.")
+        );
+        assert_eq!(got.len(), 101);
     }
 
-    async fn serving_these(program: &Program, routes: axum::Router) -> (Serving, SocketAddr) {
-        let (program, stop) = (program.clone(), CancellationToken::new());
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let until = stop.clone().cancelled_owned();
-        let served = async move { program.serve(listener, routes, until).await };
-        let served = tokio::spawn(served);
-        yield_now().await;
-        ((stop, served), address)
+    /// One that listens no more, and goes on by itself, does not hold up the end of the program.
+    #[tokio::test(start_paused = true)]
+    async fn a_method_may_stop_to_listen() {
+        let program = with(vec![]);
+        let returned = program.publisher();
+        let all = returned.clone();
+        let tells = streams(move |_| {
+            let first = all.all().take(1).map(|one| Ok(told(one)));
+            Ok(first.chain(stream::pending()).boxed())
+        });
+        let to = program.nearby(&program.component(tells).unwrap());
+        let outside = tokio::spawn(reads(to));
+        pass(SECOND).await;
+        returned.publish(book("one"));
+        pass(SECOND).await;
+        let ended = timeout(SECOND, program.finish()).await;
+        ended.expect("the stop waits for it");
+        let (got, why) = outside.await.unwrap();
+        assert_eq!(got, ["one"]);
+        let why = why.unwrap();
+        assert_eq!(
+            why.message.as_deref(),
+            Some("The program stops. Ask again.")
+        );
     }
 
-    async fn ends((stop, served): Serving) -> Duration {
-        let begun = Instant::now();
-        stop.cancel();
-        served.await.unwrap().unwrap();
-        begun.elapsed()
+    /// What a subscription knows of whoever subscribes lasts as long as the program, and their place does not.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_subscribes_gives_its_place_back() {
+        let program = with(vec![]).with_calls_at_once(1.try_into().unwrap());
+        let (shelf, to) = near(&program);
+        let here = program.clone();
+        let (service, method) = GetBook::SPEC.procedure[1..].split_once('/').unwrap();
+        let subscribes = handler_fn(move |_: RequestContext, _: GetBookRequest| {
+            let (here, to) = (here.clone(), to.clone());
+            async move {
+                watches(&here, &to, Inbox::default()).await?;
+                Response::ok(GetBookResponse {
+                    book: novel().into(),
+                    ..GetBookResponse::default()
+                })
+            }
+        });
+        let book = Router::new().route_idempotent(service, method, subscribes);
+        let component = program.component(book.with_spec(GetBook::SPEC));
+        let routes = program.open(&[component.unwrap()]).unwrap();
+        for which in 1..=3 {
+            let request = http::Request::post(GetBook::SPEC.procedure);
+            let request = request.header("content-type", "application/json");
+            let request = request.body(axum::body::Body::from(r#"{"id":"a-book"}"#));
+            let answer = routes.clone().oneshot(request.unwrap()).await.unwrap();
+            assert_eq!(answer.status(), 200, "call {which}");
+            assert_eq!(shelf.listen(), which);
+        }
+        let ended = timeout(SECOND, program.finish()).await;
+        ended.expect("the stop waits for a call that is over");
+    }
+
+    /// Streams have places of their own, and take none of the calls.
+    #[tokio::test(start_paused = true)]
+    async fn a_program_has_a_thousand_streams() {
+        let program = with(vec![]).with_calls_at_once(1.try_into().unwrap());
+        let (shelf, component) = shelf(&program);
+        let routes = program.open(&[component]).unwrap();
+        let asks = async |path: &str, form: &str, body: &'static str| {
+            let request = http::Request::post(path).header("content-type", form);
+            let request = request.body(axum::body::Body::from(body)).unwrap();
+            let answer = routes.clone().oneshot(request).await.unwrap();
+            answer.into_body()
+        };
+        let asks_for_all = || {
+            let form = "application/connect+json";
+            asks(WATCH_RETURNS, form, "\0\0\0\0\x02{}")
+        };
+        let mut all = Vec::new();
+        for _ in 0..1000 {
+            all.push(asks_for_all().await);
+        }
+        assert_eq!(shelf.listen(), 1000);
+        let text = async |body: axum::body::Body| {
+            let all = axum::body::to_bytes(body, 1 << 20).await.unwrap();
+            String::from_utf8_lossy(&all).into_owned()
+        };
+        let one_more = text(asks_for_all().await).await;
+        let expected = "The program answers as many streams as it can. Try again later.";
+        assert!(one_more.contains(expected), "{one_more}");
+        assert!(one_more.contains("unavailable"), "{one_more}");
+        let path = "/library.books.v1.BooksService/GetBook";
+        let call = asks(path, "application/json", r#"{"id":"a-book"}"#).await;
+        assert!(text(call).await.contains("A title"));
+        // Each leaves nothing behind.
+        drop(all);
+        assert_eq!(shelf.listen(), 0);
+        drop(asks_for_all().await);
+        program.finish().await;
     }
 
     fn is_about(took: Duration, expected: Duration) {
@@ -948,69 +1035,77 @@ mod subscribing {
     #[tokio::test(start_paused = true)]
     async fn a_program_that_stops_does_what_was_published() {
         let program = with(vec![]);
-        let publisher = program.publisher::<ReturnedBook>().unwrap();
+        let ((first, to_first), (second, to_second)) = (near(&program), near(&program));
         // The call is still at work when the program is told to stop, and publishes only then.
-        let shelf = Returning {
+        let publisher = first.returned.clone();
+        let returning = Returning {
             publisher,
             takes: SECOND,
             times: 5,
         };
-        let copies = program.component(Arc::new(shelf).register(Router::new()));
-        let to = program.nearby(&copies.unwrap());
-        let (kept, counted) = (Inbox::slow(SECOND), Arc::default());
-        let again = Again(program.publisher().unwrap(), Arc::clone(&kept));
-        program.subscribe::<ReturnedBook>(&to, again).unwrap();
-        let counts = Counts(Arc::clone(&counted));
-        program.subscribe::<NewLoan>(&to, counts).unwrap();
-        let serves = serving(&program).await;
-        let client = to.client(books_api::CopiesServiceClient::new);
+        let copies = Arc::new(returning).register(Router::new());
+        let copies = program.nearby(&program.component(copies).unwrap());
+        let last = Inbox::slow(2 * SECOND);
+        // The last of the chain has subscribed first.
+        watches(&program, &to_second, Arc::clone(&last))
+            .await
+            .unwrap();
+        let (takes, again) = (SECOND, second.returned.clone());
+        let kept = Arc::new(Inbox {
+            takes,
+            again,
+            ..Inbox::default()
+        });
+        watches(&program, &to_first, Arc::clone(&kept))
+            .await
+            .unwrap();
+        let there = There::quiet(&program).await;
+        let client = copies.client(books_api::CopiesServiceClient::new);
         let call = tokio::spawn(async move {
             let asked = ReturnCopyRequest::default().with_id("one");
             client.return_copy(asked).await.map(drop)
         });
         yield_now().await;
         // The first is done a second after the call, and then the other one works for two at each.
-        is_about(ends(serves).await, 12 * SECOND);
+        is_about(there.ends().await, 12 * SECOND);
         call.await.unwrap().unwrap();
         kept.has(["one"; 5]);
-        assert_eq!(counted.load(Relaxed), 5);
+        last.has(["one"; 5]);
     }
 
     #[test]
     fn a_program_that_stops_waits_for_subscribers_no_longer_than_its_time() {
-        let Some(said) =
-            said_by("a_program_that_stops_waits_for_subscribers_no_longer_than_its_time")
-        else {
+        let test = "a_program_that_stops_waits_for_subscribers_no_longer_than_its_time";
+        let Some(said) = said_by(test) else {
             return until_done(async {
                 let program = with(vec![]).with_time_to_finish(5 * SECOND);
-                let (publisher, to) = published(&program);
+                let (shelf, to) = near(&program);
                 let slow = Inbox::slow(2 * SECOND);
-                program.subscribe::<ReturnedBook>(&to, slow).unwrap();
-                let serves = serving(&program).await;
+                watches(&program, &to, slow).await.unwrap();
+                let there = There::quiet(&program).await;
                 for id in 1..=77 {
-                    publisher.publish(book(id)).await;
+                    shelf.returned.publish(book(id));
                 }
-                is_about(ends(serves).await, 5 * SECOND);
+                is_about(there.ends().await, 5 * SECOND);
             });
         };
         let warnings = lines_of(&said, "WARN");
         assert_eq!(warnings.len(), 1, "{said}");
-        let fields = &warnings[0];
-        assert_eq!(fields["message"], "subscribers did not finish in time");
-        assert_eq!(fields["left"], 75);
+        let late = "the program did not finish in time";
+        assert_eq!(warnings[0]["message"], late);
     }
 
     /// As long as the program answers at another address, its subscribers go on, and nobody waits for them.
     #[tokio::test(start_paused = true)]
     async fn only_the_last_address_waits_for_the_subscribers() {
         let program = with(vec![]);
-        let (publisher, to) = published(&program);
+        let (shelf, to) = near(&program);
         let slow = Inbox::slow(10 * SECOND);
-        program.subscribe::<ReturnedBook>(&to, slow).unwrap();
-        let (first, last) = (serving(&program).await, serving(&program).await);
-        publisher.publish(book("one")).await;
-        is_about(ends(first).await, Duration::ZERO);
-        is_about(ends(last).await, 10 * SECOND);
+        watches(&program, &to, slow).await.unwrap();
+        let (first, last) = (There::quiet(&program).await, There::quiet(&program).await);
+        shelf.returned.publish(book("one"));
+        is_about(first.ends().await, Duration::ZERO);
+        is_about(last.ends().await, 10 * SECOND);
     }
 
     /// A handler of the application's own publishes when all addresses were told to stop already, and the
@@ -1018,68 +1113,69 @@ mod subscribing {
     #[tokio::test(start_paused = true)]
     async fn the_address_that_ends_last_waits_for_the_subscribers() {
         let program = with(vec![]);
-        let (publisher, to) = published(&program);
+        let (shelf, to) = near(&program);
         let slow = Inbox::slow(SECOND);
-        program.subscribe::<ReturnedBook>(&to, slow).unwrap();
+        watches(&program, &to, slow).await.unwrap();
         let begun = Arc::new(Notify::new());
         let begins = Arc::clone(&begun);
         let own = axum::routing::get(async move || {
             begins.notify_one();
             sleep(SECOND).await;
-            publisher.publish(book("one")).await;
+            shelf.returned.publish(book("one"));
         });
         let routes = axum::Router::new().route("/", own);
-        let (first, address) = serving_these(&program, routes).await;
-        let second = serving(&program).await;
-        let mut caller = TcpStream::connect(address).await.unwrap();
+        let first = There::with(&program, routes, "127.0.0.1:0").await;
+        let second = There::quiet(&program).await;
+        let mut caller = TcpStream::connect(first.address).await.unwrap();
         let asks = b"GET / HTTP/1.1\r\nHost: library\r\n\r\n";
         caller.write_all(asks).await.unwrap();
         begun.notified().await;
-        first.0.cancel();
+        first.stop.cancel();
         pass(Duration::ZERO).await;
-        is_about(ends(second).await, Duration::ZERO);
+        is_about(second.ends().await, Duration::ZERO);
         // A second for the handler, and one for the subscriber.
-        is_about(ends(first).await, 2 * SECOND);
+        is_about(first.ends().await, 2 * SECOND);
     }
 
-    #[test]
-    fn a_subscription_that_cannot_be_is_refused() {
-        let (program, other) = (with(vec![]), with(vec![]));
-        let to = program.nearby(&shelf(&program));
-        let subscribes = |to: &Neighbour| {
-            let refused = program.subscribe::<ReturnedBook>(to, Inbox::default());
-            refused.err().map(|error| error.to_string())
-        };
-        let nobody = "Nobody in this program publishes library.books.v1.ReturnedBook: ask for its \
-                      publisher before you subscribe";
-        assert_eq!(subscribes(&to).as_deref(), Some(nobody));
-        program.publisher::<ReturnedBook>().unwrap();
-        let second = program.publisher::<ReturnedBook>().unwrap_err();
-        let twice = "library.books.v1.ReturnedBook has a publisher already: who subscribes names one \
-                     neighbour, and would get what another one publishes";
-        assert_eq!(second.to_string(), twice);
-        other.publisher::<ReturnedBook>().unwrap();
-        for elsewhere in [
-            program
-                .at("http://127.0.0.1:9001".parse().unwrap())
-                .unwrap(),
-            other.nearby(&shelf(&other)),
-            program.nearby(&shelf(&other)),
-        ] {
-            let far = "Nobody can subscribe to library.books.v1.ReturnedBook of a neighbour in another \
-                       program yet: only to that of one in this program, to which nearby gives the way";
-            assert_eq!(subscribes(&elsewhere).as_deref(), Some(far));
+    /// A program with a server of its own ends the streams in the same way.
+    #[tokio::test]
+    async fn a_server_of_the_application_ends_the_streams() {
+        let (program, here) = (with(vec![]), with(vec![]));
+        let (shelf, component) = shelf(&program);
+        let routes = program.open(&[component]).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (ends, stop) = (program.clone(), CancellationToken::new());
+        let stopped = stop.clone().cancelled_owned();
+        let served = axum::serve(listener, routes).with_graceful_shutdown(async move {
+            stopped.await;
+            ends.finish().await;
+        });
+        let served = tokio::spawn(served.into_future());
+        let kept = Arc::new(Inbox::default());
+        let to = here.at(address.parse().unwrap()).unwrap();
+        watches(&here, &to, Arc::clone(&kept)).await.unwrap();
+        until("the beginning", || shelf.listen() == 1).await;
+        for id in 1..=100 {
+            shelf.returned.publish(book(id));
         }
-        // None of them has left anything behind.
-        assert_eq!(subscribes(&to), None);
-        let none: Result<(), StartError> = program.subscribe::<ReturnedBook>(&to, Inbox::default());
-        assert!(none.is_ok());
+        stop.cancel();
+        until("the last message", || kept.many() == 100).await;
+        here.finish().await;
+        let ended = timeout(5 * SECOND, served).await;
+        ended.unwrap().unwrap().unwrap();
+    }
+
+    type Seen = Arc<Mutex<Vec<String>>>;
+
+    fn all_of(seen: &Seen) -> Vec<String> {
+        std::mem::take(&mut *seen.lock().unwrap())
     }
 
     /// Writes down what it hears of a delivery.
     struct Follows {
         name: &'static str,
-        seen: Arc<Mutex<Vec<String>>>,
+        seen: Seen,
         breaks: bool,
     }
 
@@ -1093,14 +1189,14 @@ mod subscribing {
             self.seen.lock().unwrap().push(begins);
             assert!(!self.breaks, "{PRIVATE}");
             delivery.known.insert(name);
-            let seen = Arc::clone(&self.seen);
+            let (name, seen) = (name.to_owned(), Arc::clone(&self.seen));
             Some(Box::new(Hears { name, seen }))
         }
     }
 
     struct Hears {
-        name: &'static str,
-        seen: Arc<Mutex<Vec<String>>>,
+        name: String,
+        seen: Seen,
     }
 
     impl Follow for Hears {
@@ -1113,47 +1209,212 @@ mod subscribing {
 
     #[tokio::test(start_paused = true)]
     async fn extensions_follow_a_delivery() {
-        let seen = Arc::<Mutex<Vec<String>>>::default();
+        let seen = Seen::default();
         // One that breaks keeps the data from nobody: they come only once.
-        let program = with(
-            [("a", false), ("b", true), ("c", false)]
-                .map(|(name, breaks)| {
-                    let seen = Arc::clone(&seen);
-                    Arc::new(Follows { name, seen, breaks }) as Arc<dyn Extension>
-                })
-                .into(),
-        );
-        let (publisher, to) = published(&program);
+        let all = [("a", false), ("b", true), ("c", false)].map(|(name, breaks)| {
+            let seen = Arc::clone(&seen);
+            Arc::new(Follows { name, seen, breaks }) as Arc<dyn Extension>
+        });
+        let program = with(all.into());
+        let (shelf, to) = near(&program);
         let kept = Arc::new(Inbox {
             stumbles: true,
             ..Inbox::default()
         });
-        program
-            .subscribe::<ReturnedBook>(&to, Arc::clone(&kept))
-            .unwrap();
+        watches(&program, &to, Arc::clone(&kept)).await.unwrap();
         for (id, code) in [
             ("one", "ok"),
             ("error", "unknown"),
             ("code", "unavailable"),
             ("panic", "internal"),
         ] {
-            publisher.publish(book(id)).await;
-            program.delivered().await;
+            shelf.returned.publish(book(id));
+            pass(Duration::ZERO).await;
             kept.has([id]);
             let begins = |who| {
-                format!(
-                    "{who} begins library.books.v1.ReturnedBook for subscribing::subscribing::Inbox"
-                )
+                let (data, by) = (
+                    "library.books.v1.WatchReturnsResponse",
+                    "subscribing::subscribing::Inbox",
+                );
+                format!("{who} begins {data} for {by}")
             };
-            let expected = [
-                begins("a"),
-                begins("ab"),
-                begins("ac"),
-                format!("c ends {code}"),
-                format!("a ends {code}"),
-            ];
-            assert_eq!(std::mem::take(&mut *seen.lock().unwrap()), expected);
+            let ends = ["c", "a"].map(|who| format!("{who} ends {code}"));
+            let expected = [["a", "ab", "ac"].map(begins).to_vec(), ends.to_vec()].concat();
+            assert_eq!(all_of(&seen), expected);
         }
+    }
+
+    /// Follows the calls of the one method that streams, and stands around its beginning.
+    struct Around(Seen);
+
+    #[async_trait]
+    impl Interceptor for Around {
+        async fn intercept_head(&self, head: &mut RequestHead<'_>) -> Result<(), ConnectError> {
+            head.extensions_mut().insert(Reader);
+            Ok(())
+        }
+
+        async fn intercept_unary(
+            &self,
+            request: UnaryRequest,
+            next: Next<'_>,
+        ) -> Result<UnaryResponse, ConnectError> {
+            let mut answer = next.run(request).await?;
+            self.0.lock().unwrap().push("it is done".to_owned());
+            answer.headers.insert("shelf", "3".parse().unwrap());
+            Ok(answer)
+        }
+    }
+
+    impl Extension for Around {
+        fn follow(&self, head: &mut RequestHead<'_>) -> Option<Box<dyn Follow>> {
+            let _ = head;
+            let (name, seen) = ("its work".to_owned(), Arc::clone(&self.0));
+            Some(Box::new(Hears { name, seen }))
+        }
+
+        fn follow_out(&self, call: &mut unisono::Outgoing<'_>) -> Option<Box<dyn Follow>> {
+            let (name, seen) = (format!("the call of {}", call.method), Arc::clone(&self.0));
+            Some(Box::new(Hears { name, seen }))
+        }
+    }
+
+    /// The extensions are done when the stream begins, and hear of its end.
+    #[tokio::test]
+    async fn the_extensions_stand_around_the_beginning_of_a_stream() {
+        let seen = Seen::default();
+        let program = with(vec![Arc::new(Around(Arc::clone(&seen)))]);
+        let (notes, goes) = (Arc::clone(&seen), Arc::new(Notify::new()));
+        let waits = Arc::clone(&goes);
+        let answers = streams(move |_| {
+            let (notes, waits) = (Arc::clone(&notes), Arc::clone(&waits));
+            let all = stream::iter(["1", "2", "no more"]).then(move |id| {
+                let (notes, waits) = (Arc::clone(&notes), Arc::clone(&waits));
+                async move {
+                    if id != "1" {
+                        waits.notified().await;
+                    }
+                    notes.lock().unwrap().push(format!("it gives {id}"));
+                    match id {
+                        "no more" => Err(ConnectError::not_found("No more.")),
+                        id => Ok(told(book(id))),
+                    }
+                }
+            });
+            Ok(all.boxed())
+        });
+        let component = program.component(answers).unwrap();
+        let memory = ("memory", program.nearby(&component));
+        let there = There::open(&program, component, "127.0.0.1:0").await;
+        for (how, to) in there.ways(&program).into_iter().chain([memory]) {
+            let client = to.client(BooksServiceClient::new);
+            let asked = client.watch_returns(WatchReturnsRequest::default());
+            let mut all = asked.await.unwrap();
+            assert_eq!(all.headers()["shelf"], "3", "{how}");
+            let first = all.message().await.unwrap().unwrap().to_owned_message();
+            assert_eq!(first.returned.event_id.as_deref(), Some("1"), "{how}");
+            assert_eq!(all_of(&seen), ["it is done", "it gives 1"], "{how}");
+            goes.notify_one();
+            assert!(all.message().await.unwrap().is_some(), "{how}");
+            goes.notify_one();
+            let error = all.message().await.unwrap_err();
+            let said = (error.code, error.message.as_deref());
+            assert_eq!(said, (ErrorCode::NotFound, Some("No more.")), "{how}");
+            let out = format!("the call of {WATCH_RETURNS} ends not_found");
+            let expected = [
+                "it gives 2",
+                "it gives no more",
+                "its work ends not_found",
+                &out,
+            ];
+            assert_eq!(all_of(&seen), expected, "{how}");
+            // One who goes before the end is the reason for it.
+            let mut left = client
+                .watch_returns(WatchReturnsRequest::default())
+                .await
+                .unwrap();
+            left.message().await.unwrap();
+            drop(left);
+            until("its end", || seen.lock().unwrap().len() == 4).await;
+            let mut ends = all_of(&seen).split_off(2);
+            ends.sort();
+            let out = format!("the call of {WATCH_RETURNS} ends canceled");
+            assert_eq!(ends, ["its work ends canceled", &out], "{how}");
+        }
+        there.ends().await;
+    }
+
+    /// Stands around the beginning, and does this there.
+    struct Does(&'static str);
+
+    #[async_trait]
+    impl Interceptor for Does {
+        async fn intercept_unary(
+            &self,
+            request: UnaryRequest,
+            next: Next<'_>,
+        ) -> Result<UnaryResponse, ConnectError> {
+            let again = request.try_clone()?;
+            let begun = next.clone().run(request).await;
+            match self.0 {
+                "says no" => Err(ConnectError::aborted("Somebody was faster.")),
+                "breaks" => panic!("{PRIVATE}"),
+                "tries again" => next.run(again).await,
+                _ => begun,
+            }
+        }
+    }
+
+    impl Extension for Does {}
+
+    #[tokio::test]
+    async fn an_extension_has_the_last_word_before_a_stream_begins() {
+        for (does, expected) in [
+            ("says no", Err(ErrorCode::Aborted)),
+            ("breaks", Err(ErrorCode::Internal)),
+            ("tries again", Ok(1)),
+            ("nothing", Ok(1)),
+        ] {
+            let program = with(vec![Arc::new(Does(does))]);
+            let (shelf, to) = near(&program);
+            let client = to.client(BooksServiceClient::new);
+            let asked = client.watch_returns(WatchReturnsRequest::default());
+            let mut all = asked.await.unwrap();
+            shelf.returned.publish(book("one"));
+            let got = all.message().await.map(|one| {
+                let one = one.unwrap().to_owned_message();
+                assert_eq!(one.returned.event_id.as_deref(), Some("one"));
+                shelf.listen()
+            });
+            assert_eq!(got.map_err(|error| error.code), expected, "{does}");
+            drop(all);
+            assert_eq!(shelf.listen(), 0, "{does}: somebody still listens");
+        }
+    }
+
+    /// What the method does while it streams belongs to the call that has asked for it.
+    #[tokio::test]
+    async fn a_stream_is_a_part_of_its_call() {
+        let around = Around(Seen::default());
+        let program = with(vec![Arc::new(around), Arc::new(Notes)]);
+        let (_, asks) = near(&program);
+        let seen = Seen::default();
+        let notes = Arc::clone(&seen);
+        let answers = streams(move |_| {
+            let (asks, notes) = (asks.clone(), Arc::clone(&notes));
+            let all = stream::once(async move {
+                let client = asks.client(BooksServiceClient::new);
+                let asked = client.get_book(GetBookRequest::default().with_id("one"));
+                knowing(Mark(notes), asked).await?;
+                Ok(told(book("one")))
+            });
+            Ok(all.boxed())
+        });
+        let to = program.nearby(&program.component(answers).unwrap());
+        let kept = Arc::new(Inbox::default());
+        watches(&program, &to, Arc::clone(&kept)).await.unwrap();
+        until("the message", || kept.many() == 1).await;
+        assert_eq!(*seen.lock().unwrap(), [" true"]);
     }
 
     fn until_done(work: impl Future<Output = ()>) {

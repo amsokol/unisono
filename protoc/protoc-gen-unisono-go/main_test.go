@@ -92,16 +92,13 @@ func TestAContractOfMessagesOnly(t *testing.T) {
 
 func TestWhatIsRefused(t *testing.T) {
 	t.Parallel()
-	streams := func(how string) string {
-		return strings.Replace(desk, `name: "Tell"`, `name: "Tell" `+how, 1)
-	}
+	streams := strings.Replace(desk, `name: "Tell"`, `name: "Tell" client_streaming: true`, 1)
 	for _, one := range []struct {
 		parameter string
 		files     []string
 		why       string
 	}{
-		{"", []string{streams("client_streaming: true")}, "library.desk.v1.DeskService.Tell streams, and the framework cannot do it yet"},
-		{"", []string{streams("server_streaming: true")}, "library.desk.v1.DeskService.Tell streams, and the framework cannot do it yet"},
+		{"", []string{streams}, "library.desk.v1.DeskService.Tell takes a stream: what it is asked is one message"},
 		{"tolls=b", []string{desk}, `there is no option "tolls", only those of protoc-gen-go`},
 		{"tolls=b", []string{words}, `there is no option "tolls", only those of protoc-gen-go`},
 		{"", []string{desk, strings.Replace(words, place, place+"/words", 1)}, "the code of library.desk.v1 is one package in Go, and here are two: " +

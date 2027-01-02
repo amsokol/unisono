@@ -69,6 +69,10 @@ func eventOf(method protoreflect.MethodDescriptor) (*tells, error) {
 		return nil, fmt.Errorf("%s is asked again and again for the event %s, "+
 			"so it only reads: idempotency_level = NO_SIDE_EFFECTS", method.FullName(), name)
 	}
+	if method.IsStreamingServer() {
+		return nil, fmt.Errorf("%s tells the event %s and answers with a stream: "+
+			"the server of MCP asks for events again and again, and wants one answer", method.FullName(), name)
+	}
 	limit, err := limitOf(method.Input())
 	if err != nil {
 		return nil, err

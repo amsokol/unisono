@@ -13,10 +13,11 @@ import (
 )
 
 // LogCalls is the extension that writes a line for each call, however it ends, and gives a number to one that
-// brings none. The number goes along to the neighbours, and to those who have subscribed to what is published meanwhile:
-// there is a line for each message that one of them gets, with its name as `data`. It has no options.
+// brings none. The number goes along to the neighbours. There is a line too for each message that a subscriber gets, with a
+// number of its own, and the name of the message as `data`. It has no options.
 //
-// The line says the number, the method, how the call ended and how long it took. The address of MCP has one only
+// The line says the number, the method, how the call ended and how long it took: of a method that streams it comes with the
+// end of the stream. The address of MCP has one only
 // when a message there ends badly: a tool has the line of its method. That every other line which is written
 // during a call has its number and its method too, [NewLogHandler] sees to.
 //
@@ -68,7 +69,7 @@ func (l logCalls) Follow(ctx context.Context, call *Call) (context.Context, func
 	}
 }
 
-// FollowDelivery gives a number to what no call has published.
+// FollowDelivery gives a number to each message.
 func (logCalls) FollowDelivery(ctx context.Context, delivery *Delivery) (context.Context, func(End)) {
 	begun := time.Now()
 	trace, has := TraceOf(ctx)

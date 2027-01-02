@@ -25,13 +25,13 @@ const BACK: &str = "SUBJECT_BOOK_IS_BACK";
 const LENT: &str = "SUBJECT_BOOK_IS_LENT";
 
 impl Library {
-    async fn lend(&self, person: &str, book: &str) -> Value {
+    pub async fn lend(&self, person: &str, book: &str) -> Value {
         let input = json!({ "bookId": book });
         let token = self.token(person);
         self.call(LEND_BOOK, Some(&token), &input).await.good()
     }
 
-    async fn bring_back(&self, person: &str, book: &str) {
+    pub async fn bring_back(&self, person: &str, book: &str) {
         let input = json!({ "bookId": book });
         let token = self.token(person);
         self.call(RETURN_BOOK, Some(&token), &input).await.good();
@@ -82,8 +82,8 @@ impl Library {
     }
 }
 
-const RETURNED_BOOK: &str = "library.books.v1.ReturnedBook";
-const NEW_LOAN: &str = "library.loans.v1.NewLoan";
+const RETURNED_BOOK: &str = "library.books.v1.WatchReturnsResponse";
+const NEW_LOAN: &str = "library.loans.v1.WatchLoansResponse";
 
 fn received(log: &str, what: &str) -> usize {
     let lines = log.lines().filter(|line| line.contains("received"));

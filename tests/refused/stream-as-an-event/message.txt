@@ -1,0 +1,1 @@
+library.orders.v1.OrdersService.ListDecisions tells the event order.decided and answers with a stream: the server of MCP asks for events again and again, and wants one answer

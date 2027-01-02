@@ -1,13 +1,13 @@
 package unisono_test
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"runtime"
 	"slices"
 	"strconv"
@@ -17,42 +17,107 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-	"weak"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"golang.org/x/net/dns/dnsmessage"
 	"google.golang.org/protobuf/proto"
 
 	booksv1 "github.com/amsokol/unisono/example/books/api/generated/go/library/books/v1"
-	loansv1 "github.com/amsokol/unisono/example/loans/api/generated/go/library/loans/v1"
 	"github.com/amsokol/unisono/library/go/unisono"
 )
 
-// One component publishes, and another one of the same program has subscribed. The time is that of the test.
+// One component publishes, and another one has subscribed to the method that streams it: in the same program, where the time
+// is that of the test, and over the network.
 
-// most is how many messages a subscriber has in its queue, beside the one that it is at.
-const most = 1000
+// most is how many messages may wait for a subscriber, beside the one that it is at.
+const most = 10_000
 
-type back = *booksv1.ReturnedBook
+const watchReturns = "/library.books.v1.BooksService/WatchReturns"
+
+type (
+	back = *booksv1.ReturnedBook
+	told = *booksv1.WatchReturnsResponse
+)
 
 // book is one that comes back.
 func book(id string) back {
 	return booksv1.ReturnedBook_builder{EventId: &id, Book: booksv1.Book_builder{Id: &id, Title: proto.String(private)}.Build()}.Build()
 }
 
-// published gives a publisher of books in this program, and the way to whoever has it.
-func published(t *testing.T, program *unisono.Program) (unisono.Publisher[back], *connect.Client) {
-	t.Helper()
-	publisher, err := program.Publisher[back]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return publisher, program.Nearby(component(t, program, newSlow().component))
+// shelf tells of the books that come back.
+type shelf struct {
+	booksv1.UnimplementedBooksServiceHandler
+
+	returned unisono.Publisher[back]
+	// before does what it has to before it listens, and may refuse.
+	before func(ctx context.Context) error
+	// listen counts those who listen, and asked all who ever have.
+	listen, asked *atomic.Int64
 }
 
-func subscribed(t *testing.T, program *unisono.Program, to *connect.Client, receive func(context.Context, back) error) {
+func newShelf(program *unisono.Program) shelf {
+	return shelf{returned: program.Publisher[back](), listen: &atomic.Int64{}, asked: &atomic.Int64{}}
+}
+
+func (s shelf) component(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, s) }
+
+func (s shelf) WatchReturns(ctx context.Context, asked *booksv1.WatchReturnsRequest, to booksv1.BooksServiceWatchReturnsServerStream) error {
+	if s.before != nil {
+		if err := s.before(ctx); err != nil {
+			return err
+		}
+	}
+	all := s.returned.All(ctx)
+	s.asked.Add(1)
+	s.listen.Add(1)
+	defer s.listen.Add(-1)
+	for returned := range all {
+		if asked.HasBookId() && asked.GetBookId() != returned.GetBook().GetId() {
+			continue
+		}
+		if err := to.Send(booksv1.WatchReturnsResponse_builder{Returned: returned}.Build()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// GetBook publishes the book a while after it was asked.
+func (s shelf) GetBook(ctx context.Context, asked *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
+	time.Sleep(time.Second)
+	for range 5 {
+		s.returned.Publish(book(asked.GetId()))
+	}
+	return logic{}.GetBook(ctx, wanted("a-book"))
+}
+
+// subscribed lets receive hear of all books that come back to this neighbour.
+func subscribed(t *testing.T, program *unisono.Program, to *connect.Client, receive func(context.Context, told) error) {
 	t.Helper()
-	if err := program.Subscribe(to, receive); err != nil {
+	if err := watches(t.Context(), program, to, receive); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func watches(ctx context.Context, program *unisono.Program, to *connect.Client, receive func(context.Context, told) error) error {
+	return program.Subscribe(ctx, booksv1.NewBooksServiceClient(to).WatchReturns, &booksv1.WatchReturnsRequest{}, receive)
+}
+
+// near makes a program with a shelf, and gives the way to it through memory. It ends with the test.
+func near(t *testing.T, program *unisono.Program) (shelf, *connect.Client) {
+	t.Helper()
+	books := newShelf(program)
+	t.Cleanup(func() { finished(t, program) })
+	return books, program.Nearby(component(t, program, books.component))
+}
+
+func finished(t *testing.T, program *unisono.Program) {
+	t.Helper()
+	ctx, end := context.WithTimeout(context.WithoutCancel(t.Context()), time.Hour)
+	defer end()
+	if err := program.Finish(ctx); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -63,14 +128,21 @@ type inbox struct {
 	does func(ctx context.Context, id string) error
 }
 
-func (i *inbox) receive(ctx context.Context, returned back) error {
+func (i *inbox) receive(ctx context.Context, one told) error {
+	id := one.GetReturned().GetEventId()
 	i.mu.Lock()
-	i.got = append(i.got, returned.GetEventId())
+	i.got = append(i.got, id)
 	i.mu.Unlock()
 	if i.does == nil {
 		return nil
 	}
-	return i.does(ctx, returned.GetEventId())
+	return i.does(ctx, id)
+}
+
+func (i *inbox) all() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Clone(i.got)
 }
 
 // has looks at all that came since the last time.
@@ -79,9 +151,16 @@ func (i *inbox) has(t *testing.T, whose string, expected ...string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if !slices.Equal(i.got, expected) {
-		t.Errorf("%s: expected %q and got %q", whose, expected, i.got)
+		t.Errorf("%s: expected %s and got %s", whose, short(expected), short(i.got))
 	}
 	i.got = nil
+}
+
+func short(all []string) string {
+	if len(all) > 20 {
+		return fmt.Sprintf("%d from %q to %q", len(all), all[0], all[len(all)-1])
+	}
+	return fmt.Sprintf("%q", all)
 }
 
 // counted gives the numbers from the first to the last.
@@ -92,6 +171,22 @@ func counted(first, last int) (all []string) {
 	return all
 }
 
+// pass lets so much time go by, and all do what they have to do by then.
+func pass(most time.Duration) {
+	time.Sleep(most)
+	synctest.Wait()
+}
+
+// comes waits until this is so.
+func awaited(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); !is(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%s does not come", what)
+		}
+	}
+}
+
 // saysOf gives the lines of the log about the subscribers of this test.
 func saysOf(t *testing.T, has map[string]string) []map[string]string {
 	t.Helper()
@@ -100,26 +195,119 @@ func saysOf(t *testing.T, has map[string]string) []map[string]string {
 	})
 }
 
-func TestASubscriberGetsTheVeryDataThatWerePublished(t *testing.T) {
+// far lets a program with a shelf answer at this address, until it is told to stop.
+type far struct {
+	shelf
+
+	address string
+	// stop ends when the program has ended.
+	stop func()
+}
+
+func answers(t *testing.T, at string, program *unisono.Program) far {
+	t.Helper()
+	books := newShelf(program)
+	routes, err := program.Open(component(t, program, books.component))
+	if err != nil {
+		t.Fatal(err)
+	}
+	network, err := new(net.ListenConfig).Listen(t.Context(), "tcp", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		if err := program.Serve(ctx, network, routes); err != nil {
+			t.Error(err)
+		}
+	}()
+	one := far{books, network.Addr().String(), func() { stop(); <-ended }}
+	t.Cleanup(one.stop)
+	return one
+}
+
+// byNetwork is how a neighbour in another program is called.
+func byNetwork() map[string][]unisono.Way {
+	return map[string][]unisono.Way{"HTTP/1.1": nil, "HTTP/2": {unisono.OverHTTP2()}, "gRPC": {unisono.OverGRPC()}}
+}
+
+func wayTo(t *testing.T, program *unisono.Program, address string, ways ...unisono.Way) *connect.Client {
+	t.Helper()
+	to, err := program.At("http://"+address, ways...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+// For a subscriber it is the same whether the neighbour lives in its program: each message comes once and in its order, for
+// longer than any call may take, and whoever asks for one book hears of that one.
+func TestASubscriberGetsWhatIsPublishedWhereverTheNeighbourLives(t *testing.T) {
+	t.Parallel()
+	const call = 300 * time.Millisecond
+	for how, ways := range byNetwork() {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			there, here := answers(t, "127.0.0.1:0", library(t, unisono.WithTimeForACall(call, call), unisono.WithTimeToRest(call))), library(t)
+			t.Cleanup(func() { finished(t, here) })
+			holds(t, here, wayTo(t, here, there.address, ways...), there.shelf, func() { time.Sleep(4 * call) }, there.stop)
+		})
+	}
+	t.Run("memory", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			program := library(t)
+			books, to := near(t, program)
+			holds(t, program, to, books, func() { time.Sleep(time.Hour) }, func() { finished(t, program) })
+		})
+	})
+}
+
+func holds(t *testing.T, program *unisono.Program, to *connect.Client, books shelf, aWhile, stop func()) {
+	t.Helper()
+	all, seven := &inbox{}, &inbox{}
+	subscribed(t, program, to, all.receive)
+	asksForSeven := booksv1.WatchReturnsRequest_builder{BookId: proto.String("7")}.Build()
+	if err := program.Subscribe(t.Context(), booksv1.NewBooksServiceClient(to).WatchReturns, asksForSeven, seven.receive); err != nil {
+		t.Fatal(err)
+	}
+	awaited(t, "the beginning", func() bool { return books.listen.Load() == 2 })
+	books.returned.Publish(book("0"))
+	aWhile()
+	for _, id := range counted(1, 1000) {
+		books.returned.Publish(book(id))
+	}
+	if many := books.asked.Load(); many != 2 {
+		t.Errorf("two subscribers have asked %d times", many)
+	}
+	// The program that publishes ends, and gives all the rest before.
+	stop()
+	awaited(t, "the last one", func() bool { return len(all.all()) >= 1001 })
+	all.has(t, "one that asks for all", counted(0, 1000)...)
+	seven.has(t, "one that asks for a book", "7")
+}
+
+// Two subscribers in the program of the publisher are as far from each other as two in two programs.
+func TestASubscriberMayChangeWhatItGets(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t)
-		publisher, to := published(t, program)
+		books, to := near(t, program)
 		var got atomic.Int64
 		for range 2 {
-			subscribed(t, program, to, func(_ context.Context, returned back) error {
-				if !proto.Equal(returned, book("one")) {
-					t.Errorf("it got %v", returned)
+			subscribed(t, program, to, func(_ context.Context, one told) error {
+				if !proto.Equal(one.GetReturned(), book("one")) {
+					t.Errorf("it got %v", one)
 				}
 				got.Add(1)
-				// What it does with its own is nobody else's business.
-				returned.GetBook().SetTitle("another title")
+				one.GetReturned().GetBook().SetTitle("another title")
 				return nil
 			})
 		}
 		one := book("one")
-		publisher.Publish(t.Context(), one)
-		one.SetEventId("another number")
+		books.returned.Publish(one)
 		synctest.Wait()
 		if got.Load() != 2 || one.GetBook().GetTitle() != private {
 			t.Errorf("%d got it, and the title is %q now", got.Load(), one.GetBook().GetTitle())
@@ -127,380 +315,95 @@ func TestASubscriberGetsTheVeryDataThatWerePublished(t *testing.T) {
 	})
 }
 
-// A message without any field is one too: the library looks at nothing in it.
-func TestDataNeedNoField(t *testing.T) {
+// Whoever publishes waits for nobody. One who is too slow gets what waits for them, without a hole, and then the end.
+func TestTheStreamOfWhoeverIsTooSlowEndsWithAnError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t)
-		publisher, to := published(t, program)
-		kept := &inbox{}
-		subscribed(t, program, to, kept.receive)
-		publisher.Publish(t.Context(), &booksv1.ReturnedBook{})
-		synctest.Wait()
-		kept.has(t, "it", "")
-	})
-}
-
-func TestASlowSubscriberHoldsNobodyUp(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		quick, slow := &inbox{}, &inbox{does: func(context.Context, string) error { time.Sleep(time.Second); return nil }}
-		subscribed(t, program, to, slow.receive)
+		books, to := near(t, program)
+		goes := make(chan struct{})
+		slow, quick := &inbox{does: func(context.Context, string) error { <-goes; return nil }}, &inbox{}
+		subscribed(t, program, to, func(ctx context.Context, one told) error { return slow.receive(ctx, one) })
 		subscribed(t, program, to, quick.receive)
-		begun := time.Now()
-		for _, id := range counted(1, 20) {
-			publisher.Publish(t.Context(), book(id))
-		}
-		if took := time.Since(begun); took > 0 {
-			t.Errorf("whoever publishes waits for %s", took)
-		}
-		synctest.Wait()
-		quick.has(t, "the quick one", counted(1, 20)...)
-		slow.has(t, "the slow one", "1")
-		pass(time.Minute)
-		slow.has(t, "the slow one", counted(2, 20)...)
-	})
-}
-
-// It is slow, and has a place again within the second that whoever publishes waits.
-func TestNothingIsLostWhenAQueueIsFull(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		quick, slow := &inbox{}, &inbox{does: func(context.Context, string) error { time.Sleep(900 * time.Millisecond); return nil }}
-		subscribed(t, program, to, slow.receive)
-		subscribed(t, program, to, quick.receive)
-		go func() {
-			for _, id := range counted(1, most+100) {
-				publisher.Publish(t.Context(), book(id))
-			}
-		}()
-		synctest.Wait()
-		// The one that waits for a place at the slow one is there already at the others.
-		quick.has(t, "the quick one", counted(1, most+2)...)
-		pass(time.Hour)
-		quick.has(t, "the quick one", counted(most+3, most+100)...)
-		slow.has(t, "the slow one", counted(1, most+100)...)
-	})
-}
-
-// Whoever has called may have hung up right after the work was done. Go takes either of two ways that are open, so once
-// says nothing.
-func TestDataComeAlsoWhenNobodyWaitsForTheCallAnyMore(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		kept := &inbox{}
-		subscribed(t, program, to, kept.receive)
-		gone, leave := context.WithCancel(t.Context())
-		leave()
-		for _, id := range counted(1, most) {
-			publisher.Publish(gone, book(id))
-		}
-		synctest.Wait()
-		kept.has(t, "it", counted(1, most)...)
-	})
-}
-
-// filled gives a subscriber whose queue is full, until goes is closed.
-func filled(
-	t *testing.T, program *unisono.Program, publisher unisono.Publisher[back], to *connect.Client, kept *inbox, receive func(context.Context, back) error,
-) (goes chan struct{}) {
-	t.Helper()
-	goes = make(chan struct{})
-	kept.does = func(context.Context, string) error { <-goes; return nil }
-	subscribed(t, program, to, receive)
-	for _, id := range counted(1, most+1) {
-		publisher.Publish(t.Context(), book(id))
-		// The first one leaves the queue.
-		synctest.Wait()
-	}
-	return goes
-}
-
-func TestWhatFindsNoPlaceInTimeIsLostAndTheLogCountsIt(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		full, other := &inbox{}, &inbox{}
-		goes := filled(t, program, publisher, to, full, func(ctx context.Context, returned back) error { return full.receive(ctx, returned) })
-		subscribed(t, program, to, other.receive)
-		for _, one := range []struct {
-			id          string
-			limit, most time.Duration
-		}{
-			// That a call was too short says nothing of the subscriber, so the next one waits again.
-			{"short", 300 * time.Millisecond, 300 * time.Millisecond},
-			{"long", time.Hour, time.Second},
-			{"nobody waits any more", time.Hour, 0},
-		} {
-			ctx, end := context.WithTimeout(t.Context(), one.limit)
-			begun := time.Now()
-			publisher.Publish(ctx, book(one.id))
-			end()
-			if took := time.Since(begun); took != one.most {
-				t.Errorf("%s: whoever publishes waits for %s", one.id, took)
-			}
-			pass(10 * time.Second)
-			other.has(t, one.id, one.id)
-		}
-		// It would fill the log: a line comes at once, and the next one a second later, with all until then.
-		begun := time.Now()
-		for _, id := range counted(1, 97) {
-			publisher.Publish(t.Context(), book(id))
-		}
-		if took := time.Since(begun); took > 0 {
-			t.Errorf("whoever publishes waits for %s", took)
-		}
-		pass(10 * time.Second)
-		publisher.Publish(t.Context(), book("one more"))
-		var lost []string
-		for _, line := range saysOf(t, map[string]string{
-			"level": "ERROR", "part": "unisono/subscribe", "msg": "a subscriber has lost data: its queue is full", "data": "library.books.v1.ReturnedBook",
-		}) {
-			lost = append(lost, line["lost"])
-		}
-		expect(t, lost, "1", "2", "3", "4", "100", "101")
-		close(goes)
-		synctest.Wait()
-		// It has places again.
-		for _, id := range counted(2000, 2000+most) {
-			publisher.Publish(t.Context(), book(id))
+		for _, id := range counted(0, most+5) {
+			books.returned.Publish(book(id))
 			synctest.Wait()
 		}
-		full.has(t, "the full one", append(counted(1, most+1), counted(2000, 2000+most)...)...)
+		quick.has(t, "the quick one", counted(0, most+5)...)
+		close(goes)
+		synctest.Wait()
+		slow.has(t, "the slow one", counted(0, most)...)
+		if said := saysOf(t, map[string]string{"level": "WARN", "part": "unisono/subscribe"}); len(said) != 1 || said[0]["code"] != "resource_exhausted" {
+			t.Errorf("the log says %v", said)
+		}
+		// It asks again by itself.
+		pass(2 * time.Second)
+		books.returned.Publish(book("after it"))
+		synctest.Wait()
+		slow.has(t, "the slow one", "after it")
+		quick.has(t, "the quick one", "after it")
 	})
 }
 
-// The log hears of what is lost in a while, and a program that stops does not wait for that.
-func TestAProgramThatStopsTellsOfAllThatWasLost(t *testing.T) {
+// The same holds for a program that is none of ours, whatever it asks with.
+func TestWhoeverListensFromOutsideHearsThatTheyAreTooSlow(t *testing.T) {
 	t.Parallel()
-	for name, ends := range map[string]func(*testing.T, *unisono.Program){
-		"Serve": func(t *testing.T, program *unisono.Program) { answering(t, program)() },
-		"Delivered": func(t *testing.T, program *unisono.Program) {
-			if err := program.Delivered(t.Context()); err != nil {
-				t.Error(err)
-			}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	for how, ways := range byNetwork() {
+		t.Run(how, func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				program := library(t)
-				publisher, to := published(t, program)
-				full := &inbox{}
-				goes := filled(t, program, publisher, to, full, func(ctx context.Context, returned back) error { return full.receive(ctx, returned) })
-				for range 50 {
-					publisher.Publish(t.Context(), book("lost"))
+			there := answers(t, "127.0.0.1:0", library(t))
+			stream, err := booksv1.NewBooksServiceClient(wayTo(t, library(t), there.address, ways...)).WatchReturns(t.Context(), &booksv1.WatchReturnsRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = stream.Close() }()
+			awaited(t, "the beginning", func() bool { return there.listen.Load() == 1 })
+			large, sent := strings.Repeat(" ", 4096), 0
+			for ; there.listen.Load() == 1 && sent < 10*most; sent++ {
+				one := book(strconv.Itoa(sent))
+				one.GetBook().SetTitle(large)
+				there.returned.Publish(one)
+				if sent == 3*most {
+					break
 				}
-				close(goes)
-				ends(t, program)
-				var lost []string
-				for _, line := range logged.lines(t, map[string]string{"level": "ERROR", "part": "unisono/subscribe", "msg": "a subscriber has lost data: its queue is full"}) {
-					if strings.Contains(line["subscriber"], "TestAProgramThatStopsTellsOfAllThatWasLost") {
-						lost = append(lost, line["lost"])
+			}
+			for next := 0; ; next++ {
+				one, err := stream.Receive()
+				if err != nil {
+					if connect.CodeOf(err) != connect.CodeResourceExhausted || next <= most || next > sent {
+						t.Errorf("after %d of %d messages: %v", next, sent, err)
 					}
+					return
 				}
-				if len(lost) < 2 || lost[len(lost)-1] != "50" {
-					t.Errorf("the log says %v", lost)
+				if id := one.GetReturned().GetEventId(); id != strconv.Itoa(next) {
+					t.Fatalf("after %d comes %s", next-1, id)
 				}
-			})
+			}
 		})
 	}
 }
 
-// A subscriber that was stuck is one like all others as soon as it goes on.
-func TestWhoeverPublishesWaitsAgainForOneThatHasGoneOn(t *testing.T) {
+// Whoever takes nothing keeps neither a place nor what waits for them for ever.
+func TestWhoeverTakesNothingIsLeftAlone(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		kept := &inbox{does: func(_ context.Context, id string) error {
-			switch id {
-			case "1":
-				time.Sleep(10 * time.Second)
-			case "2000":
-				time.Sleep(500 * time.Millisecond)
+	for how, ways := range byNetwork() {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			there := answers(t, "127.0.0.1:0", library(t, unisono.WithTimeForACall(time.Second, time.Second)))
+			stream, err := booksv1.NewBooksServiceClient(wayTo(t, library(t), there.address, ways...)).WatchReturns(t.Context(), &booksv1.WatchReturnsRequest{})
+			if err != nil {
+				t.Fatal(err)
 			}
-			return nil
-		}}
-		subscribed(t, program, to, kept.receive)
-		for _, all := range [][]string{counted(1, most+1), counted(2000, 2000+most)} {
-			for _, id := range all {
-				publisher.Publish(t.Context(), book(id))
-				synctest.Wait()
+			defer func() { _ = stream.Close() }()
+			awaited(t, "the beginning", func() bool { return there.listen.Load() == 1 })
+			one := book("one")
+			one.GetBook().SetTitle(strings.Repeat(" ", 1<<20))
+			for range 20 {
+				there.returned.Publish(one)
 			}
-			publisher.Publish(t.Context(), book("the last"))
-			pass(time.Minute)
-		}
-		kept.has(t, "it", append(append(counted(1, most+1), counted(2000, 2000+most)...), "the last")...)
-	})
-}
-
-// publishing publishes in one method, and only reads in the other one.
-type publishing struct {
-	logic
-
-	returned unisono.Publisher[back]
-}
-
-func (p publishing) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
-	p.returned.Publish(ctx, book(request.GetId()))
-	return p.logic.GetBook(ctx, wanted("good"))
-}
-
-// One that is stuck for ever is the fault of its author alone: neither the calls that publish nor the others hear of it.
-func TestASubscriberThatIsStuckDoesNotStopTheProgram(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t, unisono.WithCallsAtOnce(4))
-		publisher, to := published(t, program)
-		stuck, other := &inbox{}, &inbox{}
-		goes := filled(t, program, publisher, to, stuck, stuck.receive)
-		subscribed(t, program, to, other.receive)
-		routes, err := program.Open(component(t, program, func(server *connect.Server) {
-			booksv1.RegisterBooksServiceHandler(server, publishing{returned: publisher})
-		}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		calls := func(method, input string) {
-			begun, answer := time.Now(), httptest.NewRecorder()
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/library.books.v1.BooksService/"+method, strings.NewReader(input))
-			request.Header.Set("Content-Type", "application/json")
-			routes.ServeHTTP(answer, request)
-			if took := time.Since(begun); answer.Code != http.StatusOK || took > 2*time.Second {
-				t.Errorf("%s: %d after %s: %s", method, answer.Code, took, answer.Body)
-			}
-		}
-		for _, id := range counted(1, 40) {
-			go calls("GetBook", `{"id": "`+id+`"}`)
-		}
-		// All places are taken by now.
-		synctest.Wait()
-		go calls("FindBooks", "{}")
-		pass(3 * time.Second)
-		other.mu.Lock()
-		slices.SortFunc(other.got, func(a, b string) int { return cmp.Or(len(a)-len(b), strings.Compare(a, b)) })
-		other.mu.Unlock()
-		other.has(t, "the other one", counted(1, 40)...)
-		close(goes)
-		synctest.Wait()
-		calls("GetBook", `{"id": "again"}`)
-		synctest.Wait()
-		stuck.has(t, "the one that was stuck", append(counted(1, most+1), "again")...)
-	})
-}
-
-// One with a full queue keeps nothing from another one that has a place again.
-func TestPlacesOfTwoAreWaitedForSideBySide(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		goes := make(chan struct{})
-		stuck := &inbox{does: func(context.Context, string) error { <-goes; return nil }}
-		subscribed(t, program, to, stuck.receive)
-		var comes time.Time
-		other := &inbox{does: func(_ context.Context, id string) error {
-			switch id {
-			case "1":
-				time.Sleep(500 * time.Millisecond)
-			case "the last":
-				comes = time.Now()
-			}
-			return nil
-		}}
-		subscribed(t, program, to, other.receive)
-		for _, id := range counted(1, most+1) {
-			publisher.Publish(t.Context(), book(id))
-			synctest.Wait()
-		}
-		begun := time.Now()
-		publisher.Publish(t.Context(), book("the last"))
-		synctest.Wait()
-		other.has(t, "the other one", append(counted(1, most+1), "the last")...)
-		if took := comes.Sub(begun); took != 500*time.Millisecond {
-			t.Errorf("it comes after %s", took)
-		}
-		close(goes)
-	})
-}
-
-func TestWhoeverWaitsForAPlaceGetsItInTurn(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		publisher, to := published(t, program)
-		full := &inbox{}
-		goes := filled(t, program, publisher, to, full, func(ctx context.Context, returned back) error { return full.receive(ctx, returned) })
-		for _, id := range counted(most+2, most+20) {
-			go publisher.Publish(t.Context(), book(id))
-			synctest.Wait()
-		}
-		// The log does not hear it from each of them.
-		if said := saysOf(t, map[string]string{"level": "WARN", "part": "unisono/subscribe"}); len(said) != 1 {
-			t.Errorf("the log says %v", said)
-		}
-		close(goes)
-		synctest.Wait()
-		full.has(t, "the full one", counted(1, most+20)...)
-	})
-}
-
-// Each publishes into the full queue of the other one, and neither looks at what it gets meanwhile.
-func TestTwoThatWaitForEachOtherGoOn(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		program := library(t)
-		books, to := published(t, program)
-		loans, err := program.Publisher[*loansv1.NewLoan]()
-		if err != nil {
-			t.Fatal(err)
-		}
-		goes, kept := make(chan struct{}), &inbox{}
-		var heard atomic.Int64
-		first := true
-		kept.does = func(ctx context.Context, id string) error {
-			if id == "1" {
-				<-goes
-				loans.Publish(ctx, &loansv1.NewLoan{})
-			}
-			return nil
-		}
-		subscribed(t, program, to, func(ctx context.Context, returned back) error { return kept.receive(ctx, returned) })
-		if err := program.Subscribe(to, func(ctx context.Context, _ *loansv1.NewLoan) error {
-			heard.Add(1)
-			if first {
-				first = false
-				<-goes
-				books.Publish(ctx, book("from the other one"))
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		for _, id := range counted(1, most+1) {
-			books.Publish(t.Context(), book(id))
-			loans.Publish(t.Context(), &loansv1.NewLoan{})
-			synctest.Wait()
-		}
-		close(goes)
-		pass(3 * time.Second)
-		kept.mu.Lock()
-		defer kept.mu.Unlock()
-		if len(kept.got) < most+1 || heard.Load() < most+1 {
-			t.Errorf("one got %d, and the other one %d", len(kept.got), heard.Load())
-		}
-		if lost := saysOf(t, map[string]string{"level": "ERROR", "part": "unisono/subscribe", "lost": "1"}); len(lost) == 0 {
-			t.Error("the log does not say what was lost")
-		}
-	})
+			awaited(t, "its end", func() bool { return there.listen.Load() == 0 })
+		})
+	}
 }
 
 // stumbles does not do what some of the data want.
@@ -520,98 +423,98 @@ func TestAnErrorAndAPanicEndNothingElse(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := around(t, unisono.LogCalls())
-		publisher, to := published(t, program)
+		books, to := near(t, program)
 		bad, good := &inbox{does: stumbles}, &inbox{}
-		subscribed(t, program, to, func(ctx context.Context, returned back) error { return bad.receive(ctx, returned) })
+		subscribed(t, program, to, func(ctx context.Context, one told) error { return bad.receive(ctx, one) })
 		subscribed(t, program, to, good.receive)
 		all := []string{"first", "error", "second", "code", "panic", "last"}
 		for _, id := range all {
-			publisher.Publish(t.Context(), book(id))
+			books.returned.Publish(book(id))
 		}
 		// Nothing is tried again.
 		pass(time.Hour)
 		bad.has(t, "the bad one", all...)
 		good.has(t, "the good one", all...)
-		said := saysOf(t, map[string]string{"level": "ERROR", "part": "unisono/subscribe", "data": "library.books.v1.ReturnedBook"})
+		said := saysOf(t, map[string]string{"level": "ERROR", "part": "unisono/subscribe", "data": "library.books.v1.WatchReturnsResponse"})
 		if len(said) != 3 || said[0]["types"] != "*errors.errorString" || said[1]["code"] != "unavailable" || said[2]["code"] != "internal" {
 			t.Errorf("the log says %v", said)
 		}
-		if broke := logged.lines(t, map[string]string{"part": "unisono/panic", "data": "library.books.v1.ReturnedBook"}); len(broke) == 0 ||
+		if broke := logged.lines(t, map[string]string{"part": "unisono/panic", "data": "library.books.v1.WatchReturnsResponse"}); len(broke) == 0 ||
 			!strings.Contains(broke[0]["place"], "subscribe_test.go:") {
 			t.Errorf("the log says of the panic %v", broke)
 		}
-		var codes []string
-		for _, line := range saysOf(t, map[string]string{"level": "INFO", "part": "unisono/log", "msg": "received", "data": "library.books.v1.ReturnedBook"}) {
-			codes = append(codes, line["code"])
-			if len(line["trace"]) != 32 {
-				t.Errorf("there is no number in %v", line)
-			}
+		var codes, chains []string
+		for _, line := range saysOf(t, map[string]string{"level": "INFO", "part": "unisono/log", "msg": "received"}) {
+			codes, chains = append(codes, line["code"]), append(chains, line["trace"])
 		}
 		expect(t, codes, "ok", "unknown", "ok", "unavailable", "internal", "ok")
+		// Each message is the beginning of a chain.
+		slices.Sort(chains)
+		if many := len(slices.Compact(chains)); many != len(all) || len(chains[0]) != 32 {
+			t.Errorf("there are %d chains for %d messages", many, len(all))
+		}
 	})
 }
 
-// A test ends its goroutine when it fails. What waits behind it still comes.
+// A test ends its goroutine when it fails. That ends the stream, which is asked for again.
 func TestASubscriberThatEndsItsGoroutineEndsNothingElse(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t)
-		publisher, to := published(t, program)
-		kept := &inbox{does: func(_ context.Context, id string) error {
+		books, to := near(t, program)
+		kept, other := &inbox{does: func(_ context.Context, id string) error {
 			if id == "1" {
 				runtime.Goexit()
 			}
 			return nil
-		}}
+		}}, &inbox{}
 		subscribed(t, program, to, kept.receive)
-		for _, id := range counted(1, 3) {
-			publisher.Publish(t.Context(), book(id))
-		}
+		subscribed(t, program, to, other.receive)
+		books.returned.Publish(book("1"))
+		pass(2 * time.Second)
+		books.returned.Publish(book("2"))
 		synctest.Wait()
-		kept.has(t, "it", counted(1, 3)...)
-		if err := program.Delivered(t.Context()); err != nil {
-			t.Error(err)
-		}
+		kept.has(t, "it", "1", "2")
+		other.has(t, "another one", "1", "2")
 	})
 }
 
 type readerKey struct{}
 
-// Who has called stays with the call, and so does its end. Only its place in the chain of calls goes along.
 func TestASubscriberWorksInNobodysName(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t, unisono.WithTimeForACall(30*time.Second, 40*time.Second))
-		publisher, to := published(t, program)
+		books, to := near(t, program)
 		come := make(chan context.Context, 1)
-		subscribed(t, program, to, func(ctx context.Context, _ back) error {
-			come <- ctx
-			time.Sleep(time.Second)
-			return ctx.Err()
-		})
 		header := connect.Header{}
 		header.Set("Traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
 		trace, _ := unisono.ReadTrace(&header)
 		ctx, leave := context.WithTimeout(unisono.WithTrace(context.WithValue(t.Context(), readerKey{}, "ben"), trace), time.Millisecond)
-		publisher.Publish(ctx, book("one"))
+		if err := watches(ctx, program, to, func(ctx context.Context, _ told) error {
+			come <- ctx
+			time.Sleep(time.Second)
+			return ctx.Err()
+		}); err != nil {
+			t.Fatal(err)
+		}
 		leave()
+		// The end of that context is not the end of the subscription.
+		pass(time.Minute)
+		books.returned.Publish(book("one"))
 		synctest.Wait()
 		if len(come) == 0 {
 			t.Fatal("nothing came")
 		}
 		inside := <-come
 		if inside.Value(readerKey{}) != nil {
-			t.Error("it knows who has called")
+			t.Error("it knows who has subscribed")
 		}
-		if its, _ := unisono.TraceOf(inside); its != trace {
+		if its, has := unisono.TraceOf(inside); has {
 			t.Errorf("its place is %v", its)
 		}
 		if until, _ := inside.Deadline(); time.Until(until) != 40*time.Second {
 			t.Errorf("it has time for %s", time.Until(until))
-		}
-		pass(500 * time.Millisecond)
-		if inside.Err() != nil {
-			t.Error("it ends with the call")
 		}
 		pass(time.Second)
 	})
@@ -621,9 +524,9 @@ func TestTheLogSaysThatTheWorkOfASubscriberGoesOnAfterItsTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t, unisono.WithTimeForACall(time.Second, 2*time.Second))
-		publisher, to := published(t, program)
-		subscribed(t, program, to, func(context.Context, back) error { time.Sleep(time.Minute); return nil })
-		publisher.Publish(t.Context(), book("one"))
+		books, to := near(t, program)
+		subscribed(t, program, to, func(context.Context, told) error { time.Sleep(time.Minute); return nil })
+		books.returned.Publish(book("one"))
 		pass(10 * time.Second)
 		if said := saysOf(t, map[string]string{"level": "WARN", "part": "unisono/subscribe"}); len(said) != 1 || said[0]["msg"] != "the work of a subscriber goes on after its time" {
 			t.Errorf("the log says %v", said)
@@ -634,44 +537,647 @@ func TestTheLogSaysThatTheWorkOfASubscriberGoesOnAfterItsTime(t *testing.T) {
 
 func TestAnEmptyPublisherReachesNobody(t *testing.T) {
 	t.Parallel()
+	none := unisono.Publisher[back]{}
+	none.Publish(book("one"))
+	for range none.All(t.Context()) {
+		t.Error("something came")
+	}
+}
+
+// refusal gives this error as often as it is asked, until it is told another one.
+type refusal struct{ atomic.Pointer[connect.Error] }
+
+func (r *refusal) before(context.Context) error {
+	if why := r.Load(); why != nil {
+		return why
+	}
+	return nil
+}
+
+func TestANeighbourInTheProgramRefusesTheOneWhoSubscribes(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		unisono.Publisher[back]{}.Publish(t.Context(), book("one"))
 		program := library(t)
-		publisher, _ := published(t, program)
-		publisher.Publish(t.Context(), book("two"))
-		if err := program.Delivered(t.Context()); err != nil {
-			t.Error(err)
+		books, no := newShelf(program), &refusal{}
+		books.before = no.before
+		to, kept := program.Nearby(component(t, program, books.component)), &inbox{}
+		t.Cleanup(func() { finished(t, program) })
+		no.Store(connect.NewError(connect.CodePermissionDenied, "Not today."))
+		refused(t, watches(t.Context(), program, to, kept.receive), "permission_denied: Not today.")
+		wrong := booksv1.WatchReturnsRequest_builder{BookId: proto.String("NO SUCH NUMBER")}.Build()
+		if err := program.Subscribe(t.Context(), booksv1.NewBooksServiceClient(to).WatchReturns, wrong, kept.receive); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("a wrong question: %v", err)
+		}
+		// Nobody has to begin before another one.
+		no.Store(connect.NewError(connect.CodeUnavailable, "Not yet."))
+		subscribed(t, program, to, func(ctx context.Context, one told) error { return kept.receive(ctx, one) })
+		pass(10 * time.Second)
+		if said := saysOf(t, map[string]string{"level": "WARN", "part": "unisono/subscribe"}); len(said) != 1 || said[0]["code"] != "unavailable" {
+			t.Errorf("the log says %v", said)
+		}
+		no.Store(nil)
+		pass(2 * time.Second)
+		books.returned.Publish(book("one"))
+		synctest.Wait()
+		kept.has(t, "it", "one")
+		pass(time.Minute)
+		if said := saysOf(t, map[string]string{"level": "INFO", "part": "unisono/subscribe"}); len(said) != 1 || said[0]["msg"] != "the neighbour is heard again" {
+			t.Errorf("the log says %v", said)
 		}
 	})
 }
 
-func TestDeliveredWaitsForAllThatWasPublished(t *testing.T) {
+func TestNobodySubscribesOverMCP(t *testing.T) {
+	t.Parallel()
+	program := library(t)
+	refused(t, watches(t.Context(), program, wayTo(t, program, "127.0.0.1:1", unisono.OverMCP("/mcp")), (&inbox{}).receive),
+		"unimplemented: A tool of MCP does not stream.")
+}
+
+// loops gives its answers from somewhere else than a publisher.
+type loops struct {
+	booksv1.UnimplementedBooksServiceHandler
+
+	does func(ctx context.Context, to booksv1.BooksServiceWatchReturnsServerStream) error
+}
+
+func (l loops) component(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, l) }
+
+func (l loops) WatchReturns(ctx context.Context, _ *booksv1.WatchReturnsRequest, to booksv1.BooksServiceWatchReturnsServerStream) error {
+	return l.does(ctx, to)
+}
+
+func telling(id string) told { return booksv1.WatchReturnsResponse_builder{Returned: book(id)}.Build() }
+
+// A method that says nothing until something has happened lets whoever calls wait for the beginning.
+func TestAMethodWithASourceOfItsOwnSaysThatItHasBegun(t *testing.T) {
+	t.Parallel()
+	for name, says := range map[string]bool{"it says so": true, "it does not": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				program, kept := library(t), &inbox{}
+				books := loops{does: func(ctx context.Context, to booksv1.BooksServiceWatchReturnsServerStream) error {
+					if says {
+						if err := to.SendHeaders(); err != nil {
+							return err
+						}
+					}
+					for which := 1; ; which++ {
+						select {
+						case <-ctx.Done():
+							return nil
+						case <-time.After(time.Minute):
+							if err := to.Send(telling(strconv.Itoa(which))); err != nil {
+								return err
+							}
+						}
+					}
+				}}
+				begun := time.Now()
+				err := watches(t.Context(), program, program.Nearby(component(t, program, books.component)), kept.receive)
+				if !says {
+					refused(t, err, "deadline_exceeded: "+watchReturns+" has not begun to answer in 30s. It has to call SendHeaders.")
+					return
+				}
+				if err != nil || time.Since(begun) > 0 {
+					t.Errorf("after %s: %v", time.Since(begun), err)
+				}
+				pass(150 * time.Second)
+				// It ends when the program does, and not at the end of its time.
+				begun = time.Now()
+				finished(t, program)
+				if took := time.Since(begun); took > time.Second {
+					t.Errorf("it ends after %s", took)
+				}
+				kept.has(t, "it", "1", "2")
+			})
+		})
+	}
+}
+
+// A method that ends its stream by itself has said all. One that has broken has not.
+func TestOnlyAStreamThatEndsWellIsOver(t *testing.T) {
+	t.Parallel()
+	for name, one := range map[string]struct {
+		ends error
+		asks int64
+	}{"well": {nil, 1}, "with an error": {errors.New(private), 2}, "with a refusal": {connect.NewError(connect.CodePermissionDenied, "Gone."), 2}} {
+		ended := func(asked *atomic.Int64) loops {
+			return loops{does: func(ctx context.Context, to booksv1.BooksServiceWatchReturnsServerStream) error {
+				if asked.Add(1) > 1 {
+					_ = to.SendHeaders()
+					<-ctx.Done()
+					return nil
+				}
+				if err := to.Send(telling("the last")); err != nil {
+					return err
+				}
+				return one.ends
+			}}
+		}
+		t.Run(name+", in memory", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				program, kept, asked := library(t), &inbox{}, &atomic.Int64{}
+				subscribed(t, program, program.Nearby(component(t, program, ended(asked).component)), kept.receive)
+				pass(3 * time.Second)
+				kept.has(t, "it", "the last")
+				if many := asked.Load(); many != one.asks {
+					t.Errorf("it is asked %d times", many)
+				}
+				finished(t, program)
+			})
+		})
+		t.Run(name+", over the network", func(t *testing.T) {
+			t.Parallel()
+			program, kept, asked := library(t), &inbox{}, &atomic.Int64{}
+			address := open(t, program, component(t, program, ended(asked).component))
+			t.Cleanup(func() { finished(t, program) })
+			subscribed(t, program, wayTo(t, program, strings.TrimPrefix(address, "http://")), kept.receive)
+			awaited(t, "the message", func() bool { return len(kept.all()) == 1 })
+			time.Sleep(2 * time.Second)
+			if many := asked.Load(); many != one.asks {
+				t.Errorf("it is asked %d times", many)
+			}
+		})
+	}
+}
+
+// What no protocol carries does not pass in memory either.
+func TestAStreamInMemoryHoldsToWhatTheNetworkCarries(t *testing.T) {
+	t.Parallel()
+	large, strange := telling("large"), telling("strange")
+	large.GetReturned().GetBook().SetTitle(strings.Repeat(" ", 2000))
+	strange.GetReturned().GetBook().SetTitle("Dracula \xff")
+	for name, one := range map[string]struct {
+		says told
+		code connect.Code
+	}{"too large": {large, connect.CodeResourceExhausted}, "no text": {strange, connect.CodeInternal}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				program, said := library(t, unisono.WithLargestMessage(1000)), make(chan error, 10)
+				books := loops{does: func(_ context.Context, to booksv1.BooksServiceWatchReturnsServerStream) error {
+					err := to.Send(one.says)
+					said <- err
+					return err
+				}}
+				kept, to := &inbox{}, program.Nearby(component(t, program, books.component))
+				subscribed(t, program, to, kept.receive)
+				synctest.Wait()
+				if err := <-said; connect.CodeOf(err) != one.code {
+					t.Errorf("a subscriber: %v", err)
+				}
+				stream, err := booksv1.NewBooksServiceClient(to).WatchReturns(t.Context(), &booksv1.WatchReturnsRequest{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := stream.Receive(); connect.CodeOf(err) != one.code {
+					t.Errorf("whoever reads the stream: %v", err)
+				}
+				_ = stream.Close()
+				kept.has(t, "it")
+				finished(t, program)
+			})
+		})
+	}
+}
+
+// Whoever asks for a stream and goes leaves nothing behind, and so does a method that asks for all and does not listen.
+func TestAStreamEndsWithWhoeverListens(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t)
-		publisher, to := published(t, program)
-		kept := &inbox{}
-		kept.does = func(ctx context.Context, id string) error {
-			time.Sleep(time.Second)
-			if id == "1" {
-				publisher.Publish(ctx, book("one more"))
+		returned, ended := program.Publisher[back](), make(chan struct{})
+		books := loops{does: func(ctx context.Context, _ booksv1.BooksServiceWatchReturnsServerStream) error {
+			defer close(ended)
+			_ = returned.All(ctx)
+			for range returned.All(ctx) {
+				break
 			}
-			return nil
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		ctx, leave := context.WithCancel(t.Context())
+		stream, err := booksv1.NewBooksServiceClient(program.Nearby(component(t, program, books.component))).WatchReturns(ctx, &booksv1.WatchReturnsRequest{})
+		if err != nil {
+			t.Fatal(err)
 		}
-		subscribed(t, program, to, kept.receive)
-		publisher.Publish(t.Context(), book("1"))
-		publisher.Publish(t.Context(), book("2"))
-		short, end := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+		go func() { _, _ = stream.Receive() }()
+		synctest.Wait()
+		for _, id := range counted(0, 3*most) {
+			returned.Publish(book(id))
+		}
+		leave()
+		<-ended
+		finished(t, program)
+	})
+}
+
+// A method may tell of two things. Its stream ends when the last of both is out, and at once when something is missing in it.
+func TestAMethodMayListenToTwoPublishers(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		program, goes := library(t), make(chan struct{})
+		one, other := program.Publisher[back](), program.Publisher[back]()
+		books := loops{does: func(ctx context.Context, to stream) error {
+			var sends sync.Mutex
+			var both sync.WaitGroup
+			for _, all := range []iter.Seq[back]{one.All(ctx), other.All(ctx)} {
+				both.Go(func() {
+					for returned := range all {
+						sends.Lock()
+						_ = to.Send(booksv1.WatchReturnsResponse_builder{Returned: returned}.Build())
+						sends.Unlock()
+						<-goes
+					}
+				})
+			}
+			both.Wait()
+			return nil
+		}}
+		to := program.Nearby(component(t, program, books.component))
+		type end struct {
+			got []string
+			why error
+		}
+		ends := make(chan end, 2)
+		listens := func() {
+			go func() {
+				got, err := listensTo(t.Context(), to)
+				ends <- end{got, err}
+			}()
+			synctest.Wait()
+		}
+		listens()
+		other.Publish(book("first"))
+		for _, id := range counted(0, most) {
+			one.Publish(book(id))
+		}
+		one.Publish(book("too many"))
+		other.Publish(book("not any more"))
+		close(goes)
+		if said := <-ends; connect.CodeOf(said.why) != connect.CodeResourceExhausted || slices.Contains(said.got, "too many") {
+			t.Errorf("whoever is too slow gets %s and then %v", short(said.got), said.why)
+		}
+		listens()
+		one.Publish(book("one"))
+		for _, id := range counted(1, 100) {
+			other.Publish(book(id))
+		}
+		finished(t, program)
+		said := <-ends
+		if refused(t, said.why, "unavailable: The program stops. Ask again."); len(said.got) != 101 {
+			t.Errorf("whoever listens when the program stops gets %s", short(said.got))
+		}
+	})
+}
+
+// A method that listens no more, and goes on by itself, does not hold up the end of the program.
+func TestAMethodMayStopToListen(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		program := library(t)
+		books, returned := loops{}, program.Publisher[back]()
+		books.does = func(ctx context.Context, _ stream) error {
+			for range returned.All(ctx) {
+				break
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		to, ended := program.Nearby(component(t, program, books.component)), make(chan error, 1)
+		ctx, leave := context.WithCancel(t.Context())
+		go func() {
+			_, err := listensTo(ctx, to)
+			ended <- err
+		}()
+		synctest.Wait()
+		returned.Publish(book("one"))
+		synctest.Wait()
+		begun := time.Now()
+		finished(t, program)
+		if took := time.Since(begun); took > time.Second {
+			t.Errorf("it ends after %s", took)
+		}
+		leave()
+		refused(t, <-ended, "unavailable: The program stops. Ask again.")
+	})
+}
+
+// Two copies may be asked at the same moment, and connect-go writes into what the context has for a call.
+func TestEachQuestionOfASubscriptionHasHeadersOfItsOwn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		program, came := library(t), make(chan string, 10)
+		books := loops{does: func(ctx context.Context, _ stream) error {
+			info, _ := connect.CallInfoForServerContext(ctx)
+			came <- info.RequestHeader().Get("Shelf")
+			return connect.NewError(connect.CodeUnavailable, "Not yet.")
+		}}
+		asks := booksv1.NewBooksServiceClient(program.Nearby(component(t, program, books.component))).WatchReturns
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Shelf", "3")
+		known := map[*connect.CallInfo]bool{}
+		go func() {
+			_ = program.Subscribe(ctx, func(ctx context.Context, question *booksv1.WatchReturnsRequest) (read, error) {
+				its, _ := connect.CallInfoForClientContext(ctx)
+				known[its] = true
+				return asks(ctx, question)
+			}, &booksv1.WatchReturnsRequest{}, (&inbox{}).receive)
+		}()
+		for range 3 {
+			if said := <-came; said != "3" {
+				t.Errorf("a question comes with %q", said)
+			}
+		}
+		synctest.Wait()
+		if len(known) != 3 || known[info] {
+			t.Errorf("3 questions have %d headers", len(known))
+		}
+		finished(t, program)
+	})
+}
+
+// A client that the program has not made knows neither the copies of the neighbour nor the extensions.
+func TestNobodySubscribesWithAClientOfSomebodyElse(t *testing.T) {
+	t.Parallel()
+	there, here := answers(t, "127.0.0.1:0", library(t)), library(t)
+	for name, address := range map[string]string{"somebody answers": there.address, "nobody does": "127.0.0.1:1"} {
+		client := connect.NewClient(connecthttp.NewTransport(http.DefaultClient, "http://"+address))
+		said := make(chan error, 1)
+		go func() { said <- watches(t.Context(), here, client, (&inbox{}).receive) }()
+		select {
+		case err := <-said:
+			refused(t, err, "failed_precondition: Whoever subscribes needs a client that Nearby or At of a program has given.")
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: it does not come back", name)
+		}
+	}
+	finished(t, here)
+}
+
+// A neighbour that takes the question and says nothing is asked again when the time of a call is over.
+func TestANeighbourThatDoesNotBeginIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	network, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = network.Close() })
+	var asked atomic.Int64
+	go func() {
+		for {
+			if _, err := network.Accept(); err != nil {
+				return
+			}
+			asked.Add(1)
+		}
+	}()
+	program := library(t, unisono.WithTimeForACall(time.Second, time.Second))
+	subscribed(t, program, wayTo(t, program, network.Addr().String()), (&inbox{}).receive)
+	awaited(t, "the second question", func() bool { return asked.Load() == 2 })
+	finished(t, program)
+}
+
+// A program is away for a while, and another one comes to its address.
+func TestANeighbourThatComesBackIsHeardAgain(t *testing.T) {
+	t.Parallel()
+	first, here := answers(t, "127.0.0.1:0", library(t)), library(t)
+	t.Cleanup(func() { finished(t, here) })
+	kept := map[string]*inbox{}
+	for how, ways := range byNetwork() {
+		its := &inbox{}
+		kept[how] = its
+		subscribed(t, here, wayTo(t, here, first.address, ways...), func(ctx context.Context, one told) error { return its.receive(ctx, one) })
+	}
+	awaited(t, "the beginning", func() bool { return first.listen.Load() == 3 })
+	first.returned.Publish(book("before"))
+	first.stop()
+	time.Sleep(4 * time.Second)
+	// That it has stopped, and that nobody is there. However often that is so, once is enough.
+	stopped, away := 0, 0
+	said := saysOf(t, map[string]string{"level": "WARN", "part": "unisono/subscribe", "address": "127.0.0.1", "code": "unavailable"})
+	for _, line := range said {
+		if line["why"] == "" {
+			stopped++
+		} else if strings.Contains(line["why"], "connection refused") {
+			away++
+		}
+	}
+	if stopped != 3 || away != 3 || len(said) != 6 {
+		t.Errorf("the log says %v", said)
+	}
+	second := answers(t, first.address, library(t))
+	awaited(t, "the beginning", func() bool { return second.listen.Load() == 3 })
+	second.returned.Publish(book("after"))
+	for how, its := range kept {
+		awaited(t, "the message", func() bool { return len(its.all()) == 2 })
+		its.has(t, how, "before", "after")
+	}
+}
+
+// known is the server of names of all tests.
+var known namesOfCopies
+
+// namesOfCopies is a server of names that knows one, with these addresses.
+type namesOfCopies struct {
+	mu  sync.Mutex
+	now []string
+}
+
+func (n *namesOfCopies) are(now ...string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.now = now
+}
+
+func (n *namesOfCopies) answer(asked dnsmessage.Message) dnsmessage.Message {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	asked.Response, asked.Authoritative, asked.Additionals = true, true, nil
+	header := dnsmessage.ResourceHeader{Name: asked.Questions[0].Name, Type: asked.Questions[0].Type, Class: dnsmessage.ClassINET}
+	for _, one := range n.now {
+		own := dnsmessage.Resource{Header: header, Body: &dnsmessage.AResource{A: [4]byte(net.ParseIP(one).To4())}}
+		if header.Type == dnsmessage.TypeAAAA {
+			// Each copy has one of each kind, and nobody answers there.
+			own.Body = &dnsmessage.AAAAResource{AAAA: [16]byte(net.ParseIP("::1").To16())}
+		}
+		asked.Answers = append(asked.Answers, own)
+	}
+	return asked
+}
+
+// serve lets all tests ask it. They call everybody else by their address.
+func (n *namesOfCopies) serve() {
+	at, err := new(net.ListenConfig).ListenPacket(context.Background(), "udp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "udp", at.LocalAddr().String())
+	}}
+	go func() {
+		buffer := make([]byte, 1500)
+		for {
+			size, from, err := at.ReadFrom(buffer)
+			if err != nil {
+				return
+			}
+			var asked dnsmessage.Message
+			if asked.Unpack(buffer[:size]) != nil {
+				continue
+			}
+			answer := n.answer(asked)
+			if said, err := answer.Pack(); err == nil {
+				_, _ = at.WriteTo(said, from)
+			}
+		}
+	}()
+}
+
+// Every copy of a neighbour is heard, one that comes later too, and one that goes is asked for no more.
+func TestEveryCopyOfANeighbourIsHeard(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS answers at 127.0.0.1 alone, and each copy needs an address of its own")
+	}
+	first := answers(t, "127.0.0.1:0", library(t))
+	_, port, _ := net.SplitHostPort(first.address)
+	second := answers(t, "127.0.0.2:"+port, library(t))
+	known.are("127.0.0.1", "127.0.0.2")
+	here := library(t)
+	t.Cleanup(func() { finished(t, here) })
+	kept := map[string]*inbox{}
+	for how, ways := range byNetwork() {
+		its := &inbox{}
+		kept[how] = its
+		subscribed(t, here, wayTo(t, here, "copies.test:"+port, ways...), func(ctx context.Context, one told) error { return its.receive(ctx, one) })
+	}
+	awaited(t, "two copies", func() bool { return first.listen.Load() == 3 && second.listen.Load() == 3 })
+	third := answers(t, "127.0.0.3:"+port, library(t))
+	known.are("127.0.0.1", "127.0.0.2", "127.0.0.3")
+	awaited(t, "the third copy", func() bool { return third.listen.Load() == 3 })
+	for which, one := range []far{first, second, third} {
+		if many := one.listen.Load(); many != 3 {
+			t.Errorf("copy %d is asked %d times in 3 ways", which, many)
+		}
+		one.returned.Publish(book(strconv.Itoa(which)))
+		for _, its := range kept {
+			awaited(t, "the message", func() bool { return len(its.all()) == which+1 })
+		}
+	}
+	// One that has lost its name still has something to say.
+	known.are("127.0.0.1", "127.0.0.3")
+	time.Sleep(6 * time.Second)
+	second.returned.Publish(book("the last"))
+	second.stop()
+	for how, its := range kept {
+		awaited(t, "the last message", func() bool { return len(its.all()) == 4 })
+		its.has(t, how, "0", "1", "2", "the last")
+	}
+	// It is asked for again only when its name is back.
+	time.Sleep(6 * time.Second)
+	back := answers(t, second.address, library(t))
+	time.Sleep(2 * time.Second)
+	if back.listen.Load() != 0 {
+		t.Error("it is asked at an address that it has no more")
+	}
+	known.are("127.0.0.1", "127.0.0.2", "127.0.0.3")
+	awaited(t, "the second copy", func() bool { return back.listen.Load() == 3 })
+	asked := map[string]int{}
+	for _, line := range saysOf(t, map[string]string{"msg": "a neighbour is asked"}) {
+		asked[line["address"]]++
+	}
+	if !maps.Equal(asked, map[string]int{"127.0.0.1": 3, "127.0.0.2": 6, "127.0.0.3": 3}) {
+		t.Errorf("the log says %v", asked)
+	}
+}
+
+// Streams have places of their own, and take none of the calls.
+func TestAProgramHasAThousandStreams(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		program := library(t, unisono.WithCallsAtOnce(1))
+		books := newShelf(program)
+		routes, err := program.Open(component(t, program, books.component))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, leave := context.WithCancel(t.Context())
+		asks := func() *answerOfTests {
+			request, _ := http.NewRequestWithContext(ctx, http.MethodPost, watchReturns, strings.NewReader("\x00\x00\x00\x00\x02{}"))
+			request.Header.Set("Content-Type", "application/connect+json")
+			answer := &answerOfTests{header: http.Header{}}
+			go routes.ServeHTTP(answer, request)
+			return answer
+		}
+		for range 1000 {
+			asks()
+		}
+		synctest.Wait()
+		if many := books.listen.Load(); many != 1000 {
+			t.Fatalf("%d listen", many)
+		}
+		one := asks()
+		synctest.Wait()
+		if said := one.said(); !strings.Contains(said, `"unavailable"`) || !strings.Contains(said, "The program answers as many streams as it can.") {
+			t.Errorf("one more hears %q", said)
+		}
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, getBook, strings.NewReader(`{"id":"a-book"}`))
+		request.Header.Set("Content-Type", "application/json")
+		call := &answerOfTests{header: http.Header{}}
+		routes.ServeHTTP(call, request)
+		if said := call.said(); !strings.Contains(said, "A title") {
+			t.Errorf("a call hears %q", said)
+		}
+		leave()
+		synctest.Wait()
+		finished(t, program)
+	})
+}
+
+// answerOfTests keeps what is written.
+type answerOfTests struct {
+	header http.Header
+	mu     sync.Mutex
+	text   []byte
+}
+
+func (a *answerOfTests) Header() http.Header { return a.header }
+func (*answerOfTests) WriteHeader(int)       {}
+func (*answerOfTests) Flush()                {}
+
+func (a *answerOfTests) Write(part []byte) (int, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.text = append(a.text, part...)
+	return len(part), nil
+}
+
+func (a *answerOfTests) said() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return string(a.text)
+}
+
+func TestFinishSaysWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		program := library(t)
+		books, to := near(t, program)
+		subscribed(t, program, to, func(context.Context, told) error { time.Sleep(time.Second); return nil })
+		for _, id := range counted(1, 3) {
+			books.returned.Publish(book(id))
+		}
+		ctx, end := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 		defer end()
-		err := program.Delivered(short)
-		refused(t, err, "subscribers have not done everything that was published: 2 messages are left: context deadline exceeded")
+		err := program.Finish(ctx)
+		refused(t, err, "3 calls and messages are not done, and 1 streams go on: context deadline exceeded")
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Error("it is not the error of the context")
 		}
-		if err := program.Delivered(t.Context()); err != nil {
-			t.Error(err)
-		}
-		kept.has(t, "it", "1", "2", "one more")
 	})
 }
 
@@ -712,62 +1218,28 @@ func (i inMemory) Accept() (net.Conn, error) {
 	}
 }
 
-// pass lets so much time go by, and all do what they have to do by then.
-func pass(most time.Duration) {
-	time.Sleep(most)
-	synctest.Wait()
-}
-
-// returning publishes only when its work is done, a while after the program was told to stop.
-type returning struct {
-	booksv1.UnimplementedBooksServiceHandler
-
-	returned unisono.Publisher[back]
-}
-
-func (r returning) GetBook(ctx context.Context, request *booksv1.GetBookRequest) (*booksv1.GetBookResponse, error) {
-	time.Sleep(time.Second)
-	for range 5 {
-		r.returned.Publish(ctx, book(request.GetId()))
-	}
-	return logic{}.GetBook(ctx, wanted("a-book"))
-}
-
 // First the calls end, and then the subscribers do what was published, also by one of them.
 func TestAProgramThatStopsDoesWhatWasPublished(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t)
-		publisher, err := program.Publisher[back]()
-		if err != nil {
-			t.Fatal(err)
-		}
-		loans, err := program.Publisher[*loansv1.NewLoan]()
-		if err != nil {
-			t.Fatal(err)
-		}
-		shelf := component(t, program, func(server *connect.Server) {
-			booksv1.RegisterBooksServiceHandler(server, returning{returned: publisher})
-		})
-		to := program.Nearby(shelf)
-		kept := &inbox{does: func(ctx context.Context, _ string) error {
+		first, second := newShelf(program), newShelf(program)
+		toFirst, toSecond := program.Nearby(component(t, program, first.component)), program.Nearby(component(t, program, second.component))
+		last, kept := &inbox{}, &inbox{does: func(ctx context.Context, id string) error {
 			time.Sleep(time.Second)
-			loans.Publish(ctx, &loansv1.NewLoan{})
+			second.returned.Publish(book(id))
 			return ctx.Err()
 		}}
-		subscribed(t, program, to, kept.receive)
-		var lent atomic.Int64
-		if err := program.Subscribe(to, func(ctx context.Context, _ *loansv1.NewLoan) error {
+		// The last of the chain has subscribed first.
+		subscribed(t, program, toSecond, func(ctx context.Context, one told) error {
 			time.Sleep(2 * time.Second)
 			// It may call a neighbour meanwhile.
 			_, err := booksv1.NewBooksServiceClient(program.Nearby(component(t, program, newSlow().component))).GetBook(ctx, wanted("a-book"))
-			lent.Add(1)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+			return errors.Join(err, last.receive(ctx, one))
+		})
+		subscribed(t, program, toFirst, kept.receive)
 		end := answering(t, program)
-		go func() { _, _ = booksv1.NewBooksServiceClient(to).GetBook(t.Context(), wanted("one")) }()
+		go func() { _, _ = booksv1.NewBooksServiceClient(toFirst).GetBook(t.Context(), wanted("one")) }()
 		synctest.Wait()
 		begun := time.Now()
 		end()
@@ -775,9 +1247,7 @@ func TestAProgramThatStopsDoesWhatWasPublished(t *testing.T) {
 			t.Errorf("it ends after %s", took)
 		}
 		kept.has(t, "the first", "one", "one", "one", "one", "one")
-		if many := lent.Load(); many != 5 {
-			t.Errorf("the second got %d", many)
-		}
+		last.has(t, "the second", "one", "one", "one", "one", "one")
 	})
 }
 
@@ -785,11 +1255,12 @@ func TestAProgramThatStopsWaitsForSubscribersNoLongerThanItsTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t, unisono.WithTimeToFinish(5*time.Second))
-		publisher, to := published(t, program)
-		subscribed(t, program, to, func(context.Context, back) error { time.Sleep(2 * time.Second); return nil })
+		books := newShelf(program)
+		kept := &inbox{does: func(context.Context, string) error { time.Sleep(2 * time.Second); return nil }}
+		subscribed(t, program, program.Nearby(component(t, program, books.component)), kept.receive)
 		end := answering(t, program)
 		for _, id := range counted(1, 77) {
-			publisher.Publish(t.Context(), book(id))
+			books.returned.Publish(book(id))
 		}
 		begun := time.Now()
 		end()
@@ -797,11 +1268,14 @@ func TestAProgramThatStopsWaitsForSubscribersNoLongerThanItsTime(t *testing.T) {
 			t.Errorf("it ends after %s", took)
 		}
 		if said := logged.lines(t, map[string]string{
-			"level": "WARN", "part": "unisono/serve", "msg": "subscribers did not finish in time", "left": "75",
+			"level": "WARN", "part": "unisono/serve", "msg": "the program did not finish in time",
+			"why": "76 calls and messages are not done, and 1 streams go on: context deadline exceeded",
 		}); len(said) != 1 {
 			t.Errorf("the log says %v", said)
 		}
+		// What is left is not done any more.
 		pass(time.Hour)
+		kept.has(t, "it", "1", "2", "3")
 	})
 }
 
@@ -810,12 +1284,12 @@ func TestOnlyTheLastAddressWaitsForTheSubscribers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		program := library(t)
-		publisher, to := published(t, program)
+		books, to := near(t, program)
 		kept := &inbox{does: func(context.Context, string) error { time.Sleep(10 * time.Second); return nil }}
 		subscribed(t, program, to, kept.receive)
 		first, last := answering(t, program), answering(t, program)
 		synctest.Wait()
-		publisher.Publish(t.Context(), book("one"))
+		books.returned.Publish(book("one"))
 		for which, one := range []struct {
 			end   func()
 			takes time.Duration
@@ -838,27 +1312,27 @@ func TestTheAddressThatEndsLastWaitsForTheSubscribers(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				program := library(t)
-				publisher, to := published(t, program)
+				books, to := near(t, program)
 				done := &inbox{}
-				subscribed(t, program, to, func(ctx context.Context, returned back) error {
+				subscribed(t, program, to, func(ctx context.Context, one told) error {
 					time.Sleep(time.Second)
-					return done.receive(ctx, returned)
+					return done.receive(ctx, one)
 				})
 				ctx, stop := context.WithCancel(t.Context())
-				near, far := net.Pipe()
+				nearEnd, farEnd := net.Pipe()
 				listener := inMemory{quiet{make(chan struct{})}, make(chan net.Conn, 1)}
-				listener.comes <- far
+				listener.comes <- farEnd
 				served := make(chan error)
 				go func() {
-					served <- program.Serve(ctx, listener, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+					served <- program.Serve(ctx, listener, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 						time.Sleep(time.Second)
-						publisher.Publish(context.WithoutCancel(request.Context()), book("one"))
+						books.returned.Publish(book("one"))
 					}))
 				}()
 				end := answering(t, program)
 				protocols := &http.Protocols{}
 				protocols.SetUnencryptedHTTP2(true)
-				caller := &http.Transport{Protocols: protocols, DialContext: func(context.Context, string, string) (net.Conn, error) { return near, nil }}
+				caller := &http.Transport{Protocols: protocols, DialContext: func(context.Context, string, string) (net.Conn, error) { return nearEnd, nil }}
 				go func() {
 					request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://library/", http.NoBody)
 					if answer, err := caller.RoundTrip(request); err == nil {
@@ -867,7 +1341,7 @@ func TestTheAddressThatEndsLastWaitsForTheSubscribers(t *testing.T) {
 				}()
 				synctest.Wait()
 				if goes {
-					_ = near.Close()
+					_ = nearEnd.Close()
 				}
 				stop()
 				synctest.Wait()
@@ -882,55 +1356,34 @@ func TestTheAddressThatEndsLastWaitsForTheSubscribers(t *testing.T) {
 	}
 }
 
-// A test makes many programs, and a subscriber often has the way to the neighbour that publishes.
-func TestAProgramWithASubscriptionGoesWhenNobodyHasIt(t *testing.T) {
+// A program with a server of its own ends the streams in the same way.
+func TestAServerOfTheApplicationEndsTheStreams(t *testing.T) {
 	t.Parallel()
-	program := func() weak.Pointer[unisono.Program] {
-		program := library(t)
-		_, to := published(t, program)
-		subscribed(t, program, to, func(context.Context, back) error { runtime.KeepAlive(to); return nil })
-		return weak.Make(program)
-	}()
-	for range 200 {
-		runtime.GC()
-		if program.Value() == nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Error("it stays in the memory")
-}
-
-func TestASubscriptionThatCannotBeIsRefused(t *testing.T) {
-	t.Parallel()
-	program, other := library(t), library(t)
-	receive := (&inbox{}).receive
-	to := program.Nearby(component(t, program, newSlow().component))
-	refused(t, program.Subscribe(to, receive),
-		"nobody in this program publishes library.books.v1.ReturnedBook: ask for its Publisher before you subscribe")
-	_, _ = published(t, program)
-	_, err := program.Publisher[back]()
-	refused(t, err, "library.books.v1.ReturnedBook has a publisher already: who subscribes names one neighbour, and would get what another one publishes")
-	far, err := program.At("http://127.0.0.1:9001")
+	program, here, kept := library(t), library(t), &inbox{}
+	books := newShelf(program)
+	routes, err := program.Open(component(t, program, books.component))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, beside := published(t, other)
-	for what, client := range map[string]*connect.Client{
-		"over the network": far, "in another program": beside, "a component of another program": program.Nearby(component(t, other, newSlow().component)), "none": nil,
-	} {
-		if err := program.Subscribe(client, receive); err == nil ||
-			err.Error() != "nobody can subscribe to library.books.v1.ReturnedBook of a neighbour in another program yet: only to that of one in this program, to which Nearby gives the way" {
-			t.Errorf("%s: %v", what, err)
-		}
+	network, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	refused(t, program.Subscribe[back](to, nil), "no function is given that gets library.books.v1.ReturnedBook")
-	_, err = program.Publisher[proto.Message]()
-	refused(t, err, "a publisher is one of a message, such as *booksv1.ReturnedBook, and protoreflect.ProtoMessage is none")
-	// Neither of them has left anything behind.
-	if err := program.Subscribe(to, receive); err != nil {
+	server := &http.Server{Handler: routes, ReadHeaderTimeout: time.Minute}
+	server.RegisterOnShutdown(func() { finished(t, program) })
+	go func() { _ = server.Serve(network) }()
+	t.Cleanup(func() { finished(t, here) })
+	subscribed(t, here, wayTo(t, here, network.Addr().String()), kept.receive)
+	awaited(t, "the beginning", func() bool { return books.listen.Load() == 1 })
+	for _, id := range counted(1, 100) {
+		books.returned.Publish(book(id))
+	}
+	ctx, end := context.WithTimeout(t.Context(), 10*time.Second)
+	defer end()
+	if err := server.Shutdown(ctx); err != nil {
 		t.Error(err)
 	}
+	awaited(t, "the last message", func() bool { return len(kept.all()) == 100 })
 }
 
 // followsData writes down what it hears of a delivery.
@@ -961,17 +1414,17 @@ func TestExtensionsFollowADelivery(t *testing.T) {
 		noted := &seen{}
 		// One that breaks keeps the data from nobody: they come only once.
 		program := around(t, followsData{name: "a", seen: noted}, followsData{name: "b", seen: noted, breaks: true}, followsData{name: "c", seen: noted})
-		publisher, to := published(t, program)
+		books, to := near(t, program)
 		kept := &inbox{does: func(ctx context.Context, id string) error {
 			noted.note(fmt.Sprint("the work in ", ctx.Value(noteKey{})))
 			return stumbles(ctx, id)
 		}}
 		subscribed(t, program, to, kept.receive)
 		for id, code := range map[string]string{"one": "ok", "error": "unknown", "code": "unavailable", "panic": "internal"} {
-			publisher.Publish(t.Context(), book(id))
+			books.returned.Publish(book(id))
 			synctest.Wait()
-			expect(t, noted.all(t, 1), "a begins library.books.v1.ReturnedBook for true", "ab begins library.books.v1.ReturnedBook for true",
-				"ac begins library.books.v1.ReturnedBook for true", "the work in ac", "c ends "+code, "a ends "+code)
+			expect(t, noted.all(t, 1), "a begins library.books.v1.WatchReturnsResponse for true", "ab begins library.books.v1.WatchReturnsResponse for true",
+				"ac begins library.books.v1.WatchReturnsResponse for true", "the work in ac", "c ends "+code, "a ends "+code)
 		}
 	})
 }

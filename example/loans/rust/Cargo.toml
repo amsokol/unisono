@@ -19,6 +19,7 @@ unisono-auth.workspace = true
 
 buffa-types.workspace = true
 connectrpc.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 
 [dev-dependencies]

@@ -38,7 +38,7 @@ async fn start(
         Some(Over::Grpc) => neighbour.over_grpc()?,
         Some(Over::Mcp) => neighbour.over_mcp("/mcp")?,
     };
-    let loans = program.component(Desk::new(&neighbour, program.publisher()?).loans())?;
+    let loans = program.component(Desk::new(&neighbour, program.publisher()).loans())?;
     let open = program.open(&[loans])?;
     serve(&program, arguments, open.merge(where_to_sign_in), stop).await
 }

@@ -113,7 +113,15 @@ type passing struct {
 	goesOn bool
 }
 
-func (p *passing) pass(ctx context.Context) error {
+func (p *passing) pass(whole context.Context) error {
+	ctx, places := whole, p.places
+	streams := p.call.Method.streams
+	if streams {
+		var end context.CancelFunc
+		ctx, end = context.WithTimeout(whole, p.bounds.usually)
+		defer end()
+		places = p.streams
+	}
 	ctx = p.follow(ctx, p.call, p.followers)
 	ctx, err := p.enter(ctx, p.call)
 	if err != nil {
@@ -124,13 +132,16 @@ func (p *passing) pass(ctx context.Context) error {
 		p.refused(ctx, p.extensions, p.call, err)
 		return err
 	}
-	held, err := p.begin(ctx)
+	held, err := p.begin(ctx, places)
 	if err != nil {
 		p.refused(ctx, p.extensions, p.call, err)
 		return err
 	}
 	p.coming.headersBack()
 	ctx = context.WithValue(ctx, placeKey{}, held)
+	if streams {
+		return p.stream(whole, ctx, request, held)
+	}
 	inside, end := ctx, func() {}
 	var told func(*connect.Error)
 	if p.isChange = p.spec.IdempotencyLevel != connect.IdempotencyNoSideEffects; p.isChange {
@@ -138,7 +149,7 @@ func (p *passing) pass(ctx context.Context) error {
 		told = p.followers.toldByTheWork
 	}
 	answer, said, hasEnded := carryOut(ctx, inside, end, p.call.Path, held, told, func() (proto.Message, *connect.Error) {
-		return p.answered(inside, request)
+		return p.answered(inside, request, p.once)
 	})
 	if p.goesOn = !hasEnded; p.goesOn || said != nil {
 		return said
@@ -172,8 +183,8 @@ func (p *passing) receive(ctx context.Context, request proto.Message) error {
 }
 
 // begin gives the call its place, unless it comes from inside of the program. Until then nothing has been done.
-func (p *passing) begin(ctx context.Context) (*place, error) {
-	held, err := p.arrival.place(ctx, p.places)
+func (p *passing) begin(ctx context.Context, places *places) (*place, error) {
+	held, err := p.arrival.place(ctx, places)
 	if err == nil && whyOver(ctx) != nil {
 		held.leave()
 		return nil, tooLate(ctx)
@@ -181,16 +192,18 @@ func (p *passing) begin(ctx context.Context) (*place, error) {
 	return held, err
 }
 
+// once lets the method do its work and gives its answer.
+func (p *passing) once(ctx context.Context, request proto.Message) (proto.Message, error) {
+	held := &held{request: request}
+	if err := p.work(ctx, p.spec, held); err != nil {
+		return nil, err
+	}
+	return held.answer, nil
+}
+
 // answered does the work: the extensions, and the method inside of them.
-func (p *passing) answered(ctx context.Context, request proto.Message) (answer proto.Message, said *connect.Error) {
+func (p *passing) answered(ctx context.Context, request proto.Message, next Next) (answer proto.Message, said *connect.Error) {
 	said = orBroke(ctx, p.call.Path, func() (err error) {
-		next := func(ctx context.Context, request proto.Message) (proto.Message, error) {
-			held := &held{request: request}
-			if err := p.work(ctx, p.spec, held); err != nil {
-				return nil, err
-			}
-			return held.answer, nil
-		}
 		for _, extension := range slices.Backward(p.extensions) {
 			inside := next
 			next = func(ctx context.Context, request proto.Message) (proto.Message, error) {
@@ -202,7 +215,7 @@ func (p *passing) answered(ctx context.Context, request proto.Message) (answer p
 			return goesOut(ctx, p.call.Path, err)
 		}
 		// Each protocol would make something else of it, and one of them an empty answer.
-		if answer == nil || !answer.ProtoReflect().IsValid() || answer.ProtoReflect().Descriptor().FullName() != p.call.Method.output {
+		if answer == nil || !answer.ProtoReflect().IsValid() || answer.ProtoReflect().Descriptor().FullName() != p.call.Method.output.Descriptor().FullName() {
 			slog.ErrorContext(ctx, "an extension gave neither an answer of the method nor an error", "part", "unisono/limits", "method", p.call.Path)
 			return broke()
 		}

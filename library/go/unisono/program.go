@@ -25,7 +25,9 @@ type Program struct {
 	mcp           string
 	bounds        bounds
 	places        *places
-	subscriptions *subscriptions
+	// streams are the places of those who listen from outside.
+	streams *places
+	ends    ends
 	// serving counts the addresses at which it answers.
 	serving atomic.Int64
 }
@@ -67,7 +69,9 @@ func NewProgram(name, version string, contracts []Contract, extensions []Extensi
 	}
 	program := &Program{
 		name: name, version: version, contracts: contracts, extensions: extensions, methods: known, mcp: "/mcp",
-		bounds: usual, places: &places{free: make(chan struct{}, 100), toWait: 10 * time.Second}, subscriptions: newSubscriptions(),
+		bounds: usual, ends: newEnds(),
+		places:  &places{what: "calls", free: make(chan struct{}, 100), toWait: 10 * time.Second},
+		streams: &places{what: "streams", free: make(chan struct{}, 1000)},
 	}
 	for _, set := range options {
 		if err := set(program); err != nil {

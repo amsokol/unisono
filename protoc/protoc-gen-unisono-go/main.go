@@ -63,9 +63,6 @@ func write(c *contract.Contract) (map[string]string, error) {
 		// Messages that other contracts use. No program takes them as a contract.
 		return nil, nil
 	}
-	if err := contract.Unary(methods); err != nil {
-		return nil, err
-	}
 	tools, err := description.Tools(c)
 	if err != nil {
 		return nil, err

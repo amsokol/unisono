@@ -63,14 +63,11 @@ func (c calls) FollowOut(ctx context.Context, call *unisono.Outgoing) (context.C
 	return unisono.WithTrace(ctx, place), func(how unisono.End) { ended(step, how, how.Err != nil) }
 }
 
-// FollowDelivery makes a step of what one subscriber does with a message, in that of whoever has published it. It is named
-// like those of messages: https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/
+// FollowDelivery makes a step of what one subscriber does with a message: the first of a chain of its own. It is named like
+// those of messages: https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/
 func (c calls) FollowDelivery(ctx context.Context, delivery *unisono.Delivery) (context.Context, func(unisono.End)) {
 	const does = "process"
 	is := attribute.String("messaging.destination.name", delivery.Data)
-	if here, has := unisono.TraceOf(ctx); has {
-		ctx = trace.ContextWithRemoteSpanContext(ctx, stepAt(here))
-	}
 	ctx, step := c.tracer.Start(ctx, does+" "+delivery.Data, trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(
 		is, attribute.String("messaging.system.name", "unisono"), attribute.String("messaging.operation.name", does),
 		attribute.String("messaging.operation.type", does), attribute.String("code.function.name", delivery.Subscriber)))

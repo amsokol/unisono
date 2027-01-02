@@ -32,6 +32,8 @@ const (
 	// BooksServiceListReturnedBooksProcedure is the procedure name of the BooksService's
 	// ListReturnedBooks RPC.
 	BooksServiceListReturnedBooksProcedure = "/library.books.v1.BooksService/ListReturnedBooks"
+	// BooksServiceWatchReturnsProcedure is the procedure name of the BooksService's WatchReturns RPC.
+	BooksServiceWatchReturnsProcedure = "/library.books.v1.BooksService/WatchReturns"
 	// CopiesServiceTakeCopyProcedure is the procedure name of the CopiesService's TakeCopy RPC.
 	CopiesServiceTakeCopyProcedure = "/library.books.v1.CopiesService/TakeCopy"
 	// CopiesServiceReturnCopyProcedure is the procedure name of the CopiesService's ReturnCopy RPC.
@@ -63,6 +65,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	booksServiceWatchReturnsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeServer,
+			Schema:           File_library_books_v1_books_proto.Services().ByName("BooksService").Methods().ByName("WatchReturns"),
+			Procedure:        BooksServiceWatchReturnsProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 )
 
 // BooksServiceClient is a client for the library.books.v1.BooksService service.
@@ -81,12 +91,36 @@ type BooksServiceClient interface {
 	// What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
 	// stand on the shelf already.
 	ListReturnedBooks(context.Context, *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error)
+	// Each book that comes back, from now on. What came back before, or while nobody was connected, is not
+	// told: GetBook says how a book stands.
+	WatchReturns(context.Context, *WatchReturnsRequest) (BooksServiceWatchReturnsClientStream, error)
 }
 
 // NewBooksServiceClient constructs a client for the library.books.v1.BooksService service. Multiple
 // service clients may share a single connect.Client.
 func NewBooksServiceClient(client *connect.Client) BooksServiceClient {
 	return &booksServiceClient{client: client}
+}
+
+// BooksServiceWatchReturnsClientStream is the client stream for the BooksService's WatchReturns
+// RPC.
+type BooksServiceWatchReturnsClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s BooksServiceWatchReturnsClientStream) Receive() (*WatchReturnsResponse, error) {
+	var res WatchReturnsResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s BooksServiceWatchReturnsClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // BooksServiceHandler is an implementation of the library.books.v1.BooksService service.
@@ -105,6 +139,9 @@ type BooksServiceHandler interface {
 	// What came back before is not told. So subscribe first, and then look once with GetBook: a copy may
 	// stand on the shelf already.
 	ListReturnedBooks(context.Context, *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error)
+	// Each book that comes back, from now on. What came back before, or while nobody was connected, is not
+	// told: GetBook says how a book stands.
+	WatchReturns(context.Context, *WatchReturnsRequest, BooksServiceWatchReturnsServerStream) error
 }
 
 // RegisterBooksServiceHandler registers svc as the library.books.v1.BooksService implementation on
@@ -115,7 +152,24 @@ func RegisterBooksServiceHandler(server *connect.Server, svc BooksServiceHandler
 		connect.Method{Spec: booksServiceFindBooksSpec(), Handler: adapter.findBooks},
 		connect.Method{Spec: booksServiceGetBookSpec(), Handler: adapter.getBook},
 		connect.Method{Spec: booksServiceListReturnedBooksSpec(), Handler: adapter.listReturnedBooks},
+		connect.Method{Spec: booksServiceWatchReturnsSpec(), Handler: adapter.watchReturns},
 	)
+}
+
+// BooksServiceWatchReturnsServerStream is the server stream for the BooksService's WatchReturns
+// RPC.
+type BooksServiceWatchReturnsServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s BooksServiceWatchReturnsServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s BooksServiceWatchReturnsServerStream) Send(res *WatchReturnsResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedBooksServiceHandler returns CodeUnimplemented from all methods.
@@ -131,6 +185,10 @@ func (UnimplementedBooksServiceHandler) GetBook(context.Context, *GetBookRequest
 
 func (UnimplementedBooksServiceHandler) ListReturnedBooks(context.Context, *ListReturnedBooksRequest) (*ListReturnedBooksResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "library.books.v1.BooksService.ListReturnedBooks is not implemented")
+}
+
+func (UnimplementedBooksServiceHandler) WatchReturns(context.Context, *WatchReturnsRequest, BooksServiceWatchReturnsServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "library.books.v1.BooksService.WatchReturns is not implemented")
 }
 
 type booksServiceClient struct {
@@ -159,6 +217,14 @@ func (c *booksServiceClient) ListReturnedBooks(ctx context.Context, req *ListRet
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *booksServiceClient) WatchReturns(ctx context.Context, req *WatchReturnsRequest) (BooksServiceWatchReturnsClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, booksServiceWatchReturnsSpec(), req)
+	if err != nil {
+		return BooksServiceWatchReturnsClientStream{}, err
+	}
+	return BooksServiceWatchReturnsClientStream{stream: stream}, nil
 }
 
 type booksServiceHandler struct{ svc BooksServiceHandler }
@@ -197,6 +263,14 @@ func (h booksServiceHandler) listReturnedBooks(ctx context.Context, _ connect.Sp
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h booksServiceHandler) watchReturns(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req WatchReturnsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.WatchReturns(ctx, &req, BooksServiceWatchReturnsServerStream{stream: stream})
 }
 
 var (

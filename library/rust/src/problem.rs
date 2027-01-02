@@ -168,40 +168,42 @@ impl Interceptor for Problems {
         next: Next<'_>,
     ) -> Result<UnaryResponse, ConnectError> {
         let method = request.ctx.extensions().get::<Arc<Method>>().cloned();
-        let mut answer = next.run(request).await;
-        let Err(error) = &mut answer else {
-            return answer;
-        };
-        if let Some(other) = in_other_words(error) {
-            let (code, name) = (error.code.as_str(), name(error));
-            let (at, why) = unreached(error).unzip();
-            error!(
-                code,
-                name, at, why, "the logic gave on an error of a neighbour"
-            );
-            return Err(other);
-        }
-        let Some((place, mut info)) = find(error) else {
-            return answer;
-        };
-        let own = method.filter(|method| {
-            ["", method.service()].contains(&&*info.domain)
-                && method.option(&PROBLEMS).contains(&info.reason)
-        });
-        let Some(method) = own else {
-            error!(
-                name = info.reason,
-                of = info.domain,
-                "the contract does not declare this problem"
-            );
-            return Err(ConnectError::internal(
-                "The method failed in a way that its contract does not name.",
-            ));
-        };
-        method.service().clone_into(&mut info.domain);
-        error.details[place] = detail(&info);
-        answer
+        let answer = next.run(request).await;
+        answer.map_err(|error| as_declared(method.as_deref(), error))
     }
+}
+
+/// What goes out of the error that the logic of this method has given.
+pub(crate) fn as_declared(method: Option<&Method>, mut error: ConnectError) -> ConnectError {
+    if let Some(other) = in_other_words(&error) {
+        let (code, name) = (error.code.as_str(), name(&error));
+        let (at, why) = unreached(&error).unzip();
+        error!(
+            code,
+            name, at, why, "the logic gave on an error of a neighbour"
+        );
+        return other;
+    }
+    let Some((place, mut info)) = find(&error) else {
+        return error;
+    };
+    let own = method.filter(|method| {
+        ["", method.service()].contains(&&*info.domain)
+            && method.option(&PROBLEMS).contains(&info.reason)
+    });
+    let Some(method) = own else {
+        error!(
+            name = info.reason,
+            of = info.domain,
+            "the contract does not declare this problem"
+        );
+        return ConnectError::internal(
+            "The method failed in a way that its contract does not name.",
+        );
+    };
+    method.service().clone_into(&mut info.domain);
+    error.details[place] = detail(&info);
+    error
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 use std::{io, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
 use clap::{Parser, ValueEnum};
+use connectrpc::ConnectError;
 use http::Uri;
 use journal::Journal;
 use tokio::net::TcpListener;
@@ -59,6 +60,9 @@ pub enum Failed {
     /// The parts of the program do not fit.
     #[error(transparent)]
     Start(#[from] StartError),
+    /// A component of this program refuses another one that subscribes.
+    #[error(transparent)]
+    Subscribe(#[from] ConnectError),
     /// Nothing can be sent to the collector.
     #[error(transparent)]
     Telemetry(#[from] unisono_telemetry::StartError),

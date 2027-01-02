@@ -77,7 +77,7 @@ func TestACallThatFindsNoPlaceIsToldToComeAgain(t *testing.T) {
 		}
 	}
 	if len(logged.lines(t, map[string]string{
-		"level": "WARN", "part": "unisono/places", "msg": "the program answers as many calls as it can, and another one waits",
+		"level": "WARN", "part": "unisono/places", "msg": "the program answers as many calls as it can, and another one has come",
 	})) == 0 {
 		t.Error("the log says nothing of it")
 	}

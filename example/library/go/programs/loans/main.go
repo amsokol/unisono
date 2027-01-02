@@ -34,11 +34,7 @@ func main() {
 		if err != nil {
 			return nil, err
 		}
-		lent, err := program.Publisher[*loansv1.NewLoan]()
-		if err != nil {
-			return nil, err
-		}
-		desk, err := program.Component(loans.NewDesk(neighbour, lent).Loans)
+		desk, err := program.Component(loans.NewDesk(neighbour, program.Publisher[*loansv1.NewLoan]()).Loans)
 		if err != nil {
 			return nil, err
 		}

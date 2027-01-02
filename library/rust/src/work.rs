@@ -25,7 +25,7 @@ use tracing::Instrument as _;
 use crate::{
     Extension, Method,
     current::{self, Call},
-    follow::{Along, End},
+    follow::{Along, End, Followers},
     places::{Places, too_late},
     program::refused,
     weight::too_heavy,
@@ -42,6 +42,10 @@ pub(crate) struct Work {
     pub(crate) usually: Duration,
     /// How many bytes the parts of its message may take in the memory.
     pub(crate) parts: usize,
+    /// Those of the program.
+    pub(crate) places: Places,
+    /// Told when the streams end with the program.
+    pub(crate) stops: CancellationToken,
 }
 
 impl Work {
@@ -89,15 +93,7 @@ impl Work {
         };
         let time = match time {
             Ok(time) => time,
-            Err(error) => {
-                let mut known = call.extensions().clone();
-                let at = call.path().unwrap_or_default();
-                let head = RequestHead::new(at, call.headers(), &mut known);
-                let head = head.with_spec(call.spec());
-                refused(self.extensions.iter(), &head, &error).await;
-                followers.ended(End::Failed(&error));
-                return Err(error);
-            }
+            Err(error) => return Err(self.goes_no_further(&call, followers, error).await),
         };
         let hung_up = CancellationToken::new();
         call.extensions_mut().insert(hung_up.clone());
@@ -136,9 +132,27 @@ impl Work {
 }
 
 impl Work {
-    fn is_too_heavy(&self, call: &RequestContext, input: &Payload) -> bool {
+    pub(crate) fn is_too_heavy(&self, call: &RequestContext, input: &Payload) -> bool {
         let method = call.extensions().get::<Arc<Method>>();
         method.is_some_and(|method| (method.limits.input_exceeds)(input, self.parts))
+    }
+}
+
+impl Work {
+    /// Tells the extensions of a call that they have let pass, and that is refused here.
+    pub(crate) async fn goes_no_further(
+        &self,
+        call: &RequestContext,
+        followers: Followers,
+        error: ConnectError,
+    ) -> ConnectError {
+        let mut known = call.extensions().clone();
+        let at = call.path().unwrap_or_default();
+        let head = RequestHead::new(at, call.headers(), &mut known);
+        let head = head.with_spec(call.spec());
+        refused(self.extensions.iter(), &head, &error).await;
+        followers.ended(End::Failed(&error));
+        error
     }
 }
 
@@ -179,12 +193,12 @@ impl Dispatcher for Work {
 
     fn call_server_streaming(
         &self,
-        _: &str,
-        _: RequestContext,
-        _: Bytes,
-        _: CodecFormat,
+        path: &str,
+        call: RequestContext,
+        input: Bytes,
+        format: CodecFormat,
     ) -> StreamingResult {
-        Box::pin(ready(Err(no_stream())))
+        Box::pin(self.clone().stream(path.to_owned(), call, input, format))
     }
 
     fn call_client_streaming(
@@ -209,5 +223,5 @@ impl Dispatcher for Work {
 }
 
 fn no_stream() -> ConnectError {
-    ConnectError::unimplemented("Methods do not stream yet.")
+    ConnectError::unimplemented("No method takes a stream.")
 }

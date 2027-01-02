@@ -597,6 +597,153 @@ func (b0 GetBookResponse_builder) Build() *GetBookResponse {
 	return m0
 }
 
+type WatchReturnsRequest struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_BookId      *string                `protobuf:"bytes,1,opt,name=book_id,json=bookId"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *WatchReturnsRequest) Reset() {
+	*x = WatchReturnsRequest{}
+	mi := &file_library_books_v1_books_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchReturnsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchReturnsRequest) ProtoMessage() {}
+
+func (x *WatchReturnsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_library_books_v1_books_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *WatchReturnsRequest) GetBookId() string {
+	if x != nil {
+		if x.xxx_hidden_BookId != nil {
+			return *x.xxx_hidden_BookId
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *WatchReturnsRequest) SetBookId(v string) {
+	x.xxx_hidden_BookId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 1)
+}
+
+func (x *WatchReturnsRequest) HasBookId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *WatchReturnsRequest) ClearBookId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_BookId = nil
+}
+
+type WatchReturnsRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Only the book with this number, as FindBooks gives it. When it is not said, all books.
+	BookId *string
+}
+
+func (b0 WatchReturnsRequest_builder) Build() *WatchReturnsRequest {
+	m0 := &WatchReturnsRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.BookId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 1)
+		x.xxx_hidden_BookId = b.BookId
+	}
+	return m0
+}
+
+type WatchReturnsResponse struct {
+	state               protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Returned *ReturnedBook          `protobuf:"bytes,1,opt,name=returned"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *WatchReturnsResponse) Reset() {
+	*x = WatchReturnsResponse{}
+	mi := &file_library_books_v1_books_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchReturnsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchReturnsResponse) ProtoMessage() {}
+
+func (x *WatchReturnsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_library_books_v1_books_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *WatchReturnsResponse) GetReturned() *ReturnedBook {
+	if x != nil {
+		return x.xxx_hidden_Returned
+	}
+	return nil
+}
+
+func (x *WatchReturnsResponse) SetReturned(v *ReturnedBook) {
+	x.xxx_hidden_Returned = v
+}
+
+func (x *WatchReturnsResponse) HasReturned() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Returned != nil
+}
+
+func (x *WatchReturnsResponse) ClearReturned() {
+	x.xxx_hidden_Returned = nil
+}
+
+type WatchReturnsResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Returned *ReturnedBook
+}
+
+func (b0 WatchReturnsResponse_builder) Build() *WatchReturnsResponse {
+	m0 := &WatchReturnsResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Returned = b.Returned
+	return m0
+}
+
 type ListReturnedBooksRequest struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_After       *string                `protobuf:"bytes,1,opt,name=after"`
@@ -610,7 +757,7 @@ type ListReturnedBooksRequest struct {
 
 func (x *ListReturnedBooksRequest) Reset() {
 	*x = ListReturnedBooksRequest{}
-	mi := &file_library_books_v1_books_proto_msgTypes[5]
+	mi := &file_library_books_v1_books_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +769,7 @@ func (x *ListReturnedBooksRequest) String() string {
 func (*ListReturnedBooksRequest) ProtoMessage() {}
 
 func (x *ListReturnedBooksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[5]
+	mi := &file_library_books_v1_books_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +900,7 @@ type ListReturnedBooksResponse struct {
 
 func (x *ListReturnedBooksResponse) Reset() {
 	*x = ListReturnedBooksResponse{}
-	mi := &file_library_books_v1_books_proto_msgTypes[6]
+	mi := &file_library_books_v1_books_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -765,7 +912,7 @@ func (x *ListReturnedBooksResponse) String() string {
 func (*ListReturnedBooksResponse) ProtoMessage() {}
 
 func (x *ListReturnedBooksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[6]
+	mi := &file_library_books_v1_books_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +998,7 @@ type ReturnedBook struct {
 
 func (x *ReturnedBook) Reset() {
 	*x = ReturnedBook{}
-	mi := &file_library_books_v1_books_proto_msgTypes[7]
+	mi := &file_library_books_v1_books_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -863,7 +1010,7 @@ func (x *ReturnedBook) String() string {
 func (*ReturnedBook) ProtoMessage() {}
 
 func (x *ReturnedBook) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[7]
+	mi := &file_library_books_v1_books_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -980,7 +1127,7 @@ type TakeCopyRequest struct {
 
 func (x *TakeCopyRequest) Reset() {
 	*x = TakeCopyRequest{}
-	mi := &file_library_books_v1_books_proto_msgTypes[8]
+	mi := &file_library_books_v1_books_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -992,7 +1139,7 @@ func (x *TakeCopyRequest) String() string {
 func (*TakeCopyRequest) ProtoMessage() {}
 
 func (x *TakeCopyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[8]
+	mi := &file_library_books_v1_books_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1204,7 @@ type TakeCopyResponse struct {
 
 func (x *TakeCopyResponse) Reset() {
 	*x = TakeCopyResponse{}
-	mi := &file_library_books_v1_books_proto_msgTypes[9]
+	mi := &file_library_books_v1_books_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1069,7 +1216,7 @@ func (x *TakeCopyResponse) String() string {
 func (*TakeCopyResponse) ProtoMessage() {}
 
 func (x *TakeCopyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[9]
+	mi := &file_library_books_v1_books_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1274,7 @@ type ReturnCopyRequest struct {
 
 func (x *ReturnCopyRequest) Reset() {
 	*x = ReturnCopyRequest{}
-	mi := &file_library_books_v1_books_proto_msgTypes[10]
+	mi := &file_library_books_v1_books_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +1286,7 @@ func (x *ReturnCopyRequest) String() string {
 func (*ReturnCopyRequest) ProtoMessage() {}
 
 func (x *ReturnCopyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[10]
+	mi := &file_library_books_v1_books_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1204,7 +1351,7 @@ type ReturnCopyResponse struct {
 
 func (x *ReturnCopyResponse) Reset() {
 	*x = ReturnCopyResponse{}
-	mi := &file_library_books_v1_books_proto_msgTypes[11]
+	mi := &file_library_books_v1_books_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1216,7 +1363,7 @@ func (x *ReturnCopyResponse) String() string {
 func (*ReturnCopyResponse) ProtoMessage() {}
 
 func (x *ReturnCopyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_library_books_v1_books_proto_msgTypes[11]
+	mi := &file_library_books_v1_books_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1431,11 @@ const file_library_books_v1_books_proto_rawDesc = "" +
 	"\x0eGetBookRequest\x12*\n" +
 	"\x02id\x18\x01 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\x02id\"E\n" +
 	"\x0fGetBookResponse\x122\n" +
-	"\x04book\x18\x01 \x01(\v2\x16.library.books.v1.BookB\x06\xbaH\x03\xc8\x01\x01R\x04book\"\x8d\x01\n" +
+	"\x04book\x18\x01 \x01(\v2\x16.library.books.v1.BookB\x06\xbaH\x03\xc8\x01\x01R\x04book\"G\n" +
+	"\x13WatchReturnsRequest\x120\n" +
+	"\abook_id\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x01\x18(2\f^[a-z0-9-]+$R\x06bookId\"Z\n" +
+	"\x14WatchReturnsResponse\x12B\n" +
+	"\breturned\x18\x01 \x01(\v2\x1e.library.books.v1.ReturnedBookB\x06\xbaH\x03\xc8\x01\x01R\breturned\"\x8d\x01\n" +
 	"\x18ListReturnedBooksRequest\x12\x1d\n" +
 	"\x05after\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18(R\x05after\x12 \n" +
 	"\x05limit\x18\x02 \x01(\x05B\n" +
@@ -1309,12 +1460,13 @@ const file_library_books_v1_books_proto_rawDesc = "" +
 	"\x05Genre\x12\x15\n" +
 	"\x11GENRE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vGENRE_NOVEL\x10\x01\x12\x10\n" +
-	"\fGENRE_POETRY\x10\x022\xfd\x02\n" +
+	"\fGENRE_POETRY\x10\x022\xe7\x03\n" +
 	"\fBooksService\x12a\n" +
 	"\tFindBooks\x12\".library.books.v1.FindBooksRequest\x1a#.library.books.v1.FindBooksResponse\"\v\x90\x02\x01\xf0\xbb\x18\x01\x90\xbd\x18\x01\x12m\n" +
 	"\aGetBook\x12 .library.books.v1.GetBookRequest\x1a!.library.books.v1.GetBookResponse\"\x1d\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\x90\xbd\x18\x01\x12\x9a\x01\n" +
 	"\x11ListReturnedBooks\x12*.library.books.v1.ListReturnedBooksRequest\x1a+.library.books.v1.ListReturnedBooksResponse\",\x90\x02\x01\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND\xaa\xbd\x18\x0f\n" +
-	"\rbook.returned2\x9c\x02\n" +
+	"\rbook.returned\x12h\n" +
+	"\fWatchReturns\x12%.library.books.v1.WatchReturnsRequest\x1a&.library.books.v1.WatchReturnsResponse\"\a\x90\x02\x01\xf0\xbb\x18\x010\x012\x9c\x02\n" +
 	"\rCopiesService\x12\x87\x01\n" +
 	"\bTakeCopy\x12!.library.books.v1.TakeCopyRequest\x1a\".library.books.v1.TakeCopyResponse\"4\xf0\xbb\x18\x02¼\x18\x0eBOOK_NOT_FOUND¼\x18\fNO_COPY_LEFT\xc2\xc1\x18\n" +
 	"COPY_TAKEN\x12\x80\x01\n" +
@@ -1324,7 +1476,7 @@ const file_library_books_v1_books_proto_rawDesc = "" +
 	"BooksProtoZRgithub.com/amsokol/unisono/example/books/api/generated/go/library/books/v1;booksv1\xa2\x02\x03LBX\xaa\x02\x10Library.Books.V1\xca\x02\x10Library\\Books\\V1\xe2\x02\x1cLibrary\\Books\\V1\\GPBMetadata\xea\x02\x12Library::Books::V1b\beditionsp\xe9\az\x1bbuf/validate/validate.protoz library/journal/v1/journal.protoz\x1aunisono/auth/v1/auth.protoz\x19unisono/mcp/v1/tool.protoz unisono/problem/v1/problem.proto"
 
 var file_library_books_v1_books_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_library_books_v1_books_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_library_books_v1_books_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_library_books_v1_books_proto_goTypes = []any{
 	(Genre)(0),                        // 0: library.books.v1.Genre
 	(*Book)(nil),                      // 1: library.books.v1.Book
@@ -1332,40 +1484,45 @@ var file_library_books_v1_books_proto_goTypes = []any{
 	(*FindBooksResponse)(nil),         // 3: library.books.v1.FindBooksResponse
 	(*GetBookRequest)(nil),            // 4: library.books.v1.GetBookRequest
 	(*GetBookResponse)(nil),           // 5: library.books.v1.GetBookResponse
-	(*ListReturnedBooksRequest)(nil),  // 6: library.books.v1.ListReturnedBooksRequest
-	(*ListReturnedBooksResponse)(nil), // 7: library.books.v1.ListReturnedBooksResponse
-	(*ReturnedBook)(nil),              // 8: library.books.v1.ReturnedBook
-	(*TakeCopyRequest)(nil),           // 9: library.books.v1.TakeCopyRequest
-	(*TakeCopyResponse)(nil),          // 10: library.books.v1.TakeCopyResponse
-	(*ReturnCopyRequest)(nil),         // 11: library.books.v1.ReturnCopyRequest
-	(*ReturnCopyResponse)(nil),        // 12: library.books.v1.ReturnCopyResponse
-	(*timestamppb.Timestamp)(nil),     // 13: google.protobuf.Timestamp
+	(*WatchReturnsRequest)(nil),       // 6: library.books.v1.WatchReturnsRequest
+	(*WatchReturnsResponse)(nil),      // 7: library.books.v1.WatchReturnsResponse
+	(*ListReturnedBooksRequest)(nil),  // 8: library.books.v1.ListReturnedBooksRequest
+	(*ListReturnedBooksResponse)(nil), // 9: library.books.v1.ListReturnedBooksResponse
+	(*ReturnedBook)(nil),              // 10: library.books.v1.ReturnedBook
+	(*TakeCopyRequest)(nil),           // 11: library.books.v1.TakeCopyRequest
+	(*TakeCopyResponse)(nil),          // 12: library.books.v1.TakeCopyResponse
+	(*ReturnCopyRequest)(nil),         // 13: library.books.v1.ReturnCopyRequest
+	(*ReturnCopyResponse)(nil),        // 14: library.books.v1.ReturnCopyResponse
+	(*timestamppb.Timestamp)(nil),     // 15: google.protobuf.Timestamp
 }
 var file_library_books_v1_books_proto_depIdxs = []int32{
 	0,  // 0: library.books.v1.Book.genre:type_name -> library.books.v1.Genre
 	0,  // 1: library.books.v1.FindBooksRequest.genre:type_name -> library.books.v1.Genre
 	1,  // 2: library.books.v1.FindBooksResponse.books:type_name -> library.books.v1.Book
 	1,  // 3: library.books.v1.GetBookResponse.book:type_name -> library.books.v1.Book
-	8,  // 4: library.books.v1.ListReturnedBooksResponse.events:type_name -> library.books.v1.ReturnedBook
-	13, // 5: library.books.v1.ReturnedBook.happened_at:type_name -> google.protobuf.Timestamp
-	1,  // 6: library.books.v1.ReturnedBook.book:type_name -> library.books.v1.Book
-	1,  // 7: library.books.v1.TakeCopyResponse.book:type_name -> library.books.v1.Book
-	1,  // 8: library.books.v1.ReturnCopyResponse.book:type_name -> library.books.v1.Book
-	2,  // 9: library.books.v1.BooksService.FindBooks:input_type -> library.books.v1.FindBooksRequest
-	4,  // 10: library.books.v1.BooksService.GetBook:input_type -> library.books.v1.GetBookRequest
-	6,  // 11: library.books.v1.BooksService.ListReturnedBooks:input_type -> library.books.v1.ListReturnedBooksRequest
-	9,  // 12: library.books.v1.CopiesService.TakeCopy:input_type -> library.books.v1.TakeCopyRequest
-	11, // 13: library.books.v1.CopiesService.ReturnCopy:input_type -> library.books.v1.ReturnCopyRequest
-	3,  // 14: library.books.v1.BooksService.FindBooks:output_type -> library.books.v1.FindBooksResponse
-	5,  // 15: library.books.v1.BooksService.GetBook:output_type -> library.books.v1.GetBookResponse
-	7,  // 16: library.books.v1.BooksService.ListReturnedBooks:output_type -> library.books.v1.ListReturnedBooksResponse
-	10, // 17: library.books.v1.CopiesService.TakeCopy:output_type -> library.books.v1.TakeCopyResponse
-	12, // 18: library.books.v1.CopiesService.ReturnCopy:output_type -> library.books.v1.ReturnCopyResponse
-	14, // [14:19] is the sub-list for method output_type
-	9,  // [9:14] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	10, // 4: library.books.v1.WatchReturnsResponse.returned:type_name -> library.books.v1.ReturnedBook
+	10, // 5: library.books.v1.ListReturnedBooksResponse.events:type_name -> library.books.v1.ReturnedBook
+	15, // 6: library.books.v1.ReturnedBook.happened_at:type_name -> google.protobuf.Timestamp
+	1,  // 7: library.books.v1.ReturnedBook.book:type_name -> library.books.v1.Book
+	1,  // 8: library.books.v1.TakeCopyResponse.book:type_name -> library.books.v1.Book
+	1,  // 9: library.books.v1.ReturnCopyResponse.book:type_name -> library.books.v1.Book
+	2,  // 10: library.books.v1.BooksService.FindBooks:input_type -> library.books.v1.FindBooksRequest
+	4,  // 11: library.books.v1.BooksService.GetBook:input_type -> library.books.v1.GetBookRequest
+	8,  // 12: library.books.v1.BooksService.ListReturnedBooks:input_type -> library.books.v1.ListReturnedBooksRequest
+	6,  // 13: library.books.v1.BooksService.WatchReturns:input_type -> library.books.v1.WatchReturnsRequest
+	11, // 14: library.books.v1.CopiesService.TakeCopy:input_type -> library.books.v1.TakeCopyRequest
+	13, // 15: library.books.v1.CopiesService.ReturnCopy:input_type -> library.books.v1.ReturnCopyRequest
+	3,  // 16: library.books.v1.BooksService.FindBooks:output_type -> library.books.v1.FindBooksResponse
+	5,  // 17: library.books.v1.BooksService.GetBook:output_type -> library.books.v1.GetBookResponse
+	9,  // 18: library.books.v1.BooksService.ListReturnedBooks:output_type -> library.books.v1.ListReturnedBooksResponse
+	7,  // 19: library.books.v1.BooksService.WatchReturns:output_type -> library.books.v1.WatchReturnsResponse
+	12, // 20: library.books.v1.CopiesService.TakeCopy:output_type -> library.books.v1.TakeCopyResponse
+	14, // 21: library.books.v1.CopiesService.ReturnCopy:output_type -> library.books.v1.ReturnCopyResponse
+	16, // [16:22] is the sub-list for method output_type
+	10, // [10:16] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_library_books_v1_books_proto_init() }
@@ -1379,7 +1536,7 @@ func file_library_books_v1_books_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_library_books_v1_books_proto_rawDesc), len(file_library_books_v1_books_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

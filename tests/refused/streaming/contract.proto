@@ -5,12 +5,12 @@ package library.members.v1;
 import option "unisono/auth/v1/auth.proto";
 
 service MembersService {
-  // Tells of every new member.
-  rpc WatchMembers(WatchMembersRequest) returns (stream WatchMembersResponse) {
+  // Takes in many new members.
+  rpc AddMembers(stream AddMembersRequest) returns (AddMembersResponse) {
     option (unisono.auth.v1.callers) = CALLERS_SIGNED_IN;
   }
 }
 
-message WatchMembersRequest {}
+message AddMembersRequest {}
 
-message WatchMembersResponse {}
+message AddMembersResponse {}

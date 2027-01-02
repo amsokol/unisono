@@ -8,6 +8,7 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
         ::unisono::Limits::of::<books_service::FindBooks>(),
         ::unisono::Limits::of::<books_service::GetBook>(),
         ::unisono::Limits::of::<books_service::ListReturnedBooks>(),
+        ::unisono::Limits::of::<books_service::WatchReturns>(),
         ::unisono::Limits::of::<copies_service::TakeCopy>(),
         ::unisono::Limits::of::<copies_service::ReturnCopy>(),
         ::unisono::Limits::of::<orders_service::OrderBook>(),
@@ -93,6 +94,29 @@ pub mod books_service {
         const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
             "/library.books.v1.BooksService/ListReturnedBooks",
             ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+
+    /// `/library.books.v1.BooksService/WatchReturns` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum WatchReturns {}
+
+    impl ::unisono::problem::Problem for WatchReturns {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.books.v1.BooksService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for WatchReturns {
+        type Input = crate::proto::library::books::v1::WatchReturnsRequest;
+        type Answer = crate::proto::library::books::v1::WatchReturnsResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.books.v1.BooksService/WatchReturns",
+            ::connectrpc::StreamType::ServerStream,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
     }

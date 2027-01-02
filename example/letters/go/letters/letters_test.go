@@ -1,4 +1,4 @@
-// The letters alone. Stand-ins publish the books and the loans, and answer for the books.
+// The letters alone. The test says what has come back and what is lent, and a stand-in answers for the books.
 package letters_test
 
 import (
@@ -50,15 +50,13 @@ func (journaled) Options() []protoreflect.ExtensionType {
 	return []protoreflect.ExtensionType{journalv1.E_Journaled}
 }
 
-// program has the letters, and what publishes for them.
+// program has the letters.
 type program struct {
-	*unisono.Program
-
-	t        *testing.T
-	returned unisono.Publisher[*booksv1.ReturnedBook]
-	lent     unisono.Publisher[*loansv1.NewLoan]
-	letters  lettersv1.LettersServiceClient
-	by       func(reader string) context.Context
+	t *testing.T
+	// writes is the logic of them, as who has subscribed.
+	writes  *letters.Letters
+	letters lettersv1.LettersServiceClient
+	by      func(reader string) context.Context
 }
 
 func begins(t *testing.T) program {
@@ -74,35 +72,16 @@ func begins(t *testing.T) program {
 	if err != nil {
 		t.Fatal(err)
 	}
-	returned, err := made.Publisher[*booksv1.ReturnedBook]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	lent, err := made.Publisher[*loansv1.NewLoan]()
-	if err != nil {
-		t.Fatal(err)
-	}
 	books, err := made.Component(func(server *connect.Server) { booksv1.RegisterBooksServiceHandler(server, shelf{}) })
 	if err != nil {
 		t.Fatal(err)
 	}
 	writes := letters.New(made.Nearby(books), 0)
-	if err := made.Subscribe(made.Nearby(books), writes.Returned); err != nil {
-		t.Fatal(err)
-	}
-	// Nobody asks the loans anything here: only the way to them is needed.
-	loans, err := made.Component(func(*connect.Server) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := made.Subscribe(made.Nearby(loans), writes.Lent); err != nil {
-		t.Fatal(err)
-	}
 	post, err := made.Component(writes.Letters)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return program{made, t, returned, lent, lettersv1.NewLettersServiceClient(made.Nearby(post)), func(reader string) context.Context {
+	return program{t, writes, lettersv1.NewLettersServiceClient(made.Nearby(post)), func(reader string) context.Context {
 		claims := issuer.Claims()
 		claims["sub"] = reader
 		ctx, call := connect.NewClientContext(t.Context())
@@ -117,13 +96,12 @@ func (p program) waits(reader, id string) error {
 	return err
 }
 
-// comesBack publishes a book as the shelf does, and lets the letters do their work.
+// comesBack tells the letters of a book.
 func (p program) comesBack(id string) {
 	p.t.Helper()
-	p.returned.Publish(p.t.Context(), booksv1.ReturnedBook_builder{
+	if err := p.writes.Returned(p.t.Context(), booksv1.WatchReturnsResponse_builder{Returned: booksv1.ReturnedBook_builder{
 		EventId: proto.String("a-return"), HappenedAt: timestamppb.Now(), Book: book(id, 1),
-	}.Build())
-	if err := p.Delivered(p.t.Context()); err != nil {
+	}.Build()}.Build()); err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -197,12 +175,11 @@ func TestANewLoanIsALetterToWhoeverHasTheBook(t *testing.T) {
 	made := begins(t)
 	mark, due := made.mark("ben"), timestamppb.New(time.Unix(1_800_000_000, 0))
 	for _, id := range []string{"dracula", "emma"} {
-		made.lent.Publish(t.Context(), loansv1.NewLoan_builder{
+		if err := made.writes.Lent(t.Context(), loansv1.WatchLoansResponse_builder{Lent: loansv1.NewLoan_builder{
 			Reader: proto.String("ben"), Loan: loansv1.Loan_builder{BookId: proto.String(id), Title: proto.String("A title"), Due: due}.Build(),
-		}.Build())
-	}
-	if err := made.Delivered(t.Context()); err != nil {
-		t.Fatal(err)
+		}.Build()}.Build()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	come, behind := made.since("ben", mark)
 	if len(come) != 2 || come[0].GetSubject() != lettersv1.Subject_SUBJECT_BOOK_IS_LENT || come[0].GetBookId() != "dracula" ||

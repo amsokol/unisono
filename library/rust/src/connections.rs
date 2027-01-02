@@ -1,6 +1,6 @@
 //! The connections to the programs of the neighbours.
 
-use std::{error::Error, fmt, io, iter, sync::Arc, time::Duration};
+use std::{error::Error, fmt, io, iter, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::body::Bytes;
 use connectrpc::{
@@ -11,12 +11,15 @@ use http::{Request, Response, Uri, uri::Scheme};
 use http_body_util::{BodyExt as _, combinators::UnsyncBoxBody};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder, MaybeHttpsStream};
 use hyper_util::{
-    client::legacy::{self, Client, connect::HttpConnector},
+    client::legacy::{
+        self, Client,
+        connect::{HttpConnector, dns::GaiResolver},
+    },
     rt::{TokioExecutor, TokioIo, TokioTimer},
 };
 use rustls::crypto::aws_lc_rs;
 use tokio::net::TcpStream;
-use tower::{ServiceExt as _, timeout::Timeout, util::BoxCloneSyncService};
+use tower::{ServiceExt as _, service_fn, timeout::Timeout, util::BoxCloneSyncService};
 
 pub(crate) type Broken = Box<dyn Error + Send + Sync>;
 pub(crate) type Body = UnsyncBoxBody<Bytes, Broken>;
@@ -41,7 +44,8 @@ const TO_CONNECT: Duration = Duration::from_secs(10);
 /// there are never more of them than a `HeaderMap` holds, which would else panic.
 const LARGEST_HEAD: u32 = 256 * 1024;
 
-/// Those to the program at one address. They are kept for the next calls.
+/// Those to the program at one address, or to one of the programs that have its name. They are kept for the
+/// next calls.
 #[derive(Clone)]
 pub(crate) enum Connections {
     /// Each call has a connection of its own, and none waits for the others.
@@ -57,9 +61,23 @@ impl Connections {
     /// # Errors
     ///
     /// When it needs TLS, and the system has no certificates that it takes for good.
-    pub(crate) fn to(address: &Uri, version: Http) -> io::Result<Self> {
-        let mut plain = HttpConnector::new();
+    pub(crate) fn to(address: &Uri, version: Http, one: Option<SocketAddr>) -> io::Result<Self> {
+        let mut plain = HttpConnector::new_with_resolver(service_fn(move |name| async move {
+            match one {
+                Some(one) => Ok(vec![one]),
+                None => GaiResolver::new()
+                    .oneshot(name)
+                    .await
+                    .map(Iterator::collect),
+            }
+            .map(Vec::into_iter)
+        }));
         plain.set_nodelay(true);
+        // Nobody else would notice that a neighbour who streams has gone without a word. After 25 seconds
+        // the connection has broken, as one of HTTP/2 has.
+        plain.set_keepalive(Some(Duration::from_secs(15)));
+        plain.set_keepalive_interval(Some(Duration::from_secs(5)));
+        plain.set_keepalive_retries(Some(2));
         plain.set_connect_timeout(Some(TO_REACH));
         let connector = if address.scheme() == Some(&Scheme::HTTPS) {
             plain.enforce_http(false);
@@ -109,7 +127,10 @@ fn speaks_http2(connection: &MaybeHttpsStream<TokioIo<TcpStream>>) -> bool {
 }
 
 /// Which certificates are good the system says: on Linux by its list, and elsewhere by its functions.
-fn over_tls(plain: HttpConnector, version: Http) -> io::Result<HttpsConnector<HttpConnector>> {
+fn over_tls<Finds>(
+    plain: HttpConnector<Finds>,
+    version: Http,
+) -> io::Result<HttpsConnector<HttpConnector<Finds>>> {
     let builder = HttpsConnectorBuilder::new()
         .with_provider_and_platform_verifier(aws_lc_rs::default_provider())?
         .https_only();
@@ -223,7 +244,6 @@ mod tests {
 
     use connectrpc::client::full_body;
     use tokio::{net::TcpListener, task::JoinSet, time::sleep};
-    use tower::service_fn;
 
     use super::*;
 

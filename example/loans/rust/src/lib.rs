@@ -15,11 +15,15 @@ use books_api::{
     CopiesServiceClient, ReturnCopyRequest, TakeCopyRequest, copies_service::TakeCopy,
 };
 use buffa_types::google::protobuf;
-use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
+use connectrpc::{
+    ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
+};
+use futures_util::StreamExt as _;
 use jiff::{SignedDuration, Timestamp};
 use loans_api::{
-    LendBookRequest, LendBookResponse, ListLoansRequest, ListLoansResponse, Loan, LoansService,
-    LoansServiceExt, NewLoan, ReturnBookRequest, ReturnBookResponse,
+    LendBookRequest, LendBookResponse, ListLoansRequest, ListLoansResponse, Loan, LoanNewsService,
+    LoanNewsServiceExt, LoansService, LoansServiceExt, NewLoan, ReturnBookRequest,
+    ReturnBookResponse, WatchLoansRequest, WatchLoansResponse,
     loans_service::{LendBook, ReturnBook},
 };
 use unisono::{Neighbour, Publisher, problem::Problem as _};
@@ -52,6 +56,11 @@ impl Desk {
         LoansServiceExt::register(Arc::clone(self), Router::new())
     }
 
+    /// The service for the other components. It says what people read, so the program opens it to nobody.
+    pub fn news(self: &Arc<Self>) -> Router {
+        LoanNewsServiceExt::register(Arc::clone(self), Router::new())
+    }
+
     fn all(&self) -> MutexGuard<'_, Vec<(String, Loan)>> {
         self.loans.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -61,6 +70,21 @@ fn timestamp(at: Timestamp) -> protobuf::Timestamp {
     protobuf::Timestamp {
         seconds: at.as_second(),
         ..protobuf::Timestamp::default()
+    }
+}
+
+impl LoanNewsService for Desk {
+    async fn watch_loans(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, WatchLoansRequest>,
+    ) -> ServiceResult<ServiceStream<WatchLoansResponse>> {
+        Response::stream_ok(self.lent.all().map(|lent| {
+            Ok(WatchLoansResponse {
+                lent: lent.into(),
+                ..WatchLoansResponse::default()
+            })
+        }))
     }
 }
 
@@ -97,7 +121,7 @@ impl LoansService for Desk {
             loan: loan.clone().into(),
             ..NewLoan::default()
         };
-        self.lent.publish(lent).await;
+        self.lent.publish(lent);
         Response::ok(LendBookResponse {
             loan: loan.into(),
             ..LendBookResponse::default()

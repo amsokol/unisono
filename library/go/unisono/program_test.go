@@ -110,8 +110,10 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("HTTP_PROXY", proxy.URL); err != nil {
 		panic(err)
 	}
+	known.serve()
 	ended := m.Run()
 	proxy.Close()
+	logged.mu.Lock()
 	if text := logged.text.String(); strings.Contains(text, private) {
 		fmt.Println("the log says what a call has said:", text)
 		ended = 1

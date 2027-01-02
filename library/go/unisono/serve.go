@@ -31,10 +31,9 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	protocols := &http.Protocols{}
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	// Those at the addresses of the application too. net/http forgets one over HTTP/2 whose caller has hung up.
-	atWork := &atomic.Int64{}
+	callers := &callers{Listener: listener}
 	server := &http.Server{
-		Handler: p.serves(routes, atWork), Protocols: protocols, ConnContext: withCaller,
+		Handler: p.serves(routes, &callers.atWork), Protocols: protocols, ConnContext: withCaller,
 		ReadHeaderTimeout: p.bounds.toRest, IdleTimeout: p.bounds.toRest,
 		// Over HTTP/2 the program can ask whether anybody is there.
 		HTTP2:    &http.HTTP2Config{SendPingTimeout: 30 * time.Second, WriteByteTimeout: p.bounds.atMost},
@@ -43,7 +42,6 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	line := slog.With("part", "unisono/serve")
 	line.InfoContext(ctx, "the program answers", "address", listener.Addr().String())
 	p.serving.Add(1)
-	callers := &callers{Listener: listener}
 	served, why := make(chan struct{}), error(nil)
 	go func() {
 		defer close(served)
@@ -59,26 +57,31 @@ func (p *Program) Serve(ctx context.Context, listener net.Listener, routes http.
 	finishing, end := context.WithTimeout(context.WithoutCancel(ctx), p.bounds.toFinish)
 	defer end()
 	callers.stop()
-	// Whoever begins with HTTP/2 only now would not hear of the end if it were said once.
-	for isLeft := true; isLeft && finishing.Err() == nil; {
-		until, end := context.WithTimeout(finishing, 200*time.Millisecond)
-		isLeft = server.Shutdown(until) != nil
-		end()
-	}
-	noneLeft(finishing, atWork)
+	shut := make(chan struct{})
+	go func() {
+		defer close(shut)
+		// Whoever begins with HTTP/2 only now would not hear of the end if it were said once.
+		for isLeft := true; isLeft && finishing.Err() == nil; {
+			until, end := context.WithTimeout(finishing, 200*time.Millisecond)
+			isLeft = server.Shutdown(until) != nil
+			end()
+		}
+	}()
+	noneLeft(finishing, &callers.atWork)
 	// Until now what has come to this address may have published something.
 	isLast := p.serving.Add(-1) == 0
-	if !noneLeft(finishing, &p.places.calls) {
+	areDone := noneLeft(finishing, &p.places.calls)
+	if !areDone {
 		line.WarnContext(ctx, "calls did not finish in time")
 	}
 	// Calls that come to another address may publish on and on.
 	if isLast {
-		isDone := noneLeft(finishing, &p.places.atWork)
-		if left := p.subscriptions.undone.Load(); !isDone && left > 0 {
-			line.WarnContext(ctx, "subscribers did not finish in time", "left", left)
+		if err := p.Finish(finishing); err != nil && areDone {
+			line.WarnContext(ctx, "the program did not finish in time", "why", err.Error())
 		}
-		p.subscriptions.tellsTheRest()
 	}
+	// Until then somebody listens here, for the other addresses may have published something.
+	<-shut
 	// What has not finished in time is broken off.
 	callers.breakOff()
 	_ = server.Close()
@@ -99,6 +102,16 @@ func noneLeft(ctx context.Context, atWork *atomic.Int64) bool {
 		}
 	}
 	return true
+}
+
+// lasts takes a stream out of the calls that are waited for when the program stops: it ends after them.
+func lasts(ctx context.Context) (ends func()) {
+	one, is := ctx.Value(callerKey{}).(*caller)
+	if !is {
+		return func() {}
+	}
+	one.of.atWork.Add(-1)
+	return func() { one.of.atWork.Add(1) }
 }
 
 // serves stands around all addresses of the program, its own and those of the application.
@@ -152,6 +165,10 @@ var redirects = reflect.TypeOf(http.RedirectHandler("/", http.StatusTemporaryRed
 // callers are those who have connected.
 type callers struct {
 	net.Listener
+
+	// atWork counts the calls that are waited for when the program stops, those at the addresses of the application too.
+	// net/http forgets one over HTTP/2 whose caller has hung up.
+	atWork atomic.Int64
 
 	mu     sync.Mutex
 	silent map[*caller]struct{}

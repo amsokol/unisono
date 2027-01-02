@@ -8,6 +8,7 @@ pub const CONTRACT: ::unisono::Contract = ::unisono::Contract {
         ::unisono::Limits::of::<loans_service::LendBook>(),
         ::unisono::Limits::of::<loans_service::ReturnBook>(),
         ::unisono::Limits::of::<loans_service::ListLoans>(),
+        ::unisono::Limits::of::<loan_news_service::WatchLoans>(),
     ],
 };
 
@@ -87,6 +88,33 @@ pub mod loans_service {
         const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
             "/library.loans.v1.LoansService/ListLoans",
             ::connectrpc::StreamType::Unary,
+        )
+        .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+    }
+}
+
+/// The methods of `library.loans.v1.LoanNewsService`, a type for each.
+#[allow(missing_docs, non_camel_case_types)]
+pub mod loan_news_service {
+    /// `/library.loans.v1.LoanNewsService/WatchLoans` and the errors that it declares.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum WatchLoans {}
+
+    impl ::unisono::problem::Problem for WatchLoans {
+        const ALL: &'static [Self] = &[];
+        const SERVICE: &'static str = "library.loans.v1.LoanNewsService";
+
+        fn name(self) -> &'static str {
+            match self {}
+        }
+    }
+
+    impl ::unisono::Rpc for WatchLoans {
+        type Input = crate::messages::library::loans::v1::WatchLoansRequest;
+        type Answer = crate::messages::library::loans::v1::WatchLoansResponse;
+        const SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+            "/library.loans.v1.LoanNewsService/WatchLoans",
+            ::connectrpc::StreamType::ServerStream,
         )
         .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
     }

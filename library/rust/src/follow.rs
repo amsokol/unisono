@@ -19,20 +19,24 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use buffa::Message as _;
 use connectrpc::{
-    ConnectError, ConnectRpcService, Dispatcher as _, ErrorCode, ErrorDetail, Interceptor,
-    Protocol, RequestHead, Router, async_trait,
+    CompressionRegistry, ConnectError, ConnectRpcService, Dispatcher as _, ErrorCode, ErrorDetail,
+    Interceptor, Protocol, RequestHead, Router, async_trait,
+    envelope::{HEADER_SIZE, flags},
 };
 use connectrpc_types::google::rpc::Status;
 use http::{
-    Extensions, HeaderMap, HeaderName, HeaderValue, Method as Verb, StatusCode, Uri, request::Parts,
+    Extensions, HeaderMap, HeaderName, HeaderValue, Method as Verb, StatusCode, Uri,
+    header::CONTENT_TYPE, request::Parts,
 };
 use http_body_util::{BodyExt as _, Full};
 use percent_encoding::percent_decode_str;
+use serde::Deserialize;
 use tower::Service;
 use tracing::{Instrument as _, Span};
 
 use crate::{
-    Extension, Method, bounds::Bounds, contract::Methods, program::enter, waits, work::Work,
+    Extension, Method, bounds::Bounds, contract::Methods, grpc::ENCODING_OF_A_STREAM,
+    program::enter, waits, work::Work,
 };
 
 /// Stays with one call until its end. An extension gives one in [`Extension::follow`] for a call
@@ -95,16 +99,16 @@ pub struct Outgoing<'call> {
     pub headers: &'call mut HeaderMap,
 }
 
-/// One message that was published, for one who has subscribed: [`Subscriber`](crate::Subscriber).
+/// One message of a stream, for one who has subscribed to it: [`Subscriber`](crate::Subscriber).
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Delivery<'delivery> {
-    /// The name of the message, `library.books.v1.ReturnedBook`.
+    /// The name of the message, `library.books.v1.WatchReturnsResponse`.
     pub data: &'static str,
     /// The type of the subscriber.
     pub subscriber: &'static str,
     /// What is known to the calls that the subscriber makes, where the next extension finds it too. At
-    /// first it is the place of whoever has published in the chain of calls, and nothing else of them.
+    /// first it is empty: each message begins a chain of calls of its own.
     pub known: &'delivery mut Extensions,
 }
 
@@ -302,6 +306,77 @@ impl Interceptor for Entry {
     }
 }
 
+/// Finds in a stream of Connect what it says at its end, which is the last of its envelopes:
+/// <https://connectrpc.com/docs/protocol/#error-end-stream>. That of gRPC stands in the trailers.
+#[derive(Default)]
+pub(crate) struct LastWord {
+    /// The head of an envelope, as far as it has come, and how much of its message has not.
+    head: Vec<u8>,
+    left: usize,
+    flags: u8,
+    said: Vec<u8>,
+    encoding: Option<HeaderValue>,
+}
+
+impl LastWord {
+    /// What a stream says has the status of a good answer, and this form.
+    pub(crate) fn of(status: StatusCode, head: &HeaderMap) -> Option<Self> {
+        let form = head.get(CONTENT_TYPE)?.as_bytes();
+        let is_stream = status == StatusCode::OK && form.starts_with(b"application/connect+");
+        is_stream.then(|| Self {
+            encoding: head.get(ENCODING_OF_A_STREAM).cloned(),
+            ..Self::default()
+        })
+    }
+
+    /// Gives how the stream has ended, as soon as all of its last word has come.
+    pub(crate) fn hears(&mut self, mut data: &[u8]) -> Option<Result<(), ConnectError>> {
+        while !data.is_empty() {
+            if self.left > 0 {
+                let (now, rest) = data.split_at(self.left.min(data.len()));
+                if self.is_last() && self.said.len() + now.len() <= LONGEST_ERROR {
+                    self.said.extend_from_slice(now);
+                }
+                (self.left, data) = (self.left - now.len(), rest);
+                continue;
+            }
+            let (now, rest) = data.split_at(data.len().min(HEADER_SIZE - self.head.len()));
+            self.head.extend_from_slice(now);
+            data = rest;
+            if let &[flags, a, b, c, d] = &*self.head {
+                self.left = u32::from_be_bytes([a, b, c, d]) as usize;
+                self.flags = flags;
+                self.head.clear();
+            }
+        }
+        (self.is_last() && self.left == 0).then(|| self.how())
+    }
+
+    fn is_last(&self) -> bool {
+        self.flags & flags::END_STREAM != 0
+    }
+
+    fn how(&mut self) -> Result<(), ConnectError> {
+        #[derive(Deserialize)]
+        struct Last {
+            error: Option<ConnectError>,
+        }
+        let mut said = Bytes::from(std::mem::take(&mut self.said));
+        if self.flags & flags::COMPRESSED != 0 {
+            let encoding = self.encoding.as_ref().and_then(|one| one.to_str().ok());
+            let all = CompressionRegistry::default();
+            let encoding = encoding.unwrap_or_default();
+            said = all.decompress_with_limit(encoding, said, LONGEST_ERROR)?;
+        }
+        let last = serde_json::from_slice::<Last>(&said);
+        let unknown = |_| ConnectError::unknown("");
+        last.map_err(unknown)?.error.map_or(Ok(()), Err)
+    }
+}
+
+/// An error that is longer is known by its status alone.
+pub(crate) const LONGEST_ERROR: usize = 64 * 1024;
+
 /// What an answer says that connect-rust has made by itself. All of it is in the memory already.
 async fn read<Output>(answer: http::Response<Output>) -> (Response, Result<(), ConnectError>)
 where
@@ -319,7 +394,12 @@ where
         let code = HeaderValue::from_str(code.lines().next()?.trim()).ok()?;
         of_grpc(&HeaderMap::from_iter([(GRPC_STATUS, code)]))
     });
-    let how = grpc.unwrap_or_else(|| refusal(parts.status, &body));
+    let stream = || {
+        let mut last = LastWord::of(parts.status, &parts.headers)?;
+        last.hears(&body)
+    };
+    let how = grpc.or_else(stream);
+    let how = how.unwrap_or_else(|| refusal(parts.status, &body));
     let body = Body::new(Full::new(body).with_trailers(async { trailers.map(Ok) }));
     (Response::from_parts(parts, body), how)
 }
@@ -423,6 +503,64 @@ mod tests {
             let expected = &expected[..usize::from(status != "%%%")];
             assert_eq!(details.collect::<Vec<_>>(), expected, "{status}");
         }
+    }
+
+    /// An envelope of Connect.
+    fn envelope(flags: u8, said: &[u8]) -> Vec<u8> {
+        let length = u32::try_from(said.len()).unwrap().to_be_bytes();
+        [&[flags][..], &length, said].concat()
+    }
+
+    /// The network cuts a stream anywhere.
+    #[test]
+    fn the_last_word_of_a_stream_is_heard_as_soon_as_it_is_there() {
+        const REFUSED: &str = r#"{"error":{"code":"unavailable","message":"It goes."}}"#;
+        let long = format!(
+            r#"{{"error":{{"code":"aborted","message":"{}"}}}}"#,
+            "x".repeat(LONGEST_ERROR)
+        );
+        let small = CompressionRegistry::default().compress("gzip", REFUSED.as_bytes());
+        let small = small.unwrap();
+        let (end, packed) = (flags::END_STREAM, flags::END_STREAM | flags::COMPRESSED);
+        let error = |code, message: &str| Err((code, Some(message.to_owned())));
+        let mut head = HeaderMap::new();
+        head.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/connect+proto"),
+        );
+        head.insert(ENCODING_OF_A_STREAM, HeaderValue::from_static("gzip"));
+        for (flags, said, expected) in [
+            (end, &b"{}"[..], Ok(())),
+            (end, br#"{"metadata":{"x-one":["1"]}}"#, Ok(())),
+            (
+                end,
+                REFUSED.as_bytes(),
+                error(ErrorCode::Unavailable, "It goes."),
+            ),
+            (packed, &small, error(ErrorCode::Unavailable, "It goes.")),
+            (end, b"no JSON", error(ErrorCode::Unknown, "")),
+            (end, long.as_bytes(), error(ErrorCode::Unknown, "")),
+        ] {
+            // An envelope may be empty, and the last word of one message is none of the stream.
+            let before = [envelope(0, b""), envelope(0, REFUSED.as_bytes())].concat();
+            let all = [before, envelope(flags, said)].concat();
+            for piece in [1, 4, 7, all.len() - 1, all.len()] {
+                let mut last = LastWord::of(StatusCode::OK, &head).unwrap();
+                let said: Vec<_> = all.chunks(piece).map(|piece| last.hears(piece)).collect();
+                let (ends, before) = said.split_last().unwrap();
+                assert!(before.iter().all(Option::is_none), "{piece}");
+                let ends = ends.clone().expect("the last word");
+                let ends = ends.map_err(|error| (error.code, error.message));
+                assert_eq!(ends, expected, "{piece}");
+            }
+        }
+        // Another form says it in another way.
+        assert!(LastWord::of(StatusCode::UNAUTHORIZED, &head).is_none());
+        head.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/grpc+proto"),
+        );
+        assert!(LastWord::of(StatusCode::OK, &head).is_none());
     }
 
     struct Hears(Arc<Mutex<Option<ErrorCode>>>);

@@ -38,6 +38,19 @@ func NewDesk(books *connect.Client, lent unisono.Publisher[*loansv1.NewLoan]) *D
 // Loans is the service for readers.
 func (d *Desk) Loans(server *connect.Server) { loansv1.RegisterLoansServiceHandler(server, d) }
 
+// News is the service for the other components. It says what people read, so the program opens it to nobody.
+func (d *Desk) News(server *connect.Server) { loansv1.RegisterLoanNewsServiceHandler(server, d) }
+
+// WatchLoans gives each loan that begins from now on.
+func (d *Desk) WatchLoans(ctx context.Context, _ *loansv1.WatchLoansRequest, to loansv1.LoanNewsServiceWatchLoansServerStream) error {
+	for lent := range d.lent.All(ctx) {
+		if err := to.Send(loansv1.WatchLoansResponse_builder{Lent: lent}.Build()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // LendBook lends a book to whoever calls.
 func (d *Desk) LendBook(ctx context.Context, request *loansv1.LendBookRequest) (*loansv1.LendBookResponse, error) {
 	reader, err := auth.CallerOf(ctx)
@@ -64,7 +77,7 @@ func (d *Desk) LendBook(ctx context.Context, request *loansv1.LendBookRequest) (
 		Due:    &timestamppb.Timestamp{Seconds: time.Now().Add(days * 24 * time.Hour).Unix()},
 	}.Build()
 	d.begin(reader.ID, loan)
-	d.lent.Publish(ctx, loansv1.NewLoan_builder{Reader: &reader.ID, Loan: loan}.Build())
+	d.lent.Publish(loansv1.NewLoan_builder{Reader: &reader.ID, Loan: loan}.Build())
 	return loansv1.LendBookResponse_builder{Loan: loan}.Build(), nil
 }
 

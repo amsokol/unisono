@@ -16,6 +16,10 @@ use crate::{Delivery, Follow, Method, Outgoing};
 /// What `intercept_head` waits for is a part of the time of the call. When that is over it is dropped
 /// at an `await`, and whoever calls hears `deadline_exceeded`.
 ///
+/// Of a method that streams `intercept_unary` stands around the beginning. There `next` comes back, with an
+/// empty answer, when the method begins its own, and the one that is given in its place means nothing. What
+/// ends with this step, such as a transaction, is over when the messages of the stream are made.
+///
 /// An error of a neighbour that one of these gives on goes out in other words, as one that the logic
 /// gives on does. One of its own goes out as it is.
 ///
@@ -41,7 +45,8 @@ pub trait Extension: Interceptor {
 
     /// Begins to follow a call that has come, before any `intercept_head`, and hears of its end
     /// whatever becomes of it: refused, broken off before its work, or carried to its end though
-    /// nobody waits any more. The first of the extensions begins first and hears last. It is asked
+    /// nobody waits any more. One that streams its answers ends with the last of them, which may be days
+    /// later. The first of the extensions begins first and hears last. It is asked
     /// also for the address of MCP, as `intercept_head` is, and the extensions of the call hold
     /// there the verb of HTTP too.
     fn follow(&self, head: &mut RequestHead<'_>) -> Option<Box<dyn Follow>> {
@@ -57,7 +62,8 @@ pub trait Extension: Interceptor {
 
     /// Begins to follow what one [subscriber](crate::Subscriber) does with a message that was published.
     /// Nobody has called, so there is nothing to refuse, and the other steps hear nothing of it but of the
-    /// calls that the subscriber makes. An extension that breaks here keeps the message from nobody.
+    /// calls that the subscriber makes. Each message begins a chain of calls of its own. An extension that
+    /// breaks here keeps the message from nobody.
     fn follow_delivery(&self, delivery: &mut Delivery<'_>) -> Option<Box<dyn Follow>> {
         let _ = delivery;
         None

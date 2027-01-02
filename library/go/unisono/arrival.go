@@ -19,7 +19,7 @@ import (
 	"github.com/amsokol/unisono/mcp/go/connectmcp"
 )
 
-// An arrival is a call that comes over the network. One through memory has none, nil.
+// An arrival is a call that comes over the network. One through memory has none, nil, unless there is more to know of it.
 type arrival struct {
 	request *http.Request
 	writer  http.ResponseWriter
@@ -29,7 +29,10 @@ type arrival struct {
 	came bool
 	// held is the place of the message in which a tool of MCP is called, or of the call that asks a neighbour.
 	held *place
-	// toTake is how long whoever calls may take to read the answer.
+	// heard is the subscription of this program that asks, through memory.
+	heard *hearing
+	// toTake is how long whoever calls may take to read the answer, and zero for a stream, of which each message has its
+	// time.
 	toTake time.Duration
 }
 
@@ -73,6 +76,14 @@ func (a *arrival) hasCome() {
 	}
 }
 
+// heardHere is the subscription of this program that asks, or nil.
+func (a *arrival) heardHere() *hearing {
+	if a == nil {
+		return nil
+	}
+	return a.heard
+}
+
 // until gives what still comes so much time: the context of a call ends no reading. When all of it has come, net/http
 // forgets the time by itself. It cannot be told when the application has put a writer of its own in between that has no
 // Unwrap.
@@ -93,9 +104,14 @@ func (a *arrival) inTimeOf(ctx context.Context) {
 
 // answers is told when the answer begins. Whoever does not take it does not keep the connection for that.
 func (a *arrival) answers() {
-	_ = http.NewResponseController(a.writer).SetWriteDeadline(time.Now().Add(a.toTake))
+	if a.toTake > 0 {
+		_ = http.NewResponseController(a.writer).SetWriteDeadline(time.Now().Add(a.toTake))
+	}
 	a.letGo()
 }
+
+// breaksOff ends the writing of an answer at once.
+func (a *arrival) breaksOff() { _ = http.NewResponseController(a.writer).SetWriteDeadline(time.Now()) }
 
 // letGo ends the connection of a call that is answered before it has come as a whole. By itself the server would read
 // up to 256 KB of the rest first, however long that takes, to keep the connection. It is kept when the rest is there
@@ -117,7 +133,7 @@ func (a *arrival) letGo() {
 // the call which needs it.
 func (a *arrival) place(ctx context.Context, places *places) (*place, error) {
 	switch {
-	case a == nil:
+	case a == nil || a.heard != nil:
 		return places.beside(), nil
 	case a.held != nil:
 		return a.held.also(), nil
@@ -177,6 +193,11 @@ func (p *Program) arrives(path string, handler http.Handler) http.Handler {
 		come, answer := p.newArrival(writer, request, p.bounds.onItsWay())
 		// connect-go may read before any code of this package does.
 		come.inTimeOf(ctx)
+		if method := p.methods[path]; method != nil && method.streams {
+			// Only its beginning has the time of a call: see pass.
+			ctx, come.toTake = request.Context(), 0
+			defer lasts(ctx)()
+		}
 		ctx = context.WithValue(ctx, arrivalKey{}, come)
 		followers, said := newFollowers(ctx, path), broke()
 		// Also when connect-go panics.
@@ -392,6 +413,12 @@ type answered struct {
 const kept = 64 * 1024
 
 func (a *answered) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// Flush sends what there is of a stream. connect-go asks for it by this name.
+func (a *answered) Flush() {
+	a.begin(http.StatusOK)
+	_ = http.NewResponseController(a.ResponseWriter).Flush()
+}
 
 func (a *answered) WriteHeader(status int) {
 	a.begin(status)

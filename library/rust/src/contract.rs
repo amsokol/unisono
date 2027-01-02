@@ -39,10 +39,17 @@ pub struct Method {
     options: MethodOptions,
     /// Those of its input that hold one text or one whole number, by their names.
     fields: HashMap<String, InputField>,
+    streams: bool,
     pub(crate) limits: Limits,
 }
 
 impl Method {
+    /// Whether it answers with a stream.
+    #[must_use]
+    pub const fn streams(&self) -> bool {
+        self.streams
+    }
+
     /// What the contract says with this option.
     #[must_use]
     pub fn option<Codec: ExtensionCodec>(&self, option: &Extension<Codec>) -> Codec::Output {
@@ -101,6 +108,7 @@ pub(crate) fn read(contracts: &[Contract], carried_out: &[&str]) -> Result<Metho
                 path: limits.path.to_owned(),
                 options: method.options().cloned().unwrap_or_default(),
                 fields: fields(pool.message(method.input()), limits),
+                streams: method.is_server_streaming(),
                 limits: *limits,
             };
             if method.option(&TOOL) == Some(true) {
