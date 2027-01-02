@@ -14,7 +14,7 @@ use loans_api::{
     LendBookRequest, LoanNewsServiceClient, LoansServiceClient, WatchLoansRequest,
     WatchLoansResponse,
 };
-use tokio::{join, time::timeout};
+use tokio::time::timeout;
 use unisono::problem;
 
 use crate::{
@@ -121,11 +121,10 @@ async fn a_closed_component_is_closed_over_every_protocol() {
 
 /// A program that others have written hears of the books that come back with the client of its language, each
 /// at once and in order, until the program stops.
-#[cfg(unix)]
 #[tokio::test]
 async fn whoever_watches_hears_of_each_book_that_comes_back() {
     for form in [Form::Together, Form::Apart] {
-        let mut library = Library::open(form).await;
+        let library = Library::open(form).await;
         let anna = format!("Bearer {}", library.token("anna"));
         let mut all = Vec::new();
         for (how, http, config) in configs(&library.books) {
@@ -156,19 +155,23 @@ async fn whoever_watches_hears_of_each_book_that_comes_back() {
             }
         }
         // Nobody has to hang up first.
-        let program = if form == Form::Together {
-            "library"
-        } else {
-            "books"
-        };
-        let ends = async {
-            for (how, heard, _) in &mut all {
-                let end = timeout(SOON, heard.message::<WatchReturnsResponse>()).await;
-                let end = end.expect("in time").map(|one| one.is_some()).unwrap_err();
-                assert_eq!(end.code, ErrorCode::Unavailable, "{how}: {end}");
-            }
-        };
-        let (how, ()) = join!(library.tell_to_stop(program), ends);
-        assert!(how.success(), "{form:?}");
+        #[cfg(unix)]
+        {
+            let mut library = library;
+            let program = if form == Form::Together {
+                "library"
+            } else {
+                "books"
+            };
+            let ends = async {
+                for (how, heard, _) in &mut all {
+                    let end = timeout(SOON, heard.message::<WatchReturnsResponse>()).await;
+                    let end = end.expect("in time").map(|one| one.is_some()).unwrap_err();
+                    assert_eq!(end.code, ErrorCode::Unavailable, "{how}: {end}");
+                }
+            };
+            let (how, ()) = tokio::join!(library.tell_to_stop(program), ends);
+            assert!(how.success(), "{form:?}");
+        }
     }
 }

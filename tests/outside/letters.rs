@@ -4,12 +4,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
-    join,
-    net::TcpStream,
-    time::sleep,
-};
+use tokio::time::sleep;
 
 use crate::{
     LEND_BOOK, LIST_LETTERS, LIST_RETURNED_BOOKS, NOVEL, RARE, RETURN_BOOK, WAIT_FOR_BOOK,
@@ -147,6 +142,12 @@ async fn the_library_writes_when_the_book_is_back() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_program_that_stops_writes_the_letters_first() {
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        join,
+        net::TcpStream,
+    };
+
     let mut library = Library::open_with_a_slow_post(700).await;
     for _ in 0..2 {
         library.lend("ben", NOVEL).await;

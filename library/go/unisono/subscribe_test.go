@@ -972,13 +972,14 @@ func TestANeighbourThatComesBackIsHeardAgain(t *testing.T) {
 	first.returned.Publish(book("before"))
 	first.stop()
 	time.Sleep(4 * time.Second)
-	// That it has stopped, and that nobody is there. However often that is so, once is enough.
+	// That it has stopped, and that nobody is there, which each system says in its own words. However often that is so, once
+	// is enough.
 	stopped, away := 0, 0
 	said := saysOf(t, map[string]string{"level": "WARN", "part": "unisono/subscribe", "address": "127.0.0.1", "code": "unavailable"})
 	for _, line := range said {
 		if line["why"] == "" {
 			stopped++
-		} else if strings.Contains(line["why"], "connection refused") {
+		} else if strings.Contains(line["why"], "refused") {
 			away++
 		}
 	}
